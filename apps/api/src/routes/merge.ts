@@ -266,6 +266,7 @@ export async function mergeRoutes(app: FastifyInstance) {
             ON CONFLICT DO NOTHING`, db);
           await q(sql`DELETE FROM contact_companies WHERE contact_id = ${M}`, db);
           moved.leadsConvertedContact = await ids(sql`UPDATE leads SET converted_contact_id = ${S} WHERE workspace_id = ${ctx.workspaceId} AND converted_contact_id = ${M} RETURNING id`);
+          moved.conversations = await ids(sql`UPDATE conversations SET contact_id = ${S} WHERE workspace_id = ${ctx.workspaceId} AND contact_id = ${M} RETURNING id`);
         } else if (entity === 'company') {
           moved.dealsCompany = await ids(sql`UPDATE deals SET company_id = ${S} WHERE workspace_id = ${ctx.workspaceId} AND company_id = ${M} RETURNING id`);
           await q(sql`INSERT INTO contact_companies (contact_id, company_id, role) SELECT contact_id, ${S}, role FROM contact_companies WHERE company_id = ${M}
@@ -286,6 +287,7 @@ export async function mergeRoutes(app: FastifyInstance) {
             moved.lineItems.push(Number(l.id));
           }
           moved.dealsLead = await ids(sql`UPDATE deals SET lead_id = ${S} WHERE workspace_id = ${ctx.workspaceId} AND lead_id = ${M} RETURNING id`);
+          moved.conversations = await ids(sql`UPDATE conversations SET lead_id = ${S} WHERE workspace_id = ${ctx.workspaceId} AND lead_id = ${M} RETURNING id`);
         }
         await q(sql`INSERT INTO activity_links (activity_id, entity_type, entity_id) SELECT activity_id, entity_type, ${S} FROM activity_links
           WHERE entity_type = ${entity} AND entity_id = ${M} ON CONFLICT DO NOTHING`, db);
@@ -411,6 +413,8 @@ export async function mergeRoutes(app: FastifyInstance) {
         await back('leadsConvertedContact', (l) => sql`UPDATE leads SET converted_contact_id = ${M} WHERE id = ANY(${l}) AND converted_contact_id = ${S}`);
         await back('leadsConvertedCompany', (l) => sql`UPDATE leads SET converted_company_id = ${M} WHERE id = ANY(${l}) AND converted_company_id = ${S}`);
         await back('dealsLead', (l) => sql`UPDATE deals SET lead_id = ${M} WHERE id = ANY(${l}) AND lead_id = ${S}`);
+        await back('conversations', (l) => entity === 'lead' ? sql`UPDATE conversations SET lead_id = ${M} WHERE id = ANY(${l}) AND lead_id = ${S}`
+          : sql`UPDATE conversations SET contact_id = ${M} WHERE id = ANY(${l}) AND contact_id = ${S}`);
         await back('lineItems', (l) => sql`UPDATE line_items SET parent_id = ${M}, sort = sort - 1000 WHERE id = ANY(${l}) AND parent_type = 'lead' AND parent_id = ${S}`);
         await back('previouslyMerged', (l) => sql`UPDATE ${table} SET merged_into_id = ${M} WHERE id = ANY(${l}) AND merged_into_id = ${S}`);
         await q(sql`UPDATE ${table} SET deleted_at = NULL, deleted_by = NULL, merged_into_id = NULL WHERE id = ${M}`, db);
