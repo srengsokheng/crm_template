@@ -12,6 +12,7 @@ test('Telegram account: sign in with code and 2FA password in Settings, then mes
   await dialog.getByLabel('api_hash').fill('0123456789abcdef0123456789abcdef');
   await dialog.getByLabel('Phone number').fill('+855 11 111 111');
   await expect(dialog.getByRole('checkbox', { name: /group chats/ })).not.toBeChecked(); // private chats only by default
+  await expect(dialog.getByRole('checkbox', { name: /replies written in the Telegram app/ })).toBeChecked();
   await dialog.getByRole('button', { name: 'Send login code' }).click();
   await expect(page.getByText('Telegram sent a code to the account — enter it on the channel')).toBeVisible();
   await expect(page.getByText('Signing in')).toBeVisible();
@@ -27,6 +28,13 @@ test('Telegram account: sign in with code and 2FA password in Settings, then mes
   await expect(page.getByText('Telegram account connected')).toBeVisible();
   await expect(page.getByText('Signed in as')).toContainText('Bopha');
   await expect(page.getByText('Active', { exact: true })).toBeVisible();
+  // The owner's own replies: on as chosen, and what that means changes with it.
+  const own = page.getByRole('switch', { name: 'Also show replies written in the Telegram app' });
+  await expect(own).toBeChecked();
+  await expect(page.getByText(/what the owner replies in the Telegram app, in chats the Inbox already has/)).toBeVisible();
+  await own.click();
+  await expect(page.getByText('Replies written in Telegram stay there from now on')).toBeVisible();
+  await expect(page.getByText(/what the owner writes from their phone stays in Telegram/)).toBeVisible();
 
   // The worker connects within seconds; the customer's message arrives, assigned to the owner (me).
   await page.goto('/inbox');

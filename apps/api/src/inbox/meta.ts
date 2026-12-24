@@ -4,14 +4,16 @@
  * What the business needs: a Meta app (developers.facebook.com) with the Messenger, Instagram or WhatsApp product,
  * a long-lived access token (Page token, or a system-user token for WhatsApp) and the app secret. The admin pastes
  * them in Settings → Channels; they're stored encrypted (SECRETS_KEY). In the app's Webhooks settings they enter the
- * callback URL and verify token shown on the channel and subscribe to "messages".
+ * callback URL and verify token shown on the channel and subscribe to "messages", and for replies written outside the
+ * CRM (outside.ts) to "message_echoes" (Messenger) or "smb_message_echoes" (a WhatsApp number that is also used in the
+ * WhatsApp Business app); Instagram sends those with "messages".
  *
  * Webhooks are set per Meta app, so one callback URL may carry events for several channels: each event is routed by
  * its Page / Instagram account / phone number id, only to channels of the same workspace, after the signature
  * (X-Hub-Signature-256, HMAC-SHA256 of the raw body with the app secret) checked out.
  *
  * Meta only delivers free-form replies within 24 hours of the customer's last message; later replies fail with an
- * explanation (WhatsApp templates are not supported yet).
+ * explanation (on WhatsApp, approved templates still go through).
  */
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { isMetaKind, type MetaKind } from '@crm/shared';
@@ -23,6 +25,7 @@ import { openSecret, sealSecret } from '../lib/secrets.ts';
 import { scanBuffer } from '../lib/virusScan.ts';
 import { notifyInbox } from './events.ts';
 import { maxFileBytes, queueIncomingFile, setStatus, type FileRef } from './files.ts';
+import { recordOutside } from './outside.ts';
 import { recordInbound, type ChannelRow } from './store.ts';
 
 export class MetaError extends Error {
@@ -89,8 +92,8 @@ export async function verifyMetaAccount(kind: MetaKind, accountId: string, token
   try {
     if (kind === 'messenger') {
       const p = await graph<{ name?: string }>(token, 'GET', `${accountId}?fields=id,name`);
-      // Without this, the Page's messages aren't sent to the app's webhook.
-      await graph(token, 'POST', `${accountId}/subscribed_apps`, { subscribed_fields: ['messages'] });
+      // Without this, the Page's messages (and the replies written elsewhere) aren't sent to the app's webhook.
+      await graph(token, 'POST', `${accountId}/subscribed_apps`, { subscribed_fields: ['messages', 'message_echoes'] });
       return { accountName: p.name ?? accountId };
     }
     if (kind === 'instagram') {
@@ -129,17 +132,19 @@ export function validSignature(raw: Buffer, header: unknown, appSecret: string):
   return g.length === want.length && timingSafeEqual(g, want);
 }
 
-/** One incoming message, normalised across the three platforms. */
+/** One message, normalised across the three platforms. */
 export interface MetaInbound {
   kind: MetaKind;
   accountId: string;
-  chatId: string; // PSID, Instagram-scoped id, or WhatsApp number (wa_id)
+  chatId: string; // the customer: PSID, Instagram-scoped id, or WhatsApp number (wa_id)
+  /** An "echo": the business sent it, from the CRM or from anywhere else. */
+  fromBusiness: boolean;
   messageId: string;
   body: string;
   senderName: string | null; // WhatsApp sends the profile name; Messenger/Instagram need a lookup
   phone?: string;
   file: (FileRef & { source: 'url' | 'media' }) | null;
-  /** When the customer sent it, by Meta's clock (a delayed or repeated webhook call keeps the original time). */
+  /** When it was sent, by Meta's clock (a delayed or repeated webhook call keeps the original time). */
   sentAt?: Date;
 }
 export interface MetaStatus { accountId: string; messageId: string; error: string }
@@ -150,7 +155,7 @@ interface MessagingEvent {
   message?: { mid?: string; text?: string; is_echo?: boolean; is_deleted?: boolean; is_unsupported?: boolean; attachments?: Attachment[] };
 }
 interface WaMessage {
-  from?: string; id?: string; timestamp?: string; type?: string; text?: { body?: string };
+  from?: string; to?: string; id?: string; timestamp?: string; type?: string; text?: { body?: string };
   image?: WaMedia; video?: WaMedia; audio?: WaMedia; voice?: WaMedia; document?: WaMedia & { filename?: string }; sticker?: WaMedia;
   location?: { latitude?: number; longitude?: number; name?: string };
   contacts?: { name?: { formatted_name?: string }; phones?: { phone?: string }[] }[];
@@ -166,6 +171,7 @@ export interface MetaPayload {
       metadata?: { phone_number_id?: string };
       contacts?: { wa_id?: string; profile?: { name?: string } }[];
       messages?: WaMessage[];
+      message_echoes?: WaMessage[];
       statuses?: { id?: string; status?: string; errors?: { code?: number; title?: string; message?: string }[] }[];
     } }[];
   }[];
@@ -185,8 +191,10 @@ export function parseMetaPayload(p: MetaPayload): { messages: MetaInbound[]; sta
     if (kind !== 'whatsapp') {
       for (const ev of e.messaging ?? []) {
         const m = ev.message;
-        // Echoes are our own (or the Page inbox's) outgoing messages; deleted/unsupported ones have nothing to show.
-        if (!m?.mid || m.is_echo || m.is_deleted || !ev.sender?.id || !e.id) continue;
+        const fromBusiness = m?.is_echo === true;
+        const chatId = fromBusiness ? ev.recipient?.id : ev.sender?.id;
+        // Deleted ones have nothing to show; an account can also write to itself.
+        if (!m?.mid || m.is_deleted || !chatId || !e.id || (fromBusiness && chatId === e.id)) continue;
         const atts = m.attachments ?? [];
         const labels = atts.map((a) => LABEL[a.type ?? ''] ?? '[Attachment]');
         const body = [...labels, m.text ?? ''].filter(Boolean).join(' ') || (m.is_unsupported ? '[Unsupported message]' : '');
@@ -194,7 +202,7 @@ export function parseMetaPayload(p: MetaPayload): { messages: MetaInbound[]; sta
         const a = atts.find((x) => x.payload?.url && GUESS[x.type ?? '']);
         const short = m.mid.slice(-8).replace(/[^A-Za-z0-9]/g, '');
         messages.push({
-          kind, accountId: e.id, chatId: ev.sender.id, messageId: m.mid, body, senderName: null, sentAt: metaTime(ev.timestamp),
+          kind, accountId: e.id, chatId, fromBusiness, messageId: m.mid, body, senderName: null, sentAt: metaTime(ev.timestamp),
           file: a ? { source: 'url', fileId: a.payload!.url!, fileName: a.payload?.title || `${a.type}-${short}.${EXT[a.type!]}`, contentType: GUESS[a.type!], size: null } : null,
         });
       }
@@ -203,7 +211,17 @@ export function parseMetaPayload(p: MetaPayload): { messages: MetaInbound[]; sta
     for (const ch of e.changes ?? []) {
       const v = ch.value;
       const accountId = v?.metadata?.phone_number_id;
-      if (ch.field !== 'messages' || !v || !accountId) continue;
+      if (!v || !accountId) continue;
+      if (ch.field === 'smb_message_echoes') {
+        for (const m of v.message_echoes ?? []) {
+          // Edits and deletions come as echoes too; like the customer's, they are not taken in.
+          if (!m.id || !m.to || m.type === 'edit' || m.type === 'revoke') continue;
+          const { body, file } = describeWa(m);
+          if (body) messages.push({ kind, accountId, chatId: m.to, fromBusiness: true, messageId: m.id, body, senderName: null, file, sentAt: metaTime(m.timestamp) });
+        }
+        continue;
+      }
+      if (ch.field !== 'messages') continue;
       for (const s of v.statuses ?? []) {
         if (s.status === 'failed' && s.id) {
           const err = s.errors?.[0];
@@ -215,7 +233,7 @@ export function parseMetaPayload(p: MetaPayload): { messages: MetaInbound[]; sta
         const name = v.contacts?.find((c) => c.wa_id === m.from)?.profile?.name ?? null;
         const { body, file } = describeWa(m);
         if (!body) continue;
-        messages.push({ kind, accountId, chatId: m.from, messageId: m.id, body, senderName: name, phone: `+${m.from}`, file, sentAt: metaTime(m.timestamp) });
+        messages.push({ kind, accountId, chatId: m.from, fromBusiness: false, messageId: m.id, body, senderName: name, phone: `+${m.from}`, file, sentAt: metaTime(m.timestamp) });
       }
     }
   }
@@ -300,6 +318,11 @@ export async function ingestMeta(keyChannel: ChannelRow, payload: MetaPayload): 
 async function storeMessage(workspaceId: number, m: MetaInbound): Promise<boolean> {
   const c = await channelFor(workspaceId, m.kind, m.accountId);
   if (!c || c.status !== 'active') return false;
+  const file = m.file ? { ...m.file, fileId: `${m.file.source}:${m.file.fileId}` } : null;
+  if (m.fromBusiness) {
+    return recordOutside({ channelId: c.id, chatId: m.chatId, messageId: m.messageId, position: m.sentAt?.getTime(), sentAt: m.sentAt?.toISOString(),
+      senderName: '', body: m.body, file, mayPrecedeChat: true });
+  }
   // A name lookup only for a new conversation (outside the transaction: it's a network call).
   const known = await q1(sql`SELECT 1 FROM conversations WHERE channel_id = ${c.id} AND external_id = ${m.chatId}`);
   const name = m.senderName ?? (known ? null : await profileName(c, m.chatId));
@@ -309,7 +332,7 @@ async function storeMessage(workspaceId: number, m: MetaInbound): Promise<boolea
       profile: { name: name ?? undefined, phone: m.phone, platformId: m.chatId },
       messageId: m.messageId, position: m.sentAt?.getTime(), sentAt: m.sentAt, senderName: name ?? '', body: m.body,
     });
-    if (rec && m.file) await queueIncomingFile(db, c.workspace_id, rec.messageId, { ...m.file, fileId: `${m.file.source}:${m.file.fileId}` });
+    if (rec && file) await queueIncomingFile(db, c.workspace_id, rec.messageId, file);
     return rec !== null;
   });
 }
@@ -426,14 +449,19 @@ function attachmentType(contentType: string): 'image' | 'video' | 'audio' | 'fil
 }
 
 interface MetaSent { id: string; at: Date | undefined }
-/** Sends a reply (text, or a file with an optional caption, or a WhatsApp template). Returns the platform's id of the last message sent, and when Meta took it by its own clock. */
-export async function sendMeta(c: ChannelRow, chatId: string, text: string, file: { file_name: string; content_type: string; data: Buffer } | null, template: TemplateRef | null = null): Promise<MetaSent> {
+/**
+ * Sends a reply (text, or a file with an optional caption, or a WhatsApp template), in several messages when it is long;
+ * `noteSent` gets the id of each as soon as it is out. Returns the last one's, and when Meta took it by its own clock.
+ */
+export async function sendMeta(c: ChannelRow, chatId: string, text: string, file: { file_name: string; content_type: string; data: Buffer } | null, template: TemplateRef | null, noteSent: (id: string) => Promise<void>): Promise<MetaSent> {
   const kind = c.kind as MetaKind;
   const { accessToken } = credentialsOf(c);
   const accountId = String(c.config.accountId);
   const send = async (path: string, body: Record<string, unknown> | FormData): Promise<MetaSent> => {
     const { data, at } = await graphCall<{ message_id?: string; messages?: { id: string }[] }>(accessToken, 'POST', path, body);
-    return { id: data.messages?.[0].id ?? data.message_id!, at };
+    const id = data.messages?.[0].id ?? data.message_id!;
+    await noteSent(id);
+    return { id, at };
   };
   let last!: MetaSent;
   if (template) {

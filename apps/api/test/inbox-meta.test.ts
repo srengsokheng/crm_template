@@ -184,12 +184,11 @@ describe('inbox: Facebook Messenger, Instagram, WhatsApp', () => {
     const other = await signup();
     const otherMs = (await connect(other.c, 'messenger', PAGE)).body;
 
-    // Messenger: text (name looked up), a photo, our own echo (skipped), a retry of the same message (skipped).
+    // Messenger: text (name looked up), a photo, a retry of the same message (skipped). Echoes: inbox-outside.test.ts.
     const first = messenger(PAGE, '5550001', { text: 'Do you ship to Siem Reap?' });
     expect((await hook(ms.publicKey, first)).statusCode).toBe(200);
     await hook(ms.publicKey, first);
     await hook(ms.publicKey, messenger(PAGE, '5550001', { attachments: [{ type: 'image', payload: { url: `${base}/cdn/msg-img` } }] }));
-    await hook(ms.publicKey, messenger(PAGE, '5550001', { text: 'Our reply', is_echo: true }));
     // Instagram, delivered to the Messenger channel's URL (one Meta app, one callback URL): routed by account id.
     await hook(ms.publicKey, messenger(IG, '7770001', { text: 'Price of the X2 arm?' }, 'instagram'));
     // WhatsApp: name from the webhook; the number matches a contact.

@@ -58,6 +58,8 @@ export const channelCreateSchema = z.discriminatedUnion('kind', [
     phone: z.string().trim().regex(/^\+?[\d\s().-]{7,20}$/, 'Use the full number with the country code, like +855 12 345 678'),
     /** Group chats are only taken in when asked (personal accounts are in many groups). */
     includeGroups: z.boolean().default(false),
+    /** Also show what the owner replies in the Telegram app, in the chats the Inbox has. */
+    ownReplies: z.boolean().default(false),
     /** Whose account it is: new conversations are assigned to them. */
     ownerId: id.optional(),
   }),
@@ -72,8 +74,9 @@ export const channelUpdateSchema = z.object({
   /** Meta channels: replace the credentials (e.g. after the token expired); both together. */
   accessToken: metaCredentials.accessToken.optional(),
   appSecret: metaCredentials.appSecret.optional(),
-  /** Telegram account: take in group chats too; whose account it is. */
+  /** Telegram account: take in group chats too, and the owner's replies from the Telegram app; whose account it is. */
   includeGroups: z.boolean().optional(),
+  ownReplies: z.boolean().optional(),
   ownerId: id.optional(),
   /** WhatsApp: the business account whose templates can be sent; '' clears it. */
   businessAccountId: wabaId.optional(),

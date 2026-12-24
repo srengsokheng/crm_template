@@ -31,7 +31,7 @@ function publicChannel(c: ChannelRow & { conversation_count?: number; created_at
         // What the admin pastes into the Meta app's webhook settings (the verify token only proves the URL is ours).
         ? { accountId: cfg.accountId, accountName: cfg.accountName, webhookUrl: metaWebhookUrl(c), verifyToken: c.webhook_secret, httpsReady: config.appUrl.startsWith('https://'), businessAccountId: cfg.businessAccountId ?? null }
         : c.kind === 'telegram_user'
-          ? { username: cfg.username, displayName: cfg.displayName, phone: cfg.phone, includeGroups: cfg.includeGroups === true, ownerId: cfg.ownerId ?? null, loginStep: cfg.loginStep ?? null }
+          ? { username: cfg.username, displayName: cfg.displayName, phone: cfg.phone, includeGroups: cfg.includeGroups === true, ownReplies: !!cfg.ownRepliesFrom, ownerId: cfg.ownerId ?? null, loginStep: cfg.loginStep ?? null }
           : { username: cfg.username, botName: cfg.botName, mode: cfg.mode },
   });
 }
@@ -86,7 +86,7 @@ export async function channelRoutes(app: FastifyInstance) {
       const row = await tx(async (db) => {
         const r = await q1<ChannelRow>(sql`INSERT INTO channels (workspace_id, kind, name, public_key, config, secret, status, created_by)
           VALUES (${ctx.workspaceId}, 'telegram_user', ${body.name || phone}, ${publicKey},
-            ${JSON.stringify({ phone, includeGroups: body.includeGroups, ownerId, loginStep: 'code' })},
+            ${JSON.stringify({ phone, includeGroups: body.includeGroups, ownRepliesFrom: body.ownReplies ? new Date().toISOString() : null, ownerId, loginStep: 'code' })},
             ${sealTgUser({ apiId: body.apiId, apiHash: body.apiHash, session: login.session, phone, phoneCodeHash: login.phoneCodeHash })}, 'pending', ${ctx.userId})
           RETURNING *`, db);
         await audit(db, ctx, 'channel', r!.id, 'created', { kind: 'telegram_user', name: r!.name });
@@ -137,6 +137,9 @@ export async function channelRoutes(app: FastifyInstance) {
       }
     } else if (c.kind === 'telegram_user') {
       if (body.includeGroups !== undefined) cfg.includeGroups = body.includeGroups;
+      // From now on: what was written before, or while the channel was off or signed out, stays private.
+      const ownReplies = body.ownReplies ?? !!c.config.ownRepliesFrom;
+      if (ownReplies !== !!c.config.ownRepliesFrom || (body.status === 'active' && c.status !== 'active')) cfg.ownRepliesFrom = ownReplies ? new Date().toISOString() : null;
       if (body.ownerId !== undefined) { await assertMembers(ctx, [body.ownerId]); cfg.ownerId = body.ownerId; }
       if (body.status === 'active' && (c.status === 'error' || c.status === 'pending')) {
         // The session ended (or sign-in was left halfway): sign in again with a new code.

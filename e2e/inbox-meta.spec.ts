@@ -75,6 +75,16 @@ test('WhatsApp: connect in Settings, receive a message through the webhook, repl
   await expect.poll(() => sent.at(-1)?.text?.body, { timeout: 10_000 }).toBe('Yes, in stock.');
   expect(sent.at(-1)).toMatchObject({ messaging_product: 'whatsapp', to: '85512345678', type: 'text' });
 
+  // A colleague answers in the WhatsApp Business app: it appears in the open conversation, marked as such.
+  const echo = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ id: 'W', changes: [{ field: 'smb_message_echoes', value: {
+    metadata: { phone_number_id: WA }, message_echoes: [{ from: '85523999000', to: '85512345678', id: 'wamid.app.1', timestamp: String(Math.floor(Date.now() / 1000) + 5), type: 'text', text: { body: 'I can deliver it today.' } }] } }] }] });
+  const echoSig = `sha256=${createHmac('sha256', SECRET).update(echo).digest('hex')}`;
+  await expect.poll(async () => (await api(page, 'GET', `/inbox/conversations/${page.url().split('/').pop()}`)).messages.at(-1).status).toBe('sent');
+  await page.request.post(`/api/v1/hooks/meta/${key}`, { data: echo, headers: { 'content-type': 'application/json', 'x-hub-signature-256': echoSig } });
+  const outside = page.locator('ol > li').filter({ hasText: 'I can deliver it today.' });
+  await expect(outside.getByText('Outside the CRM')).toBeVisible();
+  await expect(page.getByText('Outside the CRM')).toHaveCount(1); // not on our own reply
+
   // When the customer's last message is over 24 hours old, the reply box warns first.
   const convs = await api(page, 'GET', '/inbox/conversations');
   const db = new pg.Client({ connectionString: process.env.E2E_DATABASE_URL ?? 'postgres://crm:crm@127.0.0.1:5432/crm_e2e' });

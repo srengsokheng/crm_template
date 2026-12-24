@@ -52,7 +52,7 @@ const THREAD_PAGE = 50;
  */
 async function threadMessages(conversationId: number, beforeId: number | null) {
   const rows = await q(sql`
-    SELECT m.id, m.direction, m.sender_name, m.author_id, a.name AS author_name, m.body, m.status, m.error, m.created_at, m.sent_at, m.template IS NOT NULL AS is_template,
+    SELECT m.id, m.direction, m.sender_name, m.author_id, a.name AS author_name, m.body, m.status, m.error, m.created_at, m.sent_at, m.template IS NOT NULL AS is_template, m.outside,
       ${messageFilesJson}
     FROM messages m LEFT JOIN users a ON a.id = m.author_id
     WHERE m.conversation_id = ${conversationId}
@@ -300,7 +300,7 @@ export async function inboxRoutes(app: FastifyInstance) {
       const c = await loadConversation(db, ctx, Number(req.params.id), 'edit');
       if (c.channel_status !== 'active') throw new AppError(409, 'CHANNEL_INACTIVE', 'This channel is disabled or disconnected.');
       const m = await q1<{ id: number }>(sql`UPDATE messages SET status = 'pending', error = NULL
-        WHERE id = ${Number(req.params.messageId)} AND conversation_id = ${c.id} AND direction = 'out' AND status = 'failed' RETURNING id`, db);
+        WHERE id = ${Number(req.params.messageId)} AND conversation_id = ${c.id} AND direction = 'out' AND status = 'failed' AND NOT outside RETURNING id`, db);
       if (!m) throw notFound('Failed message');
       await enqueue('inbox.send', { messageId: m.id }, new Date(), db);
       await notifyInbox(db, c.id);

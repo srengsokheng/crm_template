@@ -25,7 +25,7 @@ interface ConversationItem {
   assigneeId: number | null; assigneeName: string | null; contactId: number | null; contactName: string | null; leadId: number | null; leadTitle: string | null;
 }
 interface MessageFile { id: number; fileName: string; contentType: string; sizeBytes: number | null; status: 'pending' | 'stored' | 'too_large' | 'blocked' | 'failed' }
-interface Message { id: number; direction: 'in' | 'out'; senderName: string; authorName: string | null; body: string; status: 'received' | 'pending' | 'sent' | 'failed'; error: string | null; createdAt: string; sentAt: string; files: MessageFile[]; isTemplate?: boolean }
+interface Message { id: number; direction: 'in' | 'out'; senderName: string; authorName: string | null; body: string; status: 'received' | 'pending' | 'sent' | 'failed'; error: string | null; createdAt: string; sentAt: string; files: MessageFile[]; isTemplate?: boolean; /** Written elsewhere (Meta’s inbox, the platform’s own app), not in the CRM. */ outside?: boolean }
 const PREVIEW_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 interface ConversationDetail extends ConversationItem {
   channelStatus: string; botUsername: string | null; profile: { name?: string; username?: string; email?: string; phone?: string };
@@ -270,7 +270,7 @@ function Thread({ id }: { id: number }) {
 
 function Bubble({ m, group, conversationId, canRetry, onRetried }: { m: Message; group: boolean; conversationId: number; canRetry: boolean; onRetried: () => void }) {
   const out = m.direction === 'out';
-  const who = out ? m.authorName : group ? m.senderName : '';
+  const who = out ? (m.authorName ?? (m.outside ? m.senderName : '')) : group ? m.senderName : '';
   // "[Photo] caption" describes the file for the list preview; with the file shown, only the caption is needed.
   const text = m.files.length ? m.body.replace(/^\[[^\]]*\]\s?/, '') : m.body;
   return (
@@ -281,10 +281,11 @@ function Bubble({ m, group, conversationId, canRetry, onRetried }: { m: Message;
         out ? 'rounded-br-md bg-brand-600 text-white' : 'rounded-bl-md bg-[var(--surface-2)]', m.files.length > 0 && 'mt-1', m.status === 'failed' && 'opacity-70')}>{text}</div>}
       <span className="mt-0.5 flex items-center gap-1 px-1 text-[11px] text-muted" title={dateTime(m.sentAt)}>
         {m.isTemplate && <Badge>Template</Badge>}
+        {m.outside && <Badge>Outside the CRM</Badge>}
         {m.status === 'pending' && <><Clock className="size-3" />Sending…</>}
         {m.status === 'failed' && <span className="flex items-center gap-1 text-rose-600"><AlertCircle className="size-3" />{m.error ?? 'Not sent'}</span>}
         {m.status !== 'pending' && m.status !== 'failed' && relative(m.sentAt)}
-        {m.status === 'failed' && canRetry && (
+        {m.status === 'failed' && canRetry && !m.outside && (
           <button type="button" className="ml-1 inline-flex items-center gap-0.5 font-medium text-brand-600 hover:underline dark:text-brand-200" onClick={async () => {
             try { await api.post(`/inbox/conversations/${conversationId}/messages/${m.id}/retry`, {}); onRetried(); } catch (e) { toast.error(errorMessage(e)); }
           }}><RotateCcw className="size-3" />Retry</button>
