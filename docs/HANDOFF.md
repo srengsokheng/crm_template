@@ -30,6 +30,10 @@ The research behind every decision is in this folder:
   lost reasons, reopen, list view with sum, line items with server-side money math (auto vs manual amount).
 - Activities (task/call/meeting/email/deadline) linked to several records, reminders → notifications, "My day", overdue.
 - Unified timeline (notes, activities, field-level history; contacts/companies also show related deals/leads).
+  What was written on a related deal or lead (notes, activities, and the title, amount, stage or reason in its history)
+  shows only to people who may open that record; others see at most a neutral "Deal created / won / lost" line, plus
+  calls and tasks they may see anyway (their own or their team's). Deleted deals and leads, and those in blocked
+  pipelines, don't show. Tests: `timeline-access.test.ts`.
 - Products & categories.
 - **CSV import** of contacts, companies and leads (`/import/:entity` → `/imports/:id`): upload (UTF-8 or Windows-1252,
   `,` `;` tab `|`, Excel `sep=`), auto-mapping by header (incl. custom fields), dry-run preview of every row, duplicate
