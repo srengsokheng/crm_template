@@ -2,29 +2,38 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ArrowRightLeft, Bot, CalendarClock, CheckCircle2, Circle, Mail, MessageSquare, Phone, Pin, PinOff, Trash2, Users, Flag, CheckSquare, History } from 'lucide-react';
+import { ArrowRightLeft, Bot, CalendarClock, CheckCircle2, Circle, Mail, MessageSquare, Phone, Pin, PinOff, Trash2, Users, Flag, CheckSquare, History, Video, CircleDollarSign } from 'lucide-react';
+import { CHANNEL_LABELS, type ChannelKind } from '@crm/shared';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
 import { stepLabel } from '../documents/Reminders.tsx';
 import { cn } from '../../lib/cn.ts';
 import { Tabs } from '../../components/ui/controls.tsx';
 import { dateTime, dueLabel, fromLocalInput, money, relative, toLocalInput } from '../../lib/format.ts';
-import { useMe, useMeta } from '../../lib/hooks.ts';
+import { useCan, useMe, useMeta } from '../../lib/hooks.ts';
 import type { Activity, RecordType } from '../../lib/types.ts';
 import { Avatar, Button, Card, ErrorState, IconButton, Input, Segmented, Select, Skeleton, Textarea } from '../../components/ui/primitives.tsx';
+import { ChatDay, type ChatDayData } from '../inbox/ChatDay.tsx';
 import { UserSelect } from './form.tsx';
 
 export const ACTIVITY_ICON = { task: CheckSquare, call: Phone, meeting: Users, email: Mail, deadline: Flag } as const;
 const KINDS = ['task', 'call', 'meeting', 'email', 'deadline'] as const;
 
-interface TimelineItem { type: 'note' | 'activity' | 'event'; at: string; data: Record<string, any> }
+interface TimelineItem { type: 'note' | 'activity' | 'event' | 'chat' | 'call'; at: string; data: Record<string, any> }
 interface TimelineData { upcoming?: Activity[]; items: TimelineItem[]; nextCursor: string | null }
+
+/** The filters, and what each says when it is empty. */
+const NOTHING = { all: 'Nothing here yet.', chat: 'No chats yet.', note: 'No notes yet.', activity: 'No finished activities yet.', event: 'No changes recorded yet.' };
+
+/** A link inside a line of text: underlined, so it doesn't stand out by colour alone. */
+const IN_TEXT = 'text-brand-600 underline decoration-from-font underline-offset-2 dark:text-brand-200';
 
 const tomorrow9 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.toISOString(); };
 
 export function Timeline({ type, id }: { type: RecordType; id: number }) {
   const qc = useQueryClient();
   const key = ['timeline', type, id];
-  const [filter, setFilter] = useState<'all' | 'note' | 'activity' | 'event'>('all');
+  const [filter, setFilter] = useState<keyof typeof NOTHING>('all');
+  const hasChats = useCan()('conversation', 'view') && type !== 'deal'; // a deal shows no chats: they may be about other deals
   // History is paged ("Load more"); the filter is applied by the server so every page is full.
   const feed = useInfiniteQuery({
     queryKey: [...key, filter], initialPageParam: '',
@@ -45,15 +54,15 @@ export function Timeline({ type, id }: { type: RecordType; id: number }) {
           : <p className="px-4 py-5 text-sm text-muted">No open activities. Plan the next step so nothing slips.</p>}
       </Card>
       <Card title="History" padded={false} actions={
-        <Segmented size="sm" value={filter} onChange={setFilter} options={[{ value: 'all', label: 'All' }, { value: 'note', label: 'Notes' }, { value: 'activity', label: 'Activities' }, { value: 'event', label: 'Changes' }]} />
+        <Segmented size="sm" value={filter} onChange={setFilter} options={[{ value: 'all', label: 'All' }, ...(hasChats ? [{ value: 'chat' as const, label: 'Chats' }] : []), { value: 'note', label: 'Notes' }, { value: 'activity', label: 'Activities' }, { value: 'event', label: 'Changes' }]} />
       }>
         {isLoading ? <div className="space-y-3 p-4"><Skeleton className="h-12" /><Skeleton className="h-12" /></div>
           : feed.isError && !feed.data ? <ErrorState message={errorMessage(feed.error)} onRetry={() => feed.refetch()} />
           : (
             <>
               <ol className="relative space-y-0 px-4 py-2">
-                {items.map((it) => <FeedItem key={`${it.type}-${it.data.id}`} it={it} recordType={type} recordId={id} onChange={refresh} />)}
-                {!items.length && <li className="py-6 text-center text-sm text-muted">{filter === 'all' ? 'Nothing here yet.' : filter === 'note' ? 'No notes yet.' : filter === 'activity' ? 'No finished activities yet.' : 'No changes recorded yet.'}</li>}
+                {items.map((it) => <FeedItem key={`${it.type}-${it.data.id}-${it.data.day ?? ''}`} it={it} recordType={type} recordId={id} onChange={refresh} />)}
+                {!items.length && <li className="py-6 text-center text-sm text-muted">{NOTHING[filter]}</li>}
               </ol>
               {feed.hasNextPage && (
                 <div className="flex justify-center border-t border-base p-2">
@@ -194,11 +203,31 @@ const FIELD_LABELS: Record<string, string> = {
   deal_type_id: 'Deal type', address: 'Address', annual_revenue: 'Annual revenue', birthday: 'Birthday', currency: 'Currency', source_details: 'Source details',
 };
 
+/** What the team did with an Inbox conversation: taken, assigned, closed, reopened, linked. */
+function describeChatEvent(d: Record<string, any>, userName: (id: number) => string): { icon: typeof History; text: string } {
+  const ch = d.changes ?? {};
+  const chat = d.channelKind ? `the ${CHANNEL_LABELS[d.channelKind as ChannelKind] ?? ''} conversation` : 'the conversation';
+  // One change can do several things: "Reopened and assigned the WhatsApp conversation to Rita".
+  const did: string[] = [];
+  let end = '';
+  if (ch.status) did.push(ch.status[1] === 'closed' ? 'closed' : 'reopened');
+  if (ch.contact_id || ch.lead_id) did.push((ch.contact_id ?? ch.lead_id)[1] === null ? 'unlinked' : 'linked');
+  if (ch.assignee_id) {
+    const to = ch.assignee_id[1];
+    if (to === null) did.push('unassigned');
+    else if (Number(to) === Number(d.actorId)) { did.push('took'); if (ch.via === 'reply') end = ' by answering'; }
+    else { did.push('assigned'); end = ` to ${userName(Number(to))}`; }
+  }
+  const text = `${did.join(' and ') || 'changed'} ${chat}${end}`;
+  return { icon: MessageSquare, text: text[0].toUpperCase() + text.slice(1) };
+}
+
 export function describeEvent(d: Record<string, any>, userName: (id: number) => string): { icon: typeof History; text: string; tone?: string } {
   const ch = d.changes ?? {};
   const stage = Array.isArray(ch.stage) ? ch.stage : null;
   const imp = ch._import as { id: number; file: string; undo?: boolean } | undefined;
   const viaImport = imp ? ` by import of ${imp.file}` : '';
+  if (d.entityType === 'conversation') return describeChatEvent(d, userName);
   switch (d.action) {
     case 'created': return { icon: Flag, text: `${d.entityType[0].toUpperCase()}${d.entityType.slice(1)} created${ch.fromLead ? ' from a lead' : ''}${viaImport}${stage?.[1] ? ` in ${stage[1]}` : ''}` };
     case 'stage_changed': return { icon: ArrowRightLeft, text: `Stage: ${stage?.[0]} → ${stage?.[1]}` };
@@ -220,6 +249,11 @@ export function describeEvent(d: Record<string, any>, userName: (id: number) => 
     }
     case 'quote_viewed': case 'invoice_viewed':
       return { icon: History, text: `The customer opened ${d.action === 'quote_viewed' ? 'quote' : 'invoice'} ${ch.document?.number ?? ''} from the link` };
+    case 'invoice_payment': return { icon: CircleDollarSign, text: `Received ${money(String(ch.amount), ch.document?.currency)} for invoice ${ch.document?.number ?? ''}${ch.paidInFull ? ' — paid in full' : ''}`, tone: 'text-emerald-600' };
+    case 'invoice_payment_removed': return { icon: CircleDollarSign, text: `Removed a payment of ${money(String(ch.amount), ch.document?.currency)} from invoice ${ch.document?.number ?? ''}` };
+    case 'quote_emailed': case 'invoice_emailed':
+      return { icon: Mail, text: `Emailed ${d.action === 'quote_emailed' ? 'quote' : 'invoice'} ${ch.document?.number ?? ''}${ch.to ? ` to ${[ch.to].flat().join(', ')}` : ''}` };
+    case 'invoice_recurring': return { icon: History, text: `${ch.sent ? 'Sent' : 'Prepared'} recurring invoice ${ch.document?.number ?? ''}` };
     case 'webhook_sent': { let host = ''; try { host = new URL(String(ch.url)).host; } catch { /* keep empty */ } return { icon: History, text: `Automation called a webhook${host ? ` on ${host}` : ''} (HTTP ${ch.status ?? '?'})` }; }
     case 'file_added': return { icon: History, text: `Added file ${ch.file?.name ?? ''}` };
     case 'file_removed': return { icon: Trash2, text: `Deleted file ${ch.file?.name ?? ''}` };
@@ -269,10 +303,27 @@ function FeedItem({ it, recordType, recordId, onChange }: { it: TimelineItem; re
   const { data: meta } = useMeta();
   const userName = (id: number) => meta?.users.find((u) => u.id === id)?.name ?? 'Unknown';
   const d = it.data;
-  const foreign = d.entityType && (d.entityType !== recordType || Number(d.entityId) !== recordId);
-  const via = !foreign ? null : d.entityTitle
-    ? <span className="text-muted"> · on {d.entityType} <Link className="text-brand-600 hover:underline dark:text-brand-200" to={`/${d.entityType}s/${d.entityId}`}>{d.entityTitle}</Link></span>
-    : <span className="text-muted"> · on a related {d.entityType}</span>;
+  // Which deal or lead it belongs to, when not to this record itself (an activity: when it isn't linked to it).
+  const links: { entityType: string; entityId: number; title: string }[] = d.links ?? [];
+  const isThis = (l: { entityType: string; entityId: number }) => l.entityType === recordType && Number(l.entityId) === recordId;
+  const from = it.type === 'activity' ? (links.some(isThis) ? undefined : links.find((l) => l.entityType === 'deal' || l.entityType === 'lead'))
+    : d.entityType && !isThis(d as never) ? { entityType: d.entityType as string, entityId: d.entityId as number, title: d.entityTitle as string | null } : undefined;
+  const via = !from ? null : !from.title || from.title === `Restricted ${from.entityType}` ? <span className="text-muted"> · on a related {from.entityType}</span>
+    : from.entityType === 'conversation' ? <span className="text-muted"> · <Link className={IN_TEXT} to={`/inbox/${from.entityId}`}>{from.title}</Link></span>
+    : <span className="text-muted"> · on {from.entityType} <Link className={IN_TEXT} to={`/${from.entityType}s/${from.entityId}`}>{from.title}</Link></span>;
+  if (it.type === 'chat') return <ChatDay d={d as ChatDayData} />;
+  if (it.type === 'call') {
+    return (
+      <li className="flex gap-3 border-b border-base py-3 last:border-0">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-200"><Video className="size-4" /></span>
+        <div className="min-w-0 flex-1 text-sm">
+          <div><span className="font-medium">Video call, {d.minutes} min</span> <span className="text-xs text-muted">· {relative(d.startedAt)} · from <Link className={IN_TEXT} to={`/inbox/${d.conversationId}`}>{CHANNEL_LABELS[d.channelKind as ChannelKind] ?? 'the Inbox'}</Link></span></div>
+          {d.people.length > 0 && <p className="mt-0.5 break-words text-[13px] text-muted">With {d.people.join(', ')}</p>}
+          {d.createdByName && <div className="text-xs text-muted">Started by {d.createdByName}</div>}
+        </div>
+      </li>
+    );
+  }
   if (it.type === 'note') {
     const toggle = async () => { try { await api.patch(`/notes/${d.id}`, { isPinned: !d.isPinned }); onChange(); } catch (e) { toast.error(errorMessage(e)); } };
     const del = async () => { try { await api.del(`/notes/${d.id}`); onChange(); toast.success('Note deleted'); } catch (e) { toast.error(errorMessage(e)); } };
@@ -296,9 +347,9 @@ function FeedItem({ it, recordType, recordId, onChange }: { it: TimelineItem; re
       <li className="flex gap-3 border-b border-base py-3 last:border-0">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-200"><Icon className="size-4" /></span>
         <div className="min-w-0 flex-1 text-sm">
-          <div><span className="font-medium">{d.subject}</span> <span className="text-xs text-muted">· {d.status === 'done' ? 'completed' : d.status} {relative(d.completedAt ?? d.updatedAt)}{via}</span></div>
+          <div><span className="font-medium">{d.subject}</span> <span className="text-xs text-muted">· {d.status === 'done' ? `completed${d.completedByName ? ` by ${d.completedByName}` : ''}` : d.status} {relative(d.completedAt ?? d.updatedAt)}{via}</span></div>
           {(d.outcome || d.description) && <p className="mt-0.5 whitespace-pre-wrap text-[13px] text-muted">{[d.outcome, d.description].filter(Boolean).join(' — ')}</p>}
-          <div className="text-xs text-muted">{d.assigneeName}{d.dueAt ? ` · due ${dateTime(d.dueAt)}` : ''}</div>
+          <div className="text-xs text-muted">{[d.assigneeName && d.assigneeName !== d.completedByName && `Assigned to ${d.assigneeName}`, d.dueAt && `Due ${dateTime(d.dueAt)}`].filter(Boolean).join(' · ')}</div>
         </div>
       </li>
     );

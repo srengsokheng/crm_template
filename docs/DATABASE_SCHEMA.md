@@ -354,8 +354,9 @@ created_at, updated_at, deleted_at`. Index `(entity_type, entity_id, created_at 
 
 Index `(workspace_id, entity_type, entity_id, created_at desc)`; BRIN on `created_at`.
 
-The **timeline** is a query that unions `notes`, `activities` (through `activity_links`) and selected
-`audit_events` for the record (and, for a contact/company, for its related deals/leads the reader may open).
+The **timeline** merges `notes`, `activities` (through `activity_links`), selected `audit_events`, `messages` (grouped
+by conversation and day) and `calls` for the record (and, for a contact/company, for its related deals/leads the
+reader may open). Nothing is stored for it: see `apps/api/src/routes/timeline.ts`.
 
 ---
 

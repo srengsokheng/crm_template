@@ -51,6 +51,11 @@ export function useInboxEvents(enabled: boolean) {
       if (id) {
         setTyping(id, null); // a new message ends "typing…"
         qc.invalidateQueries({ queryKey: ['conversation', id] });
+        // A customer's page that shows this chat in its history (features/records/Timeline.tsx).
+        qc.invalidateQueries({ queryKey: ['timeline'], predicate: (query) => {
+          const pages = (query.state.data as { pages?: { items: { data: { conversationId?: number } }[] }[] } | undefined)?.pages;
+          return !!pages?.some((p) => p.items.some((it) => Number(it.data.conversationId) === Number(id)));
+        } });
       }
     });
     es.addEventListener('typing', (e) => {

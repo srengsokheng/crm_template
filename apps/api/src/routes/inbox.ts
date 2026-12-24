@@ -2,7 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import { contactCreateSchema, conversationListSchema, conversationUpdateSchema, messageCaptionSchema, messageCreateSchema, templateMessageSchema } from '@crm/shared';
 import { config } from '../config.ts';
-import { pool, q, q1, sql, tx, type Db } from '../db/index.ts';
+import { pool, q, q1, sql, tx, type Db, type Fragment } from '../db/index.ts';
 import { audit, diff } from '../lib/audit.ts';
 import type { Ctx } from '../lib/context.ts';
 import { AppError, badRequest, forbidden, notFound } from '../lib/errors.ts';
@@ -22,6 +22,7 @@ import { listTemplates, renderTemplate, showMetaTyping } from '../inbox/meta.ts'
 import { showTgUserTyping } from '../inbox/telegramUser.ts';
 import { preview, type ChannelRow } from '../inbox/store.ts';
 import { createContact } from './parties.ts';
+import { readerTimeZone } from './timeline.ts';
 
 type IdParams = { Params: { id: string } };
 
@@ -46,17 +47,19 @@ const linkedJoins = sql`
   LEFT JOIN leads l ON l.id = cv.lead_id AND l.deleted_at IS NULL`;
 
 const THREAD_PAGE = 50;
+const isDay = (v: string) => { const d = new Date(`${v}T00:00:00Z`); return /^\d{4}-/.test(v) && !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v; };
 /**
  * Up to THREAD_PAGE + 1 messages before the message `beforeId` (or the latest), oldest first; the extra one means there
- * are older. In the order they were sent: ids only say when a message was stored (see migration 0046).
+ * are older. In the order they were sent: ids only say when a message was stored (see migration 0046). With `onDay`,
+ * only the messages of that day.
  */
-async function threadMessages(conversationId: number, beforeId: number | null) {
+async function threadMessages(conversationId: number, beforeId: number | null, onDay: Fragment = sql``) {
   const rows = await q(sql`
     SELECT m.id, m.direction, m.sender_name, m.author_id, a.name AS author_name, m.body, m.status, m.error, m.created_at, m.sent_at, m.template IS NOT NULL AS is_template, m.outside,
       ${messageFilesJson}
     FROM messages m LEFT JOIN users a ON a.id = m.author_id
     WHERE m.conversation_id = ${conversationId}
-      ${beforeId ? sql`AND (m.position, m.id) < (SELECT b.position, b.id FROM messages b WHERE b.id = ${beforeId} AND b.conversation_id = ${conversationId})` : sql``}
+      ${beforeId ? sql`AND (m.position, m.id) < (SELECT b.position, b.id FROM messages b WHERE b.id = ${beforeId} AND b.conversation_id = ${conversationId})` : sql``} ${onDay}
     ORDER BY m.position DESC, m.id DESC LIMIT ${THREAD_PAGE + 1}`);
   return rows.reverse();
 }
@@ -173,14 +176,19 @@ export async function inboxRoutes(app: FastifyInstance) {
     };
   });
 
-  /** Earlier messages of a thread ("Load older messages"): the THREAD_PAGE messages before `beforeId`, oldest first. */
-  app.get<IdParams & { Querystring: { beforeId?: string } }>('/inbox/conversations/:id/messages', async (req) => {
+  /**
+   * Earlier messages of a thread ("Load older messages"): the THREAD_PAGE messages before `beforeId`, oldest first.
+   * With `day` (YYYY-MM-DD, as in the customer's timeline) only that day's, and without `beforeId` its latest.
+   */
+  app.get<IdParams & { Querystring: { beforeId?: string; day?: string } }>('/inbox/conversations/:id/messages', async (req) => {
     const ctx = ctxOf(req);
     requireAny(ctx, 'conversation', 'view');
     const c = await loadConversation(pool, ctx, Number(req.params.id), 'view');
-    const beforeId = Number(req.query.beforeId);
-    if (!Number.isInteger(beforeId) || beforeId <= 0) throw badRequest('beforeId is required');
-    const rows = await threadMessages(c.id, beforeId);
+    const { day } = req.query;
+    if (day !== undefined && !isDay(day)) throw badRequest('day must be a date (YYYY-MM-DD)');
+    const beforeId = req.query.beforeId === undefined && day ? null : Number(req.query.beforeId);
+    if (beforeId !== null && (!Number.isInteger(beforeId) || beforeId <= 0)) throw badRequest('beforeId is required');
+    const rows = await threadMessages(c.id, beforeId, day ? sql`AND (m.sent_at AT TIME ZONE ${readerTimeZone(ctx)})::date = ${day}::date` : sql``);
     return { messages: camelAll(rows.slice(-THREAD_PAGE)), hasOlder: rows.length > THREAD_PAGE };
   });
 
