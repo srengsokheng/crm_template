@@ -261,6 +261,14 @@ The research behind every decision is in this folder:
     messages reopen closed conversations and notify the assignee (once per unread conversation). Website visitors who
     give an email matching exactly one contact are linked to it automatically. Deleting a channel deletes its
     conversations; disabling keeps them.
+  - **Message order** (migration 0046): threads are sorted by `messages.position`, then `id`, never by `id` or a time
+    alone. Messages that arrive together are stored by concurrent transactions, and delayed or retried ones come in
+    after newer ones, so the order of storing proves nothing. On Telegram (bots and personal accounts) `position` is
+    Telegram's message id, which counts up through a chat for both sides (not `update_id`: it restarts at random after a
+    quiet week). A reply takes the last position when it is written (trigger `messages_position`, so an `INSERT` need
+    not set it) and its Telegram id once delivered. Website chat and Meta have no such number: their messages stay in
+    the order they were stored. `sent_at` is the platform's time, for showing only (whole seconds, another clock). A late
+    message doesn't replace a newer preview, name or STOP/START. Tests: `apps/api/test/inbox-order.test.ts`.
   - **Not included**: personal accounts (Telegram user login, WhatsApp, Messenger), Facebook/Instagram/WhatsApp
     Business, typing indicators.
 

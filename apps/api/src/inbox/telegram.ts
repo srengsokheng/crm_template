@@ -13,7 +13,7 @@ import { config } from '../config.ts';
 import { pool, q, q1, sql, tx, type Db } from '../db/index.ts';
 import { AppError } from '../lib/errors.ts';
 import { openSecret } from '../lib/secrets.ts';
-import { recordInbound, type ChannelRow } from './store.ts';
+import { positionOf, recordInbound, sentAtOf, type ChannelRow } from './store.ts';
 import { fileRefOf, queueIncomingFile } from './files.ts';
 import { handleLinkStart } from './teamAlerts.ts';
 
@@ -102,6 +102,9 @@ export async function ingestUpdate(db: Db, channel: ChannelRow, u: TgUpdate): Pr
     profile: group ? { name: m.chat.title, username: m.chat.username, platformId: String(m.chat.id) }
       : { name: fullName(m.chat), username: m.chat.username, platformId: String(m.chat.id), phone: m.contact?.phone_number },
     messageId: String(m.message_id),
+    // Not update_id: Telegram restarts it at random after a week without updates.
+    position: positionOf(m.message_id),
+    sentAt: sentAtOf(m.date),
     senderName: sender,
     body,
   });

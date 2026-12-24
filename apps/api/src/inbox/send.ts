@@ -4,7 +4,7 @@ import { notifyInbox } from './events.ts';
 import { files } from '../lib/files.ts';
 import { openSecret } from '../lib/secrets.ts';
 import { sendTelegramFile } from './files.ts';
-import type { ChannelRow } from './store.ts';
+import { positionOf, type ChannelRow } from './store.ts';
 import { sendTelegram, TelegramError } from './telegram.ts';
 import { isMetaKind } from '@crm/shared';
 import { MetaError, refusalText, sendMeta, type TemplateRef } from './meta.ts';
@@ -44,9 +44,7 @@ export async function deliverMessage(messageId: number): Promise<void> {
     try {
       const data = file ? await files().get(file.storage_key) : null;
       if (file && !data) return markFailed(messageId, 'The file is missing from storage.');
-      const externalId = await sendTgUser(ch, m.platform_ref, m.body, file && data ? { ...file, data } : null);
-      await q(sql`UPDATE messages SET status = 'sent', external_id = ${externalId}, error = NULL WHERE id = ${messageId}`);
-      await notifyInbox(pool, m.conversation_id);
+      await markSentOnTelegram(m, await sendTgUser(ch, m.platform_ref, m.body, file && data ? { ...file, data } : null));
       return;
     } catch (e) {
       const why = tgUserRefusal(e);
@@ -66,12 +64,27 @@ export async function deliverMessage(messageId: number): Promise<void> {
     } else {
       externalId = await sendTelegram(ch, m.chat_id, m.body);
     }
-    await q(sql`UPDATE messages SET status = 'sent', external_id = ${externalId}, error = NULL WHERE id = ${messageId}`);
-    await notifyInbox(pool, m.conversation_id);
+    await markSentOnTelegram(m, externalId);
   } catch (e) {
     if (e instanceof TelegramError && (e.status === 400 || e.status === 403)) return markFailed(messageId, `Telegram refused the message: ${e.message}`);
     throw e; // network or Telegram outage: the jobs queue retries
   }
+}
+
+/**
+ * Telegram numbers both sides of a chat together, so a delivered reply takes its real place: after a message the
+ * customer sent while the reply was waiting (e.g. after "Try again"). Until then it stands where it was written.
+ * Replies written after it that are still waiting stay behind it.
+ */
+async function markSentOnTelegram(m: { id: number; conversation_id: number }, externalId: string): Promise<void> {
+  await q(sql`
+    WITH sent AS (
+      UPDATE messages SET status = 'sent', external_id = ${externalId}, error = NULL, sent_at = now(),
+        position = greatest(position, ${positionOf(externalId) ?? 0}::bigint) WHERE id = ${m.id} RETURNING id, conversation_id, position
+    )
+    UPDATE messages w SET position = sent.position FROM sent
+    WHERE w.conversation_id = sent.conversation_id AND w.id > sent.id AND w.status = 'pending' AND w.position < sent.position`);
+  await notifyInbox(pool, m.conversation_id);
 }
 
 export async function markFailed(messageId: number, error: string): Promise<void> {

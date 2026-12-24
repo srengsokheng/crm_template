@@ -46,15 +46,19 @@ const linkedJoins = sql`
   LEFT JOIN leads l ON l.id = cv.lead_id AND l.deleted_at IS NULL`;
 
 const THREAD_PAGE = 50;
-/** Up to THREAD_PAGE + 1 messages before `beforeId` (or the latest), oldest first; the extra one means there are older. */
+/**
+ * Up to THREAD_PAGE + 1 messages before the message `beforeId` (or the latest), oldest first; the extra one means there
+ * are older. In the order they were sent: ids only say when a message was stored (see migration 0046).
+ */
 async function threadMessages(conversationId: number, beforeId: number | null) {
-  return q(sql`SELECT * FROM (
-      SELECT m.id, m.direction, m.sender_name, m.author_id, a.name AS author_name, m.body, m.status, m.error, m.created_at, m.template IS NOT NULL AS is_template,
-        ${messageFilesJson}
-      FROM messages m LEFT JOIN users a ON a.id = m.author_id
-      WHERE m.conversation_id = ${conversationId} ${beforeId ? sql`AND m.id < ${beforeId}` : sql``}
-      ORDER BY m.id DESC LIMIT ${THREAD_PAGE + 1}
-    ) t ORDER BY id`);
+  const rows = await q(sql`
+    SELECT m.id, m.direction, m.sender_name, m.author_id, a.name AS author_name, m.body, m.status, m.error, m.created_at, m.sent_at, m.template IS NOT NULL AS is_template,
+      ${messageFilesJson}
+    FROM messages m LEFT JOIN users a ON a.id = m.author_id
+    WHERE m.conversation_id = ${conversationId}
+      ${beforeId ? sql`AND (m.position, m.id) < (SELECT b.position, b.id FROM messages b WHERE b.id = ${beforeId} AND b.conversation_id = ${conversationId})` : sql``}
+    ORDER BY m.position DESC, m.id DESC LIMIT ${THREAD_PAGE + 1}`);
+  return rows.reverse();
 }
 
 /** A message's files as JSON (alias m = messages). */

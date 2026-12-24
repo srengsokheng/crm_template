@@ -20,9 +20,24 @@ export interface Inbound {
   profile: { name?: string; username?: string; email?: string; phone?: string; platformId?: string };
   /** The platform's message id (dedupes retries); null when the platform has none. */
   messageId: string | null;
+  /**
+   * The message's place in the chat when the platform numbers messages in the order they were sent (Telegram message
+   * ids). Leave out when it doesn't: the message then goes last.
+   */
+  position?: number;
+  /** When it was sent, by the platform's clock (shown, never used for sorting); leave out for "now". */
+  sentAt?: Date;
   senderName: string;
   body: string;
 }
+
+/** Telegram's message id as a position; undefined for ids that aren't one (0 = not sent yet). */
+export const positionOf = (telegramMessageId: string | number): number | undefined => {
+  const n = Number(telegramMessageId);
+  return Number.isSafeInteger(n) && n > 0 ? n : undefined;
+};
+/** Telegram's date (Unix seconds); undefined when missing. */
+export const sentAtOf = (unixSeconds: number | undefined): Date | undefined => (unixSeconds && unixSeconds > 0 ? new Date(unixSeconds * 1000) : undefined);
 
 /** First 140 characters (whole characters: emoji are never cut in half). */
 export const preview = (body: string) => [...body.replace(/\s+/g, ' ').trim()].slice(0, 140).join('');
@@ -31,6 +46,10 @@ export const preview = (body: string) => [...body.replace(/\s+/g, ' ').trim()].s
  * Stores one incoming message: creates the conversation on first contact (linked to the contact with the same email
  * when there is exactly one), reopens closed conversations, counts it as unread and notifies the assignee.
  * Returns null when the message was already stored (platform retry).
+ *
+ * Messages can come in out of order (concurrent webhook calls, delayed or retried deliveries). Calls for the same
+ * conversation wait for each other on its row, and one that turns out to be older than what is already there takes its
+ * place in the thread without replacing the newer preview, name or broadcast opt-out.
  */
 export async function recordInbound(db: Db, m: Inbound): Promise<{ conversationId: number; messageId: number } | null> {
   const ws = m.channel.workspace_id;
@@ -46,16 +65,20 @@ export async function recordInbound(db: Db, m: Inbound): Promise<{ conversationI
       RETURNING id, assignee_id, status, profile`, db);
   }
   const c = conv!;
-  const msg = await q1<{ id: number }>(sql`
-    INSERT INTO messages (workspace_id, conversation_id, direction, external_id, sender_name, body, status)
-    VALUES (${ws}, ${c.id}, 'in', ${m.messageId}, ${m.senderName.slice(0, 200)}, ${m.body}, 'received')
-    ON CONFLICT (conversation_id, direction, external_id) DO NOTHING RETURNING id`, db);
+  const msg = await q1<{ id: number; position: number }>(sql`
+    INSERT INTO messages (workspace_id, conversation_id, direction, external_id, sender_name, body, status, position, sent_at)
+    VALUES (${ws}, ${c.id}, 'in', ${m.messageId}, ${m.senderName.slice(0, 200)}, ${m.body}, 'received', ${m.position ?? null},
+      least(coalesce(${m.sentAt ?? null}::timestamptz, now()), now()))
+    ON CONFLICT (conversation_id, direction, external_id) DO NOTHING RETURNING id, position`, db);
   if (!msg) return null;
+  const newest = !(await q1(sql`SELECT 1 FROM messages WHERE conversation_id = ${c.id} AND (position, id) > (${msg.position}::bigint, ${msg.id}::bigint) LIMIT 1`, db));
   // Keep what the platform/visitor told us up to date (a visitor may add their email in a later message).
-  const profile = { ...c.profile, ...Object.fromEntries(Object.entries(m.profile).filter(([, v]) => v)) };
+  const known = Object.fromEntries(Object.entries(m.profile).filter(([, v]) => v));
+  const profile = newest ? { ...c.profile, ...known } : { ...known, ...c.profile };
   await q(sql`
-    UPDATE conversations SET unread = unread + 1, status = 'open', last_message_at = now(), last_message_preview = ${preview(m.body)},
-      last_direction = 'in', profile = ${JSON.stringify(profile)}, title = CASE WHEN ${m.kind} = 'group' THEN ${m.title.slice(0, 200)} ELSE title END
+    UPDATE conversations SET unread = unread + 1, status = 'open', last_message_at = now(), profile = ${JSON.stringify(profile)}
+      ${newest ? sql`, last_message_preview = ${preview(m.body)}, last_direction = 'in'` : sql``}
+      ${newest && m.kind === 'group' ? sql`, title = ${m.title.slice(0, 200)}` : sql``}
     WHERE id = ${c.id}`, db);
   if (c.assignee_id) {
     // One unread notification per conversation is enough; it links to the conversation.
@@ -65,7 +88,7 @@ export async function recordInbound(db: Db, m: Inbound): Promise<{ conversationI
       WHERE NOT EXISTS (SELECT 1 FROM notifications WHERE user_id = ${c.assignee_id} AND entity_type = 'conversation'
                         AND entity_id = ${c.id} AND read_at IS NULL)`, db);
   }
-  if (m.kind === 'direct' && (m.channel.kind === 'telegram_bot' || m.channel.kind === 'whatsapp')) await optOutReply(db, m.channel, c.id, m.body);
+  if (m.kind === 'direct' && (m.channel.kind === 'telegram_bot' || m.channel.kind === 'whatsapp')) await optOutReply(db, m.channel, c.id, msg, m.body);
   await notifyInbox(db, c.id);
   return { conversationId: c.id, messageId: msg.id };
 }
@@ -74,15 +97,19 @@ export async function recordInbound(db: Db, m: Inbound): Promise<{ conversationI
 export const STOP_WORDS = ['stop', '/stop', 'unsubscribe', 'ឈប់'];
 export const START_WORDS = ['start', '/start', 'subscribe'];
 const keyword = (body: string) => body.trim().toLowerCase().replace(/[.!។]+$/u, '');
+const isKeyword = (body: string) => [...STOP_WORDS, ...START_WORDS].includes(keyword(body));
 
 /**
  * Broadcast opt-out: "STOP" marks the chat as opted out (no broadcast reaches it again), "START" undoes it. When the
  * state changes, the customer gets a confirmation in the workspace's customer language. Normal replies still work.
+ * The customer's latest word counts, also when an older one arrives after it.
  */
-async function optOutReply(db: Db, ch: ChannelRow, conversationId: number, body: string): Promise<void> {
-  const k = keyword(body);
-  const stop = STOP_WORDS.includes(k);
-  if (!stop && !START_WORDS.includes(k)) return;
+async function optOutReply(db: Db, ch: ChannelRow, conversationId: number, msg: { id: number; position: number }, body: string): Promise<void> {
+  if (!isKeyword(body)) return;
+  const stop = STOP_WORDS.includes(keyword(body));
+  const newer = await q<{ body: string }>(sql`SELECT body FROM messages WHERE conversation_id = ${conversationId} AND direction = 'in'
+    AND (position, id) > (${msg.position}::bigint, ${msg.id}::bigint) AND length(body) <= 40`, db);
+  if (newer.some((n) => isKeyword(n.body))) return;
   const changed = await q1<{ id: number; contact_id: number | null }>(sql`UPDATE conversations SET opted_out_at = ${stop ? sql`now()` : null}
     WHERE id = ${conversationId} AND (opted_out_at IS NULL) = ${stop} RETURNING id, contact_id`, db);
   if (!changed) return;
