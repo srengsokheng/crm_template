@@ -9,6 +9,7 @@ import { NewMessage, type NewMessageEvent } from 'telegram/events/index.js';
 import { Logger, LogLevel } from 'telegram/extensions/Logger.js';
 import { computeCheck } from 'telegram/Password.js';
 import { StringSession } from 'telegram/sessions/index.js';
+import { sentAtOf } from './store.ts';
 import { TgUserError, type TgUserDriver, type TgUserIncoming, type TgUserSession } from './telegramUser.ts';
 
 /** GramJS errors carry Telegram's code in errorMessage (FLOOD_WAIT_X → FLOOD_WAIT with seconds). */
@@ -81,6 +82,7 @@ async function toIncoming(m: Api.Message, groups: boolean): Promise<TgUserIncomi
     chatTitle: name(chat),
     peerRef: peerRefOf(chat),
     messageId: String(m.id),
+    sentAt: sentAtOf(m.date),
     senderName: sender ? name(sender) : '',
     senderUsername: senderUser?.username ?? undefined,
     senderPhone: senderUser?.phone ? `+${senderUser.phone}` : undefined,

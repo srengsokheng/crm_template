@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -25,7 +25,7 @@ interface ConversationItem {
   assigneeId: number | null; assigneeName: string | null; contactId: number | null; contactName: string | null; leadId: number | null; leadTitle: string | null;
 }
 interface MessageFile { id: number; fileName: string; contentType: string; sizeBytes: number | null; status: 'pending' | 'stored' | 'too_large' | 'blocked' | 'failed' }
-interface Message { id: number; direction: 'in' | 'out'; senderName: string; authorName: string | null; body: string; status: 'received' | 'pending' | 'sent' | 'failed'; error: string | null; createdAt: string; files: MessageFile[]; isTemplate?: boolean }
+interface Message { id: number; direction: 'in' | 'out'; senderName: string; authorName: string | null; body: string; status: 'received' | 'pending' | 'sent' | 'failed'; error: string | null; createdAt: string; sentAt: string; files: MessageFile[]; isTemplate?: boolean }
 const PREVIEW_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 interface ConversationDetail extends ConversationItem {
   channelStatus: string; botUsername: string | null; profile: { name?: string; username?: string; email?: string; phone?: string };
@@ -152,8 +152,21 @@ function Thread({ id }: { id: number }) {
   const [olderMore, setOlderMore] = useState<boolean | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const hasOlder = olderMore ?? !!d?.hasOlder;
+  // New messages push others out of the latest page: keep those, or they'd be missing in the middle of the thread.
+  const latest = useRef<Message[]>([]);
+  useLayoutEffect(() => {
+    if (!d) return;
+    const before = latest.current;
+    const gone = before.filter((o) => !d.messages.some((m) => m.id === o.id));
+    latest.current = d.messages;
+    if (!gone.length) return;
+    if (gone.length === before.length) { setOlder([]); setOlderMore(null); return; } // a whole page behind: start over, no gap
+    setOlder((o) => [...o.filter((m) => !gone.some((g) => g.id === m.id)), ...gone]);
+  }, [d]);
+  // A reply sent again moves to the end of the thread: leave out its old copy, also as the starting point for older ones.
+  const shown = d ? [...older.filter((o) => !d.messages.some((m) => m.id === o.id)), ...d.messages] : [];
   const loadOlder = async () => {
-    const first = older[0] ?? d?.messages[0];
+    const first = shown[0];
     if (!first) return;
     setLoadingOlder(true);
     try {
@@ -242,7 +255,7 @@ function Thread({ id }: { id: number }) {
         )}
         {d.messages.length === 0 ? <EmptyState title="No messages yet" /> : (
           <ol className="space-y-3">
-            {[...older.filter((o) => !d.messages.some((m) => m.id === o.id)), ...d.messages].map((m) => <Bubble key={m.id} m={m} group={d.kind === 'group'} conversationId={id} canRetry={d.canReply} onRetried={refresh} />)}
+            {shown.map((m) => <Bubble key={m.id} m={m} group={d.kind === 'group'} conversationId={id} canRetry={d.canReply} onRetried={refresh} />)}
           </ol>
         )}
         <div ref={bottom} />
@@ -266,11 +279,11 @@ function Bubble({ m, group, conversationId, canRetry, onRetried }: { m: Message;
       {m.files.map((f) => <FileView key={f.id} f={f} out={out} />)}
       {text && <div className={cn('max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-sm md:max-w-[70%]',
         out ? 'rounded-br-md bg-brand-600 text-white' : 'rounded-bl-md bg-[var(--surface-2)]', m.files.length > 0 && 'mt-1', m.status === 'failed' && 'opacity-70')}>{text}</div>}
-      <span className="mt-0.5 flex items-center gap-1 px-1 text-[11px] text-muted" title={dateTime(m.createdAt)}>
+      <span className="mt-0.5 flex items-center gap-1 px-1 text-[11px] text-muted" title={dateTime(m.sentAt)}>
         {m.isTemplate && <Badge>Template</Badge>}
         {m.status === 'pending' && <><Clock className="size-3" />Sending…</>}
         {m.status === 'failed' && <span className="flex items-center gap-1 text-rose-600"><AlertCircle className="size-3" />{m.error ?? 'Not sent'}</span>}
-        {m.status !== 'pending' && m.status !== 'failed' && relative(m.createdAt)}
+        {m.status !== 'pending' && m.status !== 'failed' && relative(m.sentAt)}
         {m.status === 'failed' && canRetry && (
           <button type="button" className="ml-1 inline-flex items-center gap-0.5 font-medium text-brand-600 hover:underline dark:text-brand-200" onClick={async () => {
             try { await api.post(`/inbox/conversations/${conversationId}/messages/${m.id}/retry`, {}); onRetried(); } catch (e) { toast.error(errorMessage(e)); }

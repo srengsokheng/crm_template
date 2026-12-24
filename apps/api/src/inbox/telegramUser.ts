@@ -21,7 +21,7 @@ import { AppError } from '../lib/errors.ts';
 import { openSecret, sealSecret } from '../lib/secrets.ts';
 import { notifyInbox } from './events.ts';
 import { queueIncomingFile } from './files.ts';
-import { recordInbound, type ChannelRow } from './store.ts';
+import { positionOf, recordInbound, type ChannelRow } from './store.ts';
 
 export class TgUserError extends Error {
   code: string; seconds: number | null;
@@ -33,6 +33,7 @@ export interface TgUserIncoming {
   /** How to address the chat later ("user:<id>:<hash>", "chat:<id>", "channel:<id>:<hash>"). */
   peerRef: string;
   messageId: string; senderName: string; senderUsername?: string; senderPhone?: string;
+  sentAt?: Date;
   body: string;
   file: { fileName: string; contentType: string; size: number | null } | null;
 }
@@ -106,7 +107,7 @@ export async function ingestTgUser(channel: ChannelRow, m: TgUserIncoming): Prom
       channel, chatId: m.chatId, kind: m.chatKind, title: m.chatTitle || m.senderName || 'Telegram user',
       profile: m.chatKind === 'group' ? { name: m.chatTitle, platformId: m.chatId }
         : { name: m.senderName, username: m.senderUsername, phone: m.senderPhone, platformId: m.chatId },
-      messageId: m.messageId, senderName: m.senderName, body: m.body,
+      messageId: m.messageId, position: positionOf(m.messageId), sentAt: m.sentAt, senderName: m.senderName, body: m.body,
     });
     if (!r) return false;
     await q(sql`UPDATE conversations SET platform_ref = ${m.peerRef} WHERE id = ${r.conversationId}`, db);
@@ -167,6 +168,7 @@ export async function syncTelegramUsers(log: (m: string) => void = () => {}): Pr
       live.set(c.id, { session, lock, groups });
       // Groups are only taken in when the channel says so (checked here too, not only by the driver).
       const wanted = (m: TgUserIncoming) => m.chatKind === 'direct' || groups;
+      // Messages are stored concurrently, also with the catch-up below; their Telegram ids put them in order.
       session.listen((m) => {
         if (!wanted(m)) return;
         void ingestTgUser(c, m).catch((e) => log(`telegram account ${c.id}: ${e instanceof Error ? e.message : String(e)}`));
