@@ -16,7 +16,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { isMetaKind, type MetaKind } from '@crm/shared';
 import { config } from '../config.ts';
-import { pool, q1, sql, tx } from '../db/index.ts';
+import { pool, q, q1, sql, tx } from '../db/index.ts';
 import { AppError } from '../lib/errors.ts';
 import { files, newStorageKey } from '../lib/files.ts';
 import { openSecret, sealSecret } from '../lib/secrets.ts';
@@ -39,8 +39,24 @@ export function credentialsOf(c: { secret: string | null }): Credentials {
   return JSON.parse(openSecret(c.secret)) as Credentials;
 }
 
+const HOUR_MS = 3600_000;
+/**
+ * A time by Meta's clock: Unix milliseconds (Messenger, Instagram) or whole seconds (WhatsApp). Undefined when missing
+ * or impossible (before Meta's messaging existed, or in the future), so one bad value can't sort above everything else.
+ */
+export function metaTime(t: unknown): Date | undefined {
+  const n = Number(t);
+  const ms = n < 1e11 ? n * 1000 : n;
+  return ms > Date.UTC(2010, 0) && ms < Date.now() + HOUR_MS ? new Date(ms) : undefined;
+}
+
 /** Calls the Graph API with the token in the Authorization header (never in the URL, so it stays out of logs). */
 export async function graph<T>(token: string, method: 'GET' | 'POST', path: string, body?: Record<string, unknown> | FormData): Promise<T> {
+  return (await graphCall<T>(token, method, path, body)).data;
+}
+
+/** Like graph(), with the time Meta answered by its own clock (the Date header). */
+async function graphCall<T>(token: string, method: 'GET' | 'POST', path: string, body?: Record<string, unknown> | FormData): Promise<{ data: T; at: Date | undefined }> {
   let res: Response;
   try {
     res = await fetch(`${config.meta.graphUrl}/${path}`, {
@@ -57,7 +73,7 @@ export async function graph<T>(token: string, method: 'GET' | 'POST', path: stri
     const err = data.error ?? {};
     throw new MetaError(res.status, err.message ?? `Meta answered ${res.status}`, err.code ?? null, err.error_subcode ?? null);
   }
-  return data;
+  return { data, at: metaTime(Date.parse(res.headers.get('date') ?? '')) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -123,16 +139,18 @@ export interface MetaInbound {
   senderName: string | null; // WhatsApp sends the profile name; Messenger/Instagram need a lookup
   phone?: string;
   file: (FileRef & { source: 'url' | 'media' }) | null;
+  /** When the customer sent it, by Meta's clock (a delayed or repeated webhook call keeps the original time). */
+  sentAt?: Date;
 }
 export interface MetaStatus { accountId: string; messageId: string; error: string }
 
 type Attachment = { type?: string; payload?: { url?: string; title?: string; sticker_id?: number } };
 interface MessagingEvent {
-  sender?: { id?: string }; recipient?: { id?: string };
+  sender?: { id?: string }; recipient?: { id?: string }; timestamp?: number;
   message?: { mid?: string; text?: string; is_echo?: boolean; is_deleted?: boolean; is_unsupported?: boolean; attachments?: Attachment[] };
 }
 interface WaMessage {
-  from?: string; id?: string; type?: string; text?: { body?: string };
+  from?: string; id?: string; timestamp?: string; type?: string; text?: { body?: string };
   image?: WaMedia; video?: WaMedia; audio?: WaMedia; voice?: WaMedia; document?: WaMedia & { filename?: string }; sticker?: WaMedia;
   location?: { latitude?: number; longitude?: number; name?: string };
   contacts?: { name?: { formatted_name?: string }; phones?: { phone?: string }[] }[];
@@ -176,7 +194,7 @@ export function parseMetaPayload(p: MetaPayload): { messages: MetaInbound[]; sta
         const a = atts.find((x) => x.payload?.url && GUESS[x.type ?? '']);
         const short = m.mid.slice(-8).replace(/[^A-Za-z0-9]/g, '');
         messages.push({
-          kind, accountId: e.id, chatId: ev.sender.id, messageId: m.mid, body, senderName: null,
+          kind, accountId: e.id, chatId: ev.sender.id, messageId: m.mid, body, senderName: null, sentAt: metaTime(ev.timestamp),
           file: a ? { source: 'url', fileId: a.payload!.url!, fileName: a.payload?.title || `${a.type}-${short}.${EXT[a.type!]}`, contentType: GUESS[a.type!], size: null } : null,
         });
       }
@@ -197,7 +215,7 @@ export function parseMetaPayload(p: MetaPayload): { messages: MetaInbound[]; sta
         const name = v.contacts?.find((c) => c.wa_id === m.from)?.profile?.name ?? null;
         const { body, file } = describeWa(m);
         if (!body) continue;
-        messages.push({ kind, accountId, chatId: m.from, messageId: m.id, body, senderName: name, phone: `+${m.from}`, file });
+        messages.push({ kind, accountId, chatId: m.from, messageId: m.id, body, senderName: name, phone: `+${m.from}`, file, sentAt: metaTime(m.timestamp) });
       }
     }
   }
@@ -245,36 +263,68 @@ async function profileName(c: ChannelRow, userId: string): Promise<string | null
 
 const fallbackTitle = (m: MetaInbound) => m.kind === 'whatsapp' ? `+${m.chatId}` : `${m.kind === 'messenger' ? 'Messenger' : 'Instagram'} user ${m.chatId.slice(-4)}`;
 
+/**
+ * Webhook calls for the same chat are stored in the order they reached this server, so messages with the same time
+ * (WhatsApp has whole seconds) don't swap while one waits for a name lookup or the database. Holds each chat's last call.
+ */
+const lastInLine = new Map<string, Promise<void>>();
+/** Joins the line of each chat (at once: no await before it) and returns when to start, and what to call when done. */
+function getInLine(chats: string[]): { ready: Promise<unknown>; done: () => void } {
+  const ready = Promise.all(chats.map((k) => lastInLine.get(k)));
+  let finish!: () => void;
+  const mine = new Promise<void>((r) => { finish = r; });
+  for (const k of chats) lastInLine.set(k, mine);
+  return { ready, done: () => { finish(); for (const k of chats) if (lastInLine.get(k) === mine) lastInLine.delete(k); } };
+}
+
 /** Stores what a webhook delivered. Returns the number of new messages. */
 export async function ingestMeta(keyChannel: ChannelRow, payload: MetaPayload): Promise<number> {
   const { messages, statuses } = parseMetaPayload(payload);
+  const line = getInLine([...new Set(messages.map((m) => `${keyChannel.workspace_id}:${m.kind}:${m.accountId}:${m.chatId}`))]);
   let stored = 0;
-  for (const m of messages) {
-    const c = await channelFor(keyChannel.workspace_id, m.kind, m.accountId);
-    if (!c || c.status !== 'active') continue;
-    // A name lookup only for a new conversation (outside the transaction: it's a network call).
-    const known = await q1(sql`SELECT 1 FROM conversations WHERE channel_id = ${c.id} AND external_id = ${m.chatId}`);
-    const name = m.senderName ?? (known ? null : await profileName(c, m.chatId));
-    const r = await tx(async (db) => {
-      const rec = await recordInbound(db, {
-        channel: c, chatId: m.chatId, kind: 'direct', title: name || fallbackTitle(m),
-        profile: { name: name ?? undefined, phone: m.phone, platformId: m.chatId },
-        messageId: m.messageId, senderName: name ?? '', body: m.body,
-      });
-      if (rec && m.file) await queueIncomingFile(db, c.workspace_id, rec.messageId, { ...m.file, fileId: `${m.file.source}:${m.file.fileId}` });
-      return rec;
-    });
-    if (r) stored++;
-  }
+  try {
+    await line.ready;
+    for (const m of messages) if (await storeMessage(keyChannel.workspace_id, m)) stored++;
+  } finally { line.done(); }
   for (const s of statuses) {
     const c = await channelFor(keyChannel.workspace_id, 'whatsapp', s.accountId);
-    if (!c) continue;
-    const r = await q1<{ conversation_id: number }>(sql`UPDATE messages m SET status = 'failed', error = ${s.error}
-      FROM conversations cv WHERE cv.id = m.conversation_id AND cv.channel_id = ${c.id} AND m.direction = 'out' AND m.external_id = ${s.messageId}
-      RETURNING m.conversation_id`);
-    if (r) await notifyInbox(pool, r.conversation_id);
+    if (!c || (await markUndelivered(c.id, s.messageId, s.error))) continue;
+    // The report can overtake the answer to our own send, which brings the message's id: look again when that is over
+    // (graph() waits 15 s). Still unknown then: not one of ours.
+    await q(sql`INSERT INTO jobs (type, payload, run_at) VALUES ('inbox.undelivered',
+      ${JSON.stringify({ channelId: c.id, messageId: s.messageId, error: s.error })}, now() + interval '20 seconds')`);
   }
   return stored;
+}
+
+async function storeMessage(workspaceId: number, m: MetaInbound): Promise<boolean> {
+  const c = await channelFor(workspaceId, m.kind, m.accountId);
+  if (!c || c.status !== 'active') return false;
+  // A name lookup only for a new conversation (outside the transaction: it's a network call).
+  const known = await q1(sql`SELECT 1 FROM conversations WHERE channel_id = ${c.id} AND external_id = ${m.chatId}`);
+  const name = m.senderName ?? (known ? null : await profileName(c, m.chatId));
+  return tx(async (db) => {
+    const rec = await recordInbound(db, {
+      channel: c, chatId: m.chatId, kind: 'direct', title: name || fallbackTitle(m),
+      profile: { name: name ?? undefined, phone: m.phone, platformId: m.chatId },
+      messageId: m.messageId, position: m.sentAt?.getTime(), sentAt: m.sentAt, senderName: name ?? '', body: m.body,
+    });
+    if (rec && m.file) await queueIncomingFile(db, c.workspace_id, rec.messageId, { ...m.file, fileId: `${m.file.source}:${m.file.fileId}` });
+    return rec !== null;
+  });
+}
+
+/**
+ * WhatsApp could not deliver a message it had accepted. Only a sent one fails: a repeated report must not stop a reply
+ * that is being tried again. Returns false when no message has this id (yet).
+ */
+export async function markUndelivered(channelId: number, externalId: string, error: string): Promise<boolean> {
+  const m = await q1<{ id: number; conversation_id: number; status: string }>(sql`SELECT m.id, m.conversation_id, m.status FROM messages m
+    JOIN conversations cv ON cv.id = m.conversation_id WHERE cv.channel_id = ${channelId} AND m.direction = 'out' AND m.external_id = ${externalId}`);
+  if (!m) return false;
+  const failed = await q1(sql`UPDATE messages SET status = 'failed', error = ${error} WHERE id = ${m.id} AND status = 'sent' AND external_id = ${externalId} RETURNING id`);
+  if (failed) await notifyInbox(pool, m.conversation_id);
+  return true;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -375,20 +425,24 @@ function attachmentType(contentType: string): 'image' | 'video' | 'audio' | 'fil
   return 'file';
 }
 
-/** Sends a reply (text, or a file with an optional caption, or a WhatsApp template). Returns the platform's id of the last message sent. */
-export async function sendMeta(c: ChannelRow, chatId: string, text: string, file: { file_name: string; content_type: string; data: Buffer } | null, template: TemplateRef | null = null): Promise<string> {
+interface MetaSent { id: string; at: Date | undefined }
+/** Sends a reply (text, or a file with an optional caption, or a WhatsApp template). Returns the platform's id of the last message sent, and when Meta took it by its own clock. */
+export async function sendMeta(c: ChannelRow, chatId: string, text: string, file: { file_name: string; content_type: string; data: Buffer } | null, template: TemplateRef | null = null): Promise<MetaSent> {
   const kind = c.kind as MetaKind;
   const { accessToken } = credentialsOf(c);
   const accountId = String(c.config.accountId);
-  let last = '';
+  const send = async (path: string, body: Record<string, unknown> | FormData): Promise<MetaSent> => {
+    const { data, at } = await graphCall<{ message_id?: string; messages?: { id: string }[] }>(accessToken, 'POST', path, body);
+    return { id: data.messages?.[0].id ?? data.message_id!, at };
+  };
+  let last!: MetaSent;
   if (template) {
     if (kind !== 'whatsapp') throw new MetaError(400, 'Templates are only for WhatsApp');
-    const r = await graph<{ messages: { id: string }[] }>(accessToken, 'POST', `${accountId}/messages`, {
+    return send(`${accountId}/messages`, {
       messaging_product: 'whatsapp', recipient_type: 'individual', to: chatId, type: 'template',
       template: { name: template.name, language: { code: template.language },
         components: template.params.length ? [{ type: 'body', parameters: template.params.map((p) => ({ type: 'text', text: p })) }] : [] },
     });
-    return r.messages[0].id;
   }
   if (kind === 'whatsapp') {
     if (file) {
@@ -400,13 +454,11 @@ export async function sendMeta(c: ChannelRow, chatId: string, text: string, file
       const up = await graph<{ id: string }>(accessToken, 'POST', `${accountId}/media`, form);
       const captioned = type !== 'audio' && text.length <= 1024;
       const media: Record<string, unknown> = { id: up.id, ...(captioned && text ? { caption: text } : {}), ...(type === 'document' ? { filename: file.file_name } : {}) };
-      const r = await graph<{ messages: { id: string }[] }>(accessToken, 'POST', `${accountId}/messages`, { messaging_product: 'whatsapp', recipient_type: 'individual', to: chatId, type, [type]: media });
-      last = r.messages[0].id;
+      last = await send(`${accountId}/messages`, { messaging_product: 'whatsapp', recipient_type: 'individual', to: chatId, type, [type]: media });
       if (captioned || !text) return last;
     }
     for (const part of splitText(text, TEXT_MAX.whatsapp)) {
-      const r = await graph<{ messages: { id: string }[] }>(accessToken, 'POST', `${accountId}/messages`, { messaging_product: 'whatsapp', recipient_type: 'individual', to: chatId, type: 'text', text: { body: part, preview_url: false } });
-      last = r.messages[0].id;
+      last = await send(`${accountId}/messages`, { messaging_product: 'whatsapp', recipient_type: 'individual', to: chatId, type: 'text', text: { body: part, preview_url: false } });
     }
     return last;
   }
@@ -419,11 +471,11 @@ export async function sendMeta(c: ChannelRow, chatId: string, text: string, file
     form.set('messaging_type', 'RESPONSE');
     form.set('message', JSON.stringify({ attachment: { type, payload: { is_reusable: false } } }));
     form.set('filedata', new Blob([new Uint8Array(file.data)], { type: file.content_type }), file.file_name);
-    last = (await graph<{ message_id: string }>(accessToken, 'POST', 'me/messages', form)).message_id;
+    last = await send('me/messages', form);
     if (!text) return last;
   }
   for (const part of splitText(text, TEXT_MAX[kind])) {
-    last = (await graph<{ message_id: string }>(accessToken, 'POST', 'me/messages', { recipient: { id: chatId }, messaging_type: 'RESPONSE', message: { text: part } })).message_id;
+    last = await send('me/messages', { recipient: { id: chatId }, messaging_type: 'RESPONSE', message: { text: part } });
   }
   return last;
 }

@@ -261,14 +261,27 @@ The research behind every decision is in this folder:
     messages reopen closed conversations and notify the assignee (once per unread conversation). Website visitors who
     give an email matching exactly one contact are linked to it automatically. Deleting a channel deletes its
     conversations; disabling keeps them.
-  - **Message order** (migration 0046): threads are sorted by `messages.position`, then `id`, never by `id` or a time
-    alone. Messages that arrive together are stored by concurrent transactions, and delayed or retried ones come in
-    after newer ones, so the order of storing proves nothing. On Telegram (bots and personal accounts) `position` is
-    Telegram's message id, which counts up through a chat for both sides (not `update_id`: it restarts at random after a
-    quiet week). A reply takes the last position when it is written (trigger `messages_position`, so an `INSERT` need
-    not set it) and its Telegram id once delivered. Website chat and Meta have no such number: their messages stay in
-    the order they were stored. `sent_at` is the platform's time, for showing only (whole seconds, another clock). A late
-    message doesn't replace a newer preview, name or STOP/START. Tests: `apps/api/test/inbox-order.test.ts`.
+  - **Message order** (migration 0046): threads are sorted by `messages.position`, then `id`, never by `id` or
+    `sent_at` alone. Messages that arrive together are stored by concurrent transactions, and delayed or retried ones
+    come in after newer ones, so the order of storing proves nothing. `position` is the platform's own order, and is
+    only compared within one conversation:
+    - **Telegram** (bots and personal accounts): Telegram's message id, which counts up through a chat for both sides
+      (not `update_id`: it restarts at random after a quiet week).
+    - **Messenger, Instagram, WhatsApp**: the time in the webhook in milliseconds (`metaTime()`; WhatsApp only has whole
+      seconds). A repeated call keeps the original time. Missing or impossible times go last. Calls for the same chat are
+      stored in the order they reached this server (`getInLine()` in `inbox/meta.ts`, per process), which decides
+      between messages with the same time.
+    - **Website chat**: no number needed; the widget sends one message at a time.
+
+    A reply takes the last position when it is written (trigger `messages_position`, so an `INSERT` need not set it).
+    Once delivered it moves to its real place: its Telegram id, or the `Date` header of Meta's answer. Never upwards, so it
+    can't go above a message it was written under. This server's clock never decides the order.
+    `sent_at` is the platform's time, for showing. A late message doesn't replace a newer preview, name or STOP/START.
+    Meta messages stored before this rule have position 0: they keep their order and new ones follow. Tests:
+    `apps/api/test/inbox-order.test.ts` (Telegram), `inbox-order-meta.test.ts`.
+  - **WhatsApp failure reports** can overtake the answer to our own send, which brings the message's id. One for an
+    unknown id is looked at again after 20 s (job `inbox.undelivered`), then dropped as not ours. Repeated reports don't
+    touch a reply that is being tried again.
   - **Not included**: personal accounts (Telegram user login, WhatsApp, Messenger), Facebook/Instagram/WhatsApp
     Business, typing indicators.
 

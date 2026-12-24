@@ -21,11 +21,12 @@ export interface Inbound {
   /** The platform's message id (dedupes retries); null when the platform has none. */
   messageId: string | null;
   /**
-   * The message's place in the chat when the platform numbers messages in the order they were sent (Telegram message
-   * ids). Leave out when it doesn't: the message then goes last.
+   * The message's place in the chat, by the platform: Telegram's message id, or the time Meta gives for it in
+   * milliseconds. Only ever compared within one conversation, and never with this server's clock. Leave out when the
+   * platform doesn't say (website chat): the message then goes last.
    */
   position?: number;
-  /** When it was sent, by the platform's clock (shown, never used for sorting); leave out for "now". */
+  /** When it was sent, by the platform's clock, for showing; leave out for "now". */
   sentAt?: Date;
   senderName: string;
   body: string;
