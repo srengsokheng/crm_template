@@ -11,7 +11,8 @@
  *
  * Receiving: the worker keeps one live connection per account (a Postgres advisory lock makes sure only one process
  * holds it). On (re)connect it fetches unread messages of recent chats, so restarts don't lose messages.
- * Only incoming messages are taken in; what the owner writes from their phone stays on Telegram.
+ * What the owner writes in the Telegram app stays there, unless the channel says otherwise (config.ownRepliesFrom, the
+ * time it was turned on): then those replies are shown too, in the chats the Inbox already has (outside.ts).
  *
  * The MTProto client sits behind TgUserDriver (real one: telegramUserGram.ts, GramJS); tests use a fake.
  */
@@ -21,6 +22,7 @@ import { AppError } from '../lib/errors.ts';
 import { openSecret, sealSecret } from '../lib/secrets.ts';
 import { notifyInbox } from './events.ts';
 import { queueIncomingFile } from './files.ts';
+import { recordOutside } from './outside.ts';
 import { positionOf, recordInbound, type ChannelRow } from './store.ts';
 
 export class TgUserError extends Error {
@@ -28,7 +30,9 @@ export class TgUserError extends Error {
   constructor(code: string, message?: string, seconds: number | null = null) { super(message ?? code); this.code = code; this.seconds = seconds; }
 }
 
+/** A message of a chat: from the other side, or (`own`) written by the account itself. */
 export interface TgUserIncoming {
+  own?: boolean;
   chatId: string; chatKind: 'direct' | 'group'; chatTitle: string;
   /** How to address the chat later ("user:<id>:<hash>", "chat:<id>", "channel:<id>:<hash>"). */
   peerRef: string;
@@ -46,10 +50,13 @@ export interface TgUserSession {
   signIn(phone: string, phoneCodeHash: string, code: string): Promise<'ok' | 'password'>;
   checkPassword(password: string): Promise<void>;
   me(): Promise<{ id: string; username: string | null; name: string; phone: string | null }>;
-  /** Calls back for each new incoming message (private chats; groups when asked). */
-  listen(onMessage: (m: TgUserIncoming) => void, opts: { groups: boolean }): void;
-  /** Unread incoming messages of the most recent chats (catch-up after a restart). */
-  unread(opts: { groups: boolean }): Promise<TgUserIncoming[]>;
+  /** Calls back for each new message (private chats; groups when asked), the account's own ones only when asked. */
+  listen(onMessage: (m: TgUserIncoming) => void, opts: { groups: boolean; own: boolean }): void;
+  /**
+   * What the most recent chats have that we may not (catch-up after a restart): the unread messages, and in the chats
+   * of `seen` (chat id → the last message id we know) everything after that one, the account's own messages included.
+   */
+  missed(opts: { groups: boolean; seen: Map<string, number> }): Promise<TgUserIncoming[]>;
   sendText(peerRef: string, text: string): Promise<string>;
   sendFile(peerRef: string, file: { fileName: string; contentType: string; data: Buffer }, caption: string): Promise<string>;
   download(peerRef: string, messageId: string): Promise<Buffer | null>;
@@ -128,9 +135,25 @@ export async function ingestTgUser(channel: ChannelRow, m: TgUserIncoming): Prom
 // ---------------------------------------------------------------------------------------------------------------
 // Live connections (worker)
 
-interface Live { session: TgUserSession; lock: pg.PoolClient; groups: boolean }
+interface Live { session: TgUserSession; lock: pg.PoolClient; settings: string }
 const live = new Map<number, Live>();
 const LOCK_SPACE = 74_201; // advisory lock namespace for these connections
+
+/** What the channel takes in: group chats, and the owner's own replies (null: no) written from this moment on. */
+const takesIn = (c: ChannelRow) => ({ groups: c.config.includeGroups === true, ownFrom: typeof c.config.ownRepliesFrom === 'string' ? new Date(c.config.ownRepliesFrom) : null });
+
+/** The last message we have of each chat (0 or none: from before messages had Telegram's place in the chat). */
+async function lastSeen(channelId: number): Promise<Map<string, number>> {
+  const rows = await q<{ chat: string; last: number | null }>(sql`SELECT cv.external_id AS chat,
+    (SELECT max(m.position) FROM messages m WHERE m.conversation_id = cv.id) AS last FROM conversations cv WHERE cv.channel_id = ${channelId}`);
+  return new Map(rows.filter((r) => Number(r.last) > 0).map((r) => [r.chat, Number(r.last)]));
+}
+
+async function store(c: ChannelRow, m: TgUserIncoming): Promise<boolean> {
+  if (!m.own) return ingestTgUser(c, m);
+  return recordOutside({ channelId: c.id, chatId: m.chatId, messageId: m.messageId, position: positionOf(m.messageId), sentAt: m.sentAt?.toISOString(),
+    senderName: m.senderName, body: m.body, file: m.file && { fileId: `tgu:${m.messageId}`, ...m.file } });
+}
 
 async function markGone(id: number, text = GONE_TEXT) {
   await q(sql`UPDATE channels SET status = 'error', last_error = ${text} WHERE id = ${id} AND status = 'active'`);
@@ -155,8 +178,10 @@ export async function syncTelegramUsers(log: (m: string) => void = () => {}): Pr
   for (const id of [...live.keys()]) if (!active.has(id)) await drop(id);
   let stored = 0;
   for (const c of rows) {
-    // A changed "include groups" setting takes effect by reconnecting.
-    if (live.has(c.id) && live.get(c.id)!.groups !== (c.config.includeGroups === true)) await drop(c.id);
+    // Changed settings take effect by reconnecting.
+    const { groups, ownFrom } = takesIn(c);
+    const settings = JSON.stringify([groups, ownFrom]);
+    if (live.has(c.id) && live.get(c.id)!.settings !== settings) await drop(c.id);
     if (live.has(c.id)) continue;
     const lock = await pool.connect();
     try {
@@ -164,16 +189,18 @@ export async function syncTelegramUsers(log: (m: string) => void = () => {}): Pr
       if (!held) { lock.release(); continue; }
       const s = openTgUser(c);
       const session = await openSession(s);
-      const groups = c.config.includeGroups === true;
-      live.set(c.id, { session, lock, groups });
-      // Groups are only taken in when the channel says so (checked here too, not only by the driver).
-      const wanted = (m: TgUserIncoming) => m.chatKind === 'direct' || groups;
+      live.set(c.id, { session, lock, settings });
+      // Groups and own messages are only taken in when the channel says so (checked here too, not only by the driver).
+      const wanted = (m: TgUserIncoming) => (m.chatKind === 'direct' || groups) && (!m.own || ownFrom !== null);
       // Messages are stored concurrently, also with the catch-up below; their Telegram ids put them in order.
       session.listen((m) => {
         if (!wanted(m)) return;
-        void ingestTgUser(c, m).catch((e) => log(`telegram account ${c.id}: ${e instanceof Error ? e.message : String(e)}`));
-      }, { groups });
-      for (const m of await session.unread({ groups })) if (wanted(m) && await ingestTgUser(c, m)) stored++;
+        void store(c, m).catch((e) => log(`telegram account ${c.id}: ${e instanceof Error ? e.message : String(e)}`));
+      }, { groups, own: ownFrom !== null });
+      for (const m of await session.missed({ groups, seen: ownFrom ? await lastSeen(c.id) : new Map() })) {
+        if (!wanted(m) || (m.own && m.sentAt && m.sentAt < ownFrom!)) continue;
+        if (await store(c, m)) stored++;
+      }
     } catch (e) {
       // Release the lock: through drop() when the connection was registered, directly otherwise.
       if (live.has(c.id)) await drop(c.id).catch(() => {});
@@ -202,14 +229,18 @@ async function withSession<T>(c: ChannelRow, fn: (s: TgUserSession) => Promise<T
 // ---------------------------------------------------------------------------------------------------------------
 // Sending, files, typing
 
-/** Sends a reply as the account. Returns Telegram's message id; TgUserError for refusals. */
-export async function sendTgUser(c: ChannelRow, peerRef: string, text: string, file: { file_name: string; content_type: string; data: Buffer } | null): Promise<string> {
+/**
+ * Sends a reply as the account; `noteSent` gets the id of each message as soon as it is out (a file with a long text is
+ * two). Returns Telegram's id of the last one; TgUserError for refusals.
+ */
+export async function sendTgUser(c: ChannelRow, peerRef: string, text: string, file: { file_name: string; content_type: string; data: Buffer } | null, noteSent: (id: string) => Promise<void>): Promise<string> {
+  const noted = async (sent: Promise<string>) => { const id = await sent; await noteSent(id); return id; };
   try {
     return await withSession(c, async (s) => {
-      if (!file) return s.sendText(peerRef, text);
+      if (!file) return noted(s.sendText(peerRef, text));
       const fits = [...text].length <= 1024;
-      let id = await s.sendFile(peerRef, { fileName: file.file_name, contentType: file.content_type, data: file.data }, fits ? text : '');
-      if (!fits) id = await s.sendText(peerRef, text);
+      let id = await noted(s.sendFile(peerRef, { fileName: file.file_name, contentType: file.content_type, data: file.data }, fits ? text : ''));
+      if (!fits) id = await noted(s.sendText(peerRef, text));
       return id;
     });
   } catch (e) {

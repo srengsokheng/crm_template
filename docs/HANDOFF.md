@@ -282,8 +282,30 @@ The research behind every decision is in this folder:
   - **WhatsApp failure reports** can overtake the answer to our own send, which brings the message's id. One for an
     unknown id is looked at again after 20 s (job `inbox.undelivered`), then dropped as not ours. Repeated reports don't
     touch a reply that is being tried again.
-  - **Not included**: personal accounts (Telegram user login, WhatsApp, Messenger), Facebook/Instagram/WhatsApp
-    Business, typing indicators.
+  - **Replies written outside the CRM** (migration 0047, `inbox/outside.ts`) are shown in the conversation with the badge
+    "Outside the CRM" (`messages.outside`): written in Meta's inbox or another app on the Page, in the Instagram app, in the
+    WhatsApp Business app, or by the owner of a Telegram personal account on their phone.
+    - **Where they come from:** Messenger `message_echoes` (the Page is subscribed to it when the channel is connected),
+      Instagram `messages` with `is_echo`, WhatsApp `smb_message_echoes` (only for a number that is used in the WhatsApp
+      Business app and the Cloud API together, "coexistence"), Telegram's own update stream. In the Meta app the admin
+      ticks these fields next to `messages`; the channel says which. A Messenger channel connected before this needs
+      "Update access token" once to be subscribed. A Telegram **bot** can't write anywhere but through the CRM.
+    - **Never twice:** the platforms report the CRM's own replies too, often before the CRM has their id. The id of every
+      part sent is noted at once (`messages.platform_ids`); a report that comes while a reply of that conversation is
+      `pending` is looked at again every 20 s, at most four times (job `inbox.outside`).
+    - **Only in conversations the CRM has.** A chat started elsewhere comes in with the customer's first message, without
+      what was written before it. (Meta's report may overtake that first message: it is looked at again once.)
+    - **Effect:** counts as an answer: what the customer wrote before it is no longer unread, and the notification about it
+      is read, so the next message notifies again. It doesn't reopen a closed conversation or assign an unassigned one.
+      Nobody says who wrote on Meta, so no author; on a Telegram account it is the account's owner, whose replies and reply
+      time in "Team performance" (now by `sent_at`) include them. Edits and deletions made elsewhere are not followed.
+      If Meta takes a reply of ours but its answer never reaches us (a timeout), the reply goes out again, as before, and
+      the first copy shows as "Outside the CRM": the customer did get both.
+    - **Telegram privacy:** off for accounts connected before this, chosen when connecting (ticked), and a switch on the
+      channel. It counts from the moment it is turned on, or the channel is switched on or signed in again
+      (`config.ownRepliesFrom`): nothing the owner wrote before that comes in. When on, reconnecting fetches both sides of
+      what was missed since the last known message of each chat (up to 100 per chat, 50 latest chats).
+    - Tests: `apps/api/test/inbox-outside.test.ts`, `telegram-user-gram.test.ts` (the real driver, connection replaced).
 
 - **Inbox files** (migration 0024, `message_files`, `inbox/files.ts`): incoming Telegram photos (largest size),
   documents, audio, voice notes and videos are downloaded by job `inbox.fetch_file` (getFile + file URL) into the same
@@ -372,11 +394,11 @@ The research behind every decision is in this folder:
     one callback URL, so events are routed by account id to channels **of the same workspace** only.
   - **Incoming:** text, photos, videos, audio, documents (downloaded by the jobs queue: Messenger/Instagram from the
     CDN link, WhatsApp through the media endpoint with the token), stickers, locations, contacts, button replies.
-    Our own echoes are skipped, retries de-duplicated. Names: from WhatsApp's webhook, or looked up once for
+    Retries are de-duplicated; echoes: see "Replies written outside the CRM". Names: from WhatsApp's webhook, or looked up once for
     Messenger/Instagram. A WhatsApp number links the conversation to the one contact with that phone number.
   - **Replies:** text (split at 2,000 / 1,000 / 4,096 characters) and files (Instagram: photos, videos, audio only).
     Meta delivers replies only **within 24 hours** of the customer's last message: the Inbox warns before, and a
-    refused reply says why (WhatsApp templates are not supported yet). WhatsApp delivery failures reported later turn
+    refused reply says why (WhatsApp templates: below). WhatsApp delivery failures reported later turn
     the message "failed". An expired token marks the channel "Needs attention". Messenger/Instagram show "typing…".
   - Meta only calls https addresses: on a server whose APP_URL isn't https, the channel says so.
   - **WhatsApp templates** (the only messages WhatsApp delivers after the 24-hour window): with the WhatsApp Business
@@ -393,7 +415,8 @@ The research behind every decision is in this folder:
     Login attempts are limited to 10 a minute per channel.
   - **Privacy defaults:** private chats only (groups are an opt-in setting, enforced by the CRM, not only the driver);
     new conversations are **assigned to the account's owner** (chosen when connecting). Bots, channels and the owner's
-    own messages are skipped; what the owner writes from their phone stays on Telegram.
+    notes to self are skipped; what the owner writes in the Telegram app only comes in when the channel says so ("Replies
+    written outside the CRM" above).
   - **Live connection:** the worker keeps one connection per account (Postgres advisory lock, so only one process
     holds it) and on (re)connect fetches unread messages of the 50 latest chats. Files are downloaded by the job queue.
   - **Replies** as the account (plain text, no Markdown; files; "typing…" while the live connection is up). Refusals

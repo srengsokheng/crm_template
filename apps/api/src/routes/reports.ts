@@ -78,11 +78,12 @@ async function teamPerformance(ctx: Ctx, p: Period, query: Record<string, unknow
   // Replies and how long the customer had been waiting (since their first message after the previous reply).
   const replies = await q<{ uid: number; replies: number; minutes: number | null }>(sql`
     WITH msgs AS (
-      SELECT m.id, m.conversation_id, m.direction, m.author_id, m.created_at,
-        max(m.created_at) FILTER (WHERE m.direction = 'out') OVER (PARTITION BY m.conversation_id ORDER BY m.created_at, m.id
+      -- When it was sent, not when it was stored: replies written outside the CRM can come in late, with what they answer.
+      SELECT m.id, m.conversation_id, m.direction, m.author_id, m.sent_at AS created_at,
+        max(m.sent_at) FILTER (WHERE m.direction = 'out') OVER (PARTITION BY m.conversation_id ORDER BY m.sent_at, m.id
           ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prev_out
       FROM messages m WHERE m.workspace_id = ${ws}
-        AND m.created_at >= ${p.from}::date - interval '30 days' AND m.created_at < ${p.to}::date + interval '1 day'
+        AND m.sent_at >= ${p.from}::date - interval '30 days' AND m.sent_at < ${p.to}::date + interval '1 day'
     ), mine AS (
       SELECT o.author_id, o.created_at,
         (SELECT min(i.created_at) FROM msgs i WHERE i.conversation_id = o.conversation_id AND i.direction = 'in'
