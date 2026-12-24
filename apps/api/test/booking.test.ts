@@ -55,9 +55,10 @@ describe('online booking', () => {
     expect(info.body).toMatchObject({ title: 'Showroom visit', durationMinutes: 30, video: true, lang: 'en', tz: 'UTC' });
     const slot = info.body.days[0].slots[0];
     // Existing busy meeting of the host blocks its time.
-    const busySlot = info.body.days[0].slots[2];
+    const busySlot = info.body.days[1].slots[2]; // tomorrow: late in the evening today has fewer than three left
     await c.post('/activities', { kind: 'meeting', subject: 'Busy', dueAt: busySlot, durationMinutes: 30, assigneeId: user.id });
-    expect((await pub('GET', `/book/${p.slug}`)).body.days[0].slots).not.toContain(busySlot);
+    expect(info.body.days[1].slots).toContain(busySlot);
+    expect((await pub('GET', `/book/${p.slug}`)).body.days[1].slots).not.toContain(busySlot);
 
     expect((await pub('POST', `/book/${p.slug}`, { start: slot, name: 'Dara Sok', email: 'bad' })).status).toBe(400);
     const before = (await pool.query(`SELECT coalesce(max(id), 0) AS id FROM jobs`)).rows[0].id;
