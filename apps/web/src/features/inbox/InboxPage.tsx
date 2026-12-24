@@ -45,7 +45,7 @@ function ReplyWindowNotice({ kind, messages, conversationId, canReply, customerN
   const [templates, setTemplates] = useState(false);
   if (!isMetaKind(kind)) return null;
   const lastIn = [...messages].reverse().find((m) => m.direction === 'in');
-  if (!lastIn || Date.now() - new Date(lastIn.createdAt).getTime() < DAY_MS) return null;
+  if (!lastIn || Date.now() - new Date(lastIn.sentAt).getTime() < DAY_MS) return null;
   return (
     <div className="flex flex-wrap items-start gap-2 border-t border-base bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-100" role="status">
       <Clock className="mt-0.5 size-3.5 shrink-0" />

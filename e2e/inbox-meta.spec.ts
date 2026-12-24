@@ -79,7 +79,7 @@ test('WhatsApp: connect in Settings, receive a message through the webhook, repl
   const convs = await api(page, 'GET', '/inbox/conversations');
   const db = new pg.Client({ connectionString: process.env.E2E_DATABASE_URL ?? 'postgres://crm:crm@127.0.0.1:5432/crm_e2e' });
   await db.connect();
-  await db.query(`UPDATE messages SET created_at = now() - interval '2 days' WHERE conversation_id = $1 AND direction = 'in'`, [convs.data[0].id]);
+  await db.query(`UPDATE messages SET sent_at = now() - interval '2 days' WHERE conversation_id = $1 AND direction = 'in'`, [convs.data[0].id]);
   await db.end();
   await page.reload();
   await expect(page.getByText(/Their last message was more than 24 hours ago\. WhatsApp only delivers replies within 24 hours/)).toBeVisible();
