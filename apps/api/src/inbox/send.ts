@@ -1,5 +1,5 @@
 /** Sending Inbox replies to the platform (job "inbox.send", retried by the jobs queue). */
-import { pool, q, q1, sql } from '../db/index.ts';
+import { pool, q, q1, sql, tx } from '../db/index.ts';
 import { notifyInbox } from './events.ts';
 import { files } from '../lib/files.ts';
 import { openSecret } from '../lib/secrets.ts';
@@ -22,11 +22,13 @@ export async function deliverMessage(messageId: number): Promise<void> {
   if (!ch || ch.status === 'disabled') return markFailed(messageId, 'The channel is disabled, so the message was not sent.');
   const file = await q1<{ file_name: string; content_type: string; storage_key: string }>(sql`
     SELECT file_name, content_type, storage_key FROM message_files WHERE message_id = ${messageId} AND status = 'stored' LIMIT 1`);
+  // Meta and Telegram accounts report our own replies back to us: their ids tell them from ones written elsewhere (outside.ts).
+  const noteSent = async (id: string) => { await q(sql`UPDATE messages SET platform_ids = array_append(platform_ids, ${id}) WHERE id = ${messageId}`); };
   if (isMetaKind(ch.kind)) {
     try {
       const data = file ? await files().get(file.storage_key) : null;
       if (file && !data) return markFailed(messageId, 'The file is missing from storage.');
-      const sent = await sendMeta(ch, m.chat_id, m.body, file && data ? { ...file, data } : null, m.template);
+      const sent = await sendMeta(ch, m.chat_id, m.body, file && data ? { ...file, data } : null, m.template, noteSent);
       await markSent(m, sent.id, sent.at?.getTime());
       return;
     } catch (e) {
@@ -43,7 +45,7 @@ export async function deliverMessage(messageId: number): Promise<void> {
     try {
       const data = file ? await files().get(file.storage_key) : null;
       if (file && !data) return markFailed(messageId, 'The file is missing from storage.');
-      const id = await sendTgUser(ch, m.platform_ref, m.body, file && data ? { ...file, data } : null);
+      const id = await sendTgUser(ch, m.platform_ref, m.body, file && data ? { ...file, data } : null, noteSent);
       await markSent(m, id, positionOf(id));
       return;
     } catch (e) {
@@ -78,13 +80,20 @@ export async function deliverMessage(messageId: number): Promise<void> {
  * platform doesn't say, it stands where it was written. Replies written after it that are still waiting stay behind it.
  */
 async function markSent(m: { id: number; conversation_id: number }, externalId: string, position: number | undefined): Promise<void> {
-  await q(sql`
-    WITH sent AS (
-      UPDATE messages SET status = 'sent', external_id = ${externalId}, error = NULL, sent_at = now(),
-        position = greatest(position, ${position ?? 0}::bigint) WHERE id = ${m.id} RETURNING id, conversation_id, position
-    )
-    UPDATE messages w SET position = sent.position FROM sent
-    WHERE w.conversation_id = sent.conversation_id AND w.id > sent.id AND w.status = 'pending' AND w.position < sent.position`);
+  await tx(async (db) => {
+    // Should it have been taken for a reply written elsewhere (the platform reported it, and its id took very long to
+    // reach us), that copy goes: two messages can't have one id, and failing here would send the reply again.
+    await q(sql`SELECT 1 FROM conversations WHERE id = ${m.conversation_id} FOR UPDATE`, db);
+    await q(sql`DELETE FROM messages o USING messages mine WHERE mine.id = ${m.id} AND o.conversation_id = mine.conversation_id AND o.outside
+      AND (o.external_id = ${externalId} OR o.external_id = ANY(mine.platform_ids))`, db);
+    await q(sql`
+      WITH sent AS (
+        UPDATE messages SET status = 'sent', external_id = ${externalId}, error = NULL, sent_at = now(),
+          position = greatest(position, ${position ?? 0}::bigint) WHERE id = ${m.id} RETURNING id, conversation_id, position
+      )
+      UPDATE messages w SET position = sent.position FROM sent
+      WHERE w.conversation_id = sent.conversation_id AND w.id > sent.id AND w.status = 'pending' AND w.position < sent.position`, db);
+  });
   await notifyInbox(pool, m.conversation_id);
 }
 

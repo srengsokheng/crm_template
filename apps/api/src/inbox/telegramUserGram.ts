@@ -64,8 +64,11 @@ function describe(m: Api.Message): { body: string; file: TgUserIncoming['file'] 
   return { body: text || '[Unsupported message]', file: null };
 }
 
-async function toIncoming(m: Api.Message, groups: boolean): Promise<TgUserIncoming | null> {
-  if (m.out || !(m instanceof Api.Message)) return null;
+/** Negative ids for groups, like the Bot API. */
+const chatIdOf = (chat: Api.User | Api.Chat | Api.Channel) => (chat instanceof Api.User ? chat.id.toString() : `-${chat.id.toString()}`);
+
+async function toIncoming(m: Api.Message, groups: boolean, own: boolean): Promise<TgUserIncoming | null> {
+  if (!(m instanceof Api.Message) || (m.out && !own)) return null;
   const d = describe(m);
   if (!d) return null;
   const chat = (await m.getChat()) as Api.User | Api.Chat | Api.Channel | undefined;
@@ -77,7 +80,8 @@ async function toIncoming(m: Api.Message, groups: boolean): Promise<TgUserIncomi
   const sender = (await m.getSender()) as Api.User | Api.Channel | undefined;
   const senderUser = sender instanceof Api.User ? sender : undefined;
   return {
-    chatId: isUser ? chat.id.toString() : `-${chat.id.toString()}`, // negative ids for groups, like the Bot API
+    own: m.out === true,
+    chatId: chatIdOf(chat),
     chatKind: isUser ? 'direct' : 'group',
     chatTitle: name(chat),
     peerRef: peerRefOf(chat),
@@ -116,20 +120,21 @@ function session(client: TelegramClient, apiId: number, apiHash: string): TgUser
       const u = await client.getMe();
       return { id: u.id.toString(), username: u.username ?? null, name: name(u), phone: u.phone ? `+${u.phone}` : null };
     }),
-    listen: (onMessage, { groups }) => {
+    listen: (onMessage, { groups, own }) => {
       client.addEventHandler(async (ev: NewMessageEvent) => {
-        try { const m = await toIncoming(ev.message, groups); if (m) onMessage(m); } catch { /* one bad message must not stop the rest */ }
-      }, new NewMessage({ incoming: true }));
+        try { const m = await toIncoming(ev.message, groups, own); if (m) onMessage(m); } catch { /* one bad message must not stop the rest */ }
+      }, new NewMessage(own ? {} : { incoming: true }));
     },
-    unread: ({ groups }) => call(async () => {
+    missed: ({ groups, seen }) => call(async () => {
       const out: TgUserIncoming[] = [];
       const dialogs = await client.getDialogs({ limit: 50 });
       for (const d of dialogs) {
-        if (!d.unreadCount || !d.entity) continue;
-        if (!d.isUser && !groups) continue;
-        const msgs = await client.getMessages(d.entity, { limit: Math.min(d.unreadCount, 30) });
+        if (!d.entity || (!d.isUser && !groups)) continue;
+        const last = seen.get(chatIdOf(d.entity as Api.User | Api.Chat | Api.Channel));
+        if (last === undefined ? !d.unreadCount : (d.message?.id ?? 0) <= last) continue;
+        const msgs = await client.getMessages(d.entity, last === undefined ? { limit: Math.min(d.unreadCount, 30) } : { minId: last, limit: 100 });
         for (const m of msgs.reverse()) {
-          const inc = m instanceof Api.Message ? await toIncoming(m, groups) : null;
+          const inc = m instanceof Api.Message ? await toIncoming(m, groups, last !== undefined) : null;
           if (inc) out.push(inc);
         }
       }

@@ -10,6 +10,7 @@ import { runChunk } from '../imports/engine.ts';
 import { deliverMessage, markFailed } from '../inbox/send.ts';
 import { fetchIncomingFile, setStatus as setFileStatus } from '../inbox/files.ts';
 import { markUndelivered } from '../inbox/meta.ts';
+import { recordOutside, type OutsideReply } from '../inbox/outside.ts';
 import { pollTelegram } from '../inbox/telegram.ts';
 import { stopTelegramUsers, syncTelegramUsers } from '../inbox/telegramUser.ts';
 import { endEmptyCalls, purgeCalls } from '../calls/calls.ts';
@@ -91,6 +92,7 @@ export async function processJobs(limit = 20, now?: Date): Promise<number> {
       else if (job.type === 'import.run') await runChunk(Number((job.payload as { importId: number }).importId));
       else if (job.type === 'inbox.send') await deliverMessage(Number((job.payload as { messageId: number }).messageId));
       else if (job.type === 'inbox.undelivered') { const p = job.payload as { channelId: number; messageId: string; error: string }; await markUndelivered(p.channelId, p.messageId, p.error); }
+      else if (job.type === 'inbox.outside') await recordOutside(job.payload as unknown as OutsideReply);
       else if (job.type === 'inbox.fetch_file') await fetchIncomingFile(Number((job.payload as { fileId: number }).fileId));
       await q(sql`UPDATE jobs SET status = 'done' WHERE id = ${job.id}`);
     } catch (e) {

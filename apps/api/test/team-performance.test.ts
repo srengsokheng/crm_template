@@ -23,8 +23,8 @@ async function chat(ws: number, msgs: [('in' | 'out'), number, number?][]) {
   const ids: number[] = [];
   for (const [dir, min, author] of msgs) {
     const at = new Date(Date.parse('2026-10-10T09:00:00Z') + min * 60_000);
-    ids.push((await pool.query(`INSERT INTO messages (workspace_id, conversation_id, direction, author_id, body, status, created_at)
-      VALUES ($1, $2, $3, $4, 'x', $5, $6) RETURNING id`, [ws, cv, dir, author ?? null, dir === 'in' ? 'received' : 'sent', at])).rows[0].id);
+    ids.push((await pool.query(`INSERT INTO messages (workspace_id, conversation_id, direction, author_id, body, status, created_at, sent_at)
+      VALUES ($1, $2, $3, $4, 'x', $5, $6, $6) RETURNING id`, [ws, cv, dir, author ?? null, dir === 'in' ? 'received' : 'sent', at])).rows[0].id);
   }
   return ids;
 }

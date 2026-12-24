@@ -18,6 +18,12 @@ export function fakeTelegramUser(opts: { greetAfterLogin?: TgUserIncoming } = {}
     typing: [] as { phone: string; peerRef: string }[],
     files: new Map<string, Buffer>(),
     unread: new Map<string, TgUserIncoming[]>(),
+    /** Everything in the account's chats, for catching up on chats the CRM knows. */
+    history: new Map<string, TgUserIncoming[]>(),
+    /** What the last connection asked Telegram for. */
+    asked: null as { groups: boolean; own: boolean } | null,
+    /** Called with a sent message's id before the CRM gets it (Telegram may report it that early). */
+    onSent: null as ((id: string, peerRef: string, text: string) => Promise<void>) | null,
     listeners: new Map<string, ((m: TgUserIncoming) => void)[]>(),
     revoked: new Set<string>(),
     loggedOut: [] as string[],
@@ -58,24 +64,34 @@ export function fakeTelegramUser(opts: { greetAfterLogin?: TgUserIncoming } = {}
           cur = `ok:${phone}`;
         },
         async me() { const a = ACCOUNTS[signedIn()]; return { id: a.id, username: a.username, name: a.name, phone: signedIn() }; },
-        listen(onMessage) {
+        listen(onMessage, asked) {
+          state.asked = asked;
           const phone = signedIn();
           mine = onMessage;
           state.listeners.set(phone, [...(state.listeners.get(phone) ?? []), onMessage]);
           if (opts.greetAfterLogin) setTimeout(() => onMessage(opts.greetAfterLogin!), 500);
         },
-        async unread() { const phone = signedIn(); const u = state.unread.get(phone) ?? []; state.unread.delete(phone); return u; },
+        async missed({ seen }) {
+          const phone = signedIn();
+          const u = state.unread.get(phone) ?? [];
+          state.unread.delete(phone);
+          return [...u, ...(state.history.get(phone) ?? []).filter((m) => Number(m.messageId) > (seen.get(m.chatId) ?? Infinity))];
+        },
         async sendText(peerRef, text) {
           const phone = signedIn();
           if (peerRef.startsWith('user:999:')) throw new TgUserError('USER_IS_BLOCKED');
           if (peerRef.startsWith('user:998:')) throw new TgUserError('FLOOD_WAIT', 'wait', 30);
           state.sent.push({ phone, peerRef, text });
-          return String(state.nextId++);
+          const id = String(state.nextId++);
+          await state.onSent?.(id, peerRef, text);
+          return id;
         },
         async sendFile(peerRef, f, caption) {
           const phone = signedIn();
           state.sent.push({ phone, peerRef, file: { fileName: f.fileName, size: f.data.length }, caption });
-          return String(state.nextId++);
+          const id = String(state.nextId++);
+          await state.onSent?.(id, peerRef, caption);
+          return id;
         },
         async download(_peerRef, messageId) { signedIn(); return state.files.get(messageId) ?? null; },
         async typing(peerRef) { state.typing.push({ phone: signedIn(), peerRef }); },
@@ -89,6 +105,10 @@ export function fakeTelegramUser(opts: { greetAfterLogin?: TgUserIncoming } = {}
   const deliver = (phone: string, m: TgUserIncoming) => { for (const l of state.listeners.get(phone) ?? []) l(m); };
   return { driver, state, deliver };
 }
+
+/** A message the account's owner wrote in the Telegram app. */
+export const written = (over: Partial<TgUserIncoming> & { messageId: string }): TgUserIncoming =>
+  incoming({ own: true, senderName: 'Sreng', senderUsername: 'sreng_sales', body: 'From my phone', ...over });
 
 export const incoming = (over: Partial<TgUserIncoming> & { messageId: string }): TgUserIncoming => ({
   chatId: '7001', chatKind: 'direct', chatTitle: 'Sok Dara', peerRef: 'user:7001:123456789', senderName: 'Sok Dara',

@@ -17,7 +17,7 @@ interface Channel {
   config: {
     greeting?: string; color?: string; allowedOrigins?: string[]; username?: string; botName?: string; mode?: 'webhook' | 'polling';
     accountId?: string; accountName?: string; webhookUrl?: string; verifyToken?: string; httpsReady?: boolean; businessAccountId?: string | null;
-    displayName?: string; phone?: string; includeGroups?: boolean; ownerId?: number | null; loginStep?: 'code' | 'password' | null;
+    displayName?: string; phone?: string; includeGroups?: boolean; ownReplies?: boolean; ownerId?: number | null; loginStep?: 'code' | 'password' | null;
   };
 }
 
@@ -264,7 +264,9 @@ function MetaDetails({ c, kind, onChange }: { c: Channel; kind: MetaKind; onChan
           <CopyField label="Callback URL" id={`cb${c.id}`} value={c.config.webhookUrl ?? ''} />
           <CopyField label="Verify token" id={`vt${c.id}`} value={c.config.verifyToken ?? ''} />
         </div>
-        <p className="mt-2 text-muted">Then subscribe to the <span className="font-mono">messages</span> field. If several channels use the same Meta app, one callback URL is enough: messages are sorted by account.</p>
+        <p className="mt-2 text-muted">Then subscribe to the <span className="font-mono">messages</span> field{kind === 'instagram' ? '; it also brings the replies you write in Instagram or Meta Business Suite.'
+          : kind === 'messenger' ? <>, and to <span className="font-mono">message_echoes</span> to also see the replies you write outside the CRM, for example in Meta Business Suite.</>
+          : <>. If you also use this number in the WhatsApp Business app, subscribe to <span className="font-mono">smb_message_echoes</span> too, to see the replies you write there.</>} If several channels use the same Meta app, one callback URL is enough: messages are sorted by account.</p>
       </div>
       {kind === 'whatsapp' && <WabaField c={c} onChange={onChange} />}
       {editing ? (
@@ -285,13 +287,14 @@ function AddTelegramUser({ open, onOpenChange, onAdded }: { open: boolean; onOpe
   const [apiHash, setApiHash] = useState('');
   const [phone, setPhone] = useState('');
   const [groups, setGroups] = useState(false);
+  const [ownReplies, setOwnReplies] = useState(true);
   const [ownerId, setOwnerId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
-  useEffect(() => { if (open) { setApiId(''); setApiHash(''); setPhone(''); setGroups(false); setOwnerId(null); } }, [open]);
+  useEffect(() => { if (open) { setApiId(''); setApiHash(''); setPhone(''); setGroups(false); setOwnReplies(true); setOwnerId(null); } }, [open]);
   const save = async () => {
     setSaving(true);
     try {
-      await api.post('/channels', { kind: 'telegram_user', apiId: apiId.trim(), apiHash: apiHash.trim(), phone: phone.trim(), includeGroups: groups, ...(ownerId ? { ownerId } : {}) });
+      await api.post('/channels', { kind: 'telegram_user', apiId: apiId.trim(), apiHash: apiHash.trim(), phone: phone.trim(), includeGroups: groups, ownReplies, ...(ownerId ? { ownerId } : {}) });
       onAdded(); onOpenChange(false); toast.success('Telegram sent a code to the account — enter it on the channel');
     } catch (e) { toast.error(errorMessage(e)); } finally { setSaving(false); }
   };
@@ -314,6 +317,7 @@ function AddTelegramUser({ open, onOpenChange, onAdded }: { open: boolean; onOpe
         <Field label="Whose account is it?" htmlFor="tgu-owner" hint="New conversations are assigned to them, so only people who may see their conversations see these.">
           <UserSelect id="tgu-owner" value={ownerId} onChange={setOwnerId} allowEmpty emptyLabel="Me" />
         </Field>
+        <Checkbox checked={ownReplies} onChange={setOwnReplies} label="Also show replies written in the Telegram app" />
         <Checkbox checked={groups} onChange={setGroups} label="Also take in group chats (off: private chats only)" />
       </div>
     </Dialog>
@@ -359,8 +363,9 @@ function TelegramUserDetails({ c, onChange, save, busy }: { c: Channel; onChange
       <Field label="Assign new conversations to" htmlFor={`to${c.id}`}>
         <div className="max-w-xs"><UserSelect id={`to${c.id}`} value={c.config.ownerId ?? null} onChange={(v) => { if (v) save({ ownerId: v }, 'Saved'); }} /></div>
       </Field>
+      <div className="max-w-md"><Switch checked={!!c.config.ownReplies} disabled={busy} onChange={(v) => save({ ownReplies: v }, v ? 'Replies written in Telegram will be shown from now on' : 'Replies written in Telegram stay there from now on')} label="Also show replies written in the Telegram app" /></div>
       <div className="max-w-md"><Switch checked={!!c.config.includeGroups} disabled={busy} onChange={(v) => save({ includeGroups: v }, v ? 'Group chats will be taken in' : 'Only private chats from now on')} label="Also take in group chats" /></div>
-      <p className="text-muted">Only messages people send to the account are taken in; what the owner writes from their phone stays in Telegram. To stop, disable the channel, or end the “CRM Inbox” session in Telegram → Settings → Devices.</p>
+      <p className="text-muted">{c.config.ownReplies ? 'Messages people send to the account are taken in, and what the owner replies in the Telegram app, in chats the Inbox already has. Chats the owner starts stay in Telegram until the other person writes.' : 'Only messages people send to the account are taken in; what the owner writes from their phone stays in Telegram.'} To stop, disable the channel, or end the “CRM Inbox” session in Telegram → Settings → Devices.</p>
     </div>
   );
 }
