@@ -8,7 +8,10 @@ afterAll(async () => { await (await getApp()).close(); await pool.end(); });
 
 const addDays = (d: string, n: number) => { const t = new Date(`${d}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 const at = (day: string, hhmm = '10:00') => new Date(`${day}T${hhmm}:00Z`);
-const DUE = '2026-12-15';
+// Counted from today: sent reminders are stamped with the real time, so a fixed date would stop working once it passed.
+const TODAY = new Date().toISOString().slice(0, 10);
+const DUE = addDays(TODAY, 25);
+const DUE_TEXT = new Date(`${DUE}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' });
 
 /** A sent invoice of $100 emailed to ap@umbrella.test, due on DUE; reminders on (3 days before, on the day, 7 after). */
 async function setup(opts: { enabled?: boolean } = {}) {
@@ -21,7 +24,7 @@ async function setup(opts: { enabled?: boolean } = {}) {
   await c.put(`/deals/${deal.id}/line-items`, { items: [{ name: 'Robot arm', unitPrice: '100', quantity: 1, unit: 'pcs' }] });
   const inv = (await c.post(`/deals/${deal.id}/documents`, { kind: 'invoice' })).body;
   await c.post(`/documents/${inv.id}/email`, { to: ['ap@umbrella.test'], subject: 'Invoice', message: 'Hello' });
-  await pool.query(`UPDATE documents SET due_date = $1, issue_date = '2026-11-20' WHERE id = $2`, [DUE, inv.id]);
+  await pool.query(`UPDATE documents SET due_date = $1, issue_date = $2 WHERE id = $3`, [DUE, TODAY, inv.id]);
   return { ...s, deal, inv };
 }
 const remindersOf = async (docId: number) => (await pool.query(`SELECT step FROM invoice_reminders WHERE document_id = $1 ORDER BY id`, [docId])).rows.map((r) => r.step);
@@ -35,7 +38,7 @@ describe('payment reminders', () => {
     expect((await c.put('/settings/documents', { ...s, reminders: { ...s.reminders, afterDays: [100] } })).status).toBe(400);
     expect((await c.put('/settings/documents', { ...s, reminders: { ...s.reminders, afterDays: [1, 2, 3, 4] } })).status).toBe(400);
     expect((await c.put('/settings/documents', { ...s, reminders: { ...s.reminders, afterDays: [14, 7, 7] } })).body.reminders.afterDays).toEqual([7, 14]);
-    expect(reminderSteps({ enabled: true, beforeDays: null, onDue: false, afterDays: [7, 14], telegram: false }, DUE).map((x) => x.date)).toEqual(['2026-12-22', '2026-12-29']);
+    expect(reminderSteps({ enabled: true, beforeDays: null, onDue: false, afterDays: [7, 14], telegram: false }, '2026-12-15').map((x) => x.date)).toEqual(['2026-12-22', '2026-12-29']);
   });
 
   it('before, on and after the due date — once each, after 9:00, with the PDF and the pay link', async () => {
@@ -57,9 +60,9 @@ describe('payment reminders', () => {
       AND workspace_id = (SELECT workspace_id FROM documents WHERE id = $2) ORDER BY id`, [jobsBefore, inv.id])).rows.map((r) => r.payload);
     expect(mails).toHaveLength(3);
     expect(mails[0].subject).toMatch(/^Payment reminder: invoice INV-\d+ from /);
-    expect(mails[0].text).toContain('for $100.00 is due on Dec 15, 2026.');
+    expect(mails[0].text).toContain(`for $100.00 is due on ${DUE_TEXT}.`);
     expect(mails[1].text).toContain('is due today.');
-    expect(mails[2].text).toContain('was due on Dec 15, 2026. If you have already paid, thank you');
+    expect(mails[2].text).toContain(`was due on ${DUE_TEXT}. If you have already paid, thank you`);
     expect(mails[0].attachments[0]).toMatchObject({ contentType: 'application/pdf' });
     expect(mails[0].text).toMatch(/View and pay online: http.*\/d\/[\w-]+/);
     // On the deal's timeline, as automation.
