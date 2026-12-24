@@ -67,6 +67,8 @@ test('online booking: set up a page, a customer books a time, the meeting appear
   await expect(customer.getByRole('link', { name: 'Join the video call' })).toBeVisible();
   await customer.getByRole('button', { name: 'Pick a new time' }).click();
   await expect(customer.getByRole('heading', { name: 'Pick a new time' })).toBeVisible();
+  // Tomorrow has all its times; late in the evening today has fewer than three left.
+  await customer.getByRole('option').nth(1).click();
   const newTime = customer.getByRole('button', { name: /^\d\d:\d\d$/ }).nth(2);
   const newLabel = (await newTime.textContent())!;
   await newTime.click();
