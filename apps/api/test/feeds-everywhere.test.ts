@@ -64,9 +64,10 @@ describe('lists that used to be cut off silently now page with "Load more"', () 
     const co = (await c.post('/companies', { name: 'Gone Inc' })).body;
     for (const id of ids) await c.del(`/contacts/${id}`);
     await c.del(`/companies/${co.id}`);
-    // Same deletion time for a contact and the company: the table breaks the tie.
-    await pool.query(`UPDATE contacts SET deleted_at = '2026-11-10 08:00:00+00' WHERE id = $1`, [ids[0]]);
-    await pool.query(`UPDATE companies SET deleted_at = '2026-11-10 08:00:00+00' WHERE id = $1`, [co.id]);
+    // Same deletion time for a contact and the company: the table breaks the tie. Recent, or the bin (30 days) hides them.
+    const deletedAt = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    await pool.query(`UPDATE contacts SET deleted_at = $1 WHERE id = $2`, [deletedAt, ids[0]]);
+    await pool.query(`UPDATE companies SET deleted_at = $1 WHERE id = $2`, [deletedAt, co.id]);
     const bin = await all(c, '/recycle-bin?limit=3', (b) => b.data);
     expect(bin.items.map((r) => `${r.entity}-${r.id}`).sort()).toEqual([...ids.map((id) => `contacts-${id}`), `companies-${co.id}`].sort());
     expect(bin.pages).toBe(3);

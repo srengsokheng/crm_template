@@ -1,7 +1,7 @@
 # Acme CRM — one image: the API (Node runs the TypeScript directly) serving the built web app.
 # Build:  docker build -t acme-crm .
 # Run:    see docker-compose.prod.yml and docs/DEPLOY.md
-FROM node:26.13.0-bookworm-slim AS build
+FROM node:26.15.1-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 COPY apps/api/package.json apps/api/
@@ -11,7 +11,7 @@ RUN npm ci --no-audit --no-fund
 COPY . .
 RUN npm run build
 
-FROM node:26.13.0-bookworm-slim
+FROM node:26.15.1-bookworm-slim
 ENV NODE_ENV=production PORT=3000
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./

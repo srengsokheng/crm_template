@@ -49,7 +49,7 @@ Quality: 33 API/unit tests, 10 Playwright browser tests, lint and typecheck clea
 === 4. SET UP AND VERIFY BEFORE CHANGING ANYTHING ===
 Follow docs/HANDOFF.md section 5. In a Claude Code cloud container (no Docker) that is:
   # Node 26 LTS (the image usually has Node 22)
-  V=v26.13.0; F=node-$V-linux-x64.tar.xz
+  V=v26.15.1; F=node-$V-linux-x64.tar.xz
   curl -sSfO https://nodejs.org/dist/$V/$F && curl -sSfO https://nodejs.org/dist/$V/SHASUMS256.txt
   grep " $F\$" SHASUMS256.txt | sha256sum -c - && mkdir -p /opt/node26 && tar -xJf $F -C /opt/node26 --strip-components=1
   export PATH=/opt/node26/bin:$PATH        # run every npm/node command with this PATH
