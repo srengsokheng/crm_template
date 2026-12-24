@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { activityCreateSchema, activityUpdateSchema, listQuerySchema, noteCreateSchema, noteUpdateSchema, type RecordType } from '@crm/shared';
-import { join, pool, q, q1, raw, sql, tx, type Db } from '../db/index.ts';
+import { join, pool, q, q1, raw, sql, tx, type Db, type Fragment } from '../db/index.ts';
 import { audit } from '../lib/audit.ts';
 import type { Ctx } from '../lib/context.ts';
 import { badRequest, forbidden, notFound } from '../lib/errors.ts';
@@ -24,15 +24,24 @@ export async function loadRecordForView(db: Db, ctx: Ctx, type: RecordType, id: 
   return row;
 }
 
-/** Activity columns plus its links; titles of deals/leads in pipelines the user can't access are hidden. */
-const activitySelect = (ctx: Ctx) => sql`a.id, a.kind, a.subject, a.description, a.due_at, a.duration_minutes, a.priority, a.assignee_id, a.status,
+/** SQL: whether an activity's link may name the record (alias): always outside blocked pipelines, or only if the user may open it. */
+const linkNamed = (ctx: Ctx, type: RecordType, alias: string, onlyIfVisible: boolean) => onlyIfVisible ? scopeWhere(ctx, type, 'view', alias)
+  : type === 'deal' || type === 'lead' ? pipelineAllowed(ctx, alias) : sql`TRUE`;
+
+/**
+ * Activity columns plus its links; titles of deals/leads in pipelines the user can't access are hidden. A record's
+ * history also shows activities the reader has no part in, so there (`namesOnlyIfVisible`) a link names only a record
+ * the reader may open.
+ */
+const activitySelect = (ctx: Ctx, namesOnlyIfVisible = false) => sql`a.id, a.kind, a.subject, a.description, a.due_at, a.duration_minutes, a.priority, a.assignee_id, a.status,
   a.completed_at, a.reminder_at, a.direction, a.outcome, a.location, a.created_by, a.created_at, a.updated_at, u.name AS assignee_name,
   coalesce((SELECT json_agg(json_build_object('entityType', al.entity_type, 'entityId', al.entity_id,
     'title', CASE al.entity_type
-      WHEN 'deal' THEN (SELECT CASE WHEN pipeline_id = ANY(${ctx.blockedPipelineIds}) THEN 'Restricted deal' ELSE title END FROM deals WHERE id = al.entity_id)
-      WHEN 'lead' THEN (SELECT CASE WHEN pipeline_id = ANY(${ctx.blockedPipelineIds}) THEN 'Restricted lead' ELSE title END FROM leads WHERE id = al.entity_id)
-      WHEN 'company' THEN (SELECT name FROM companies WHERE id = al.entity_id)
-      ELSE (SELECT trim(coalesce(first_name,'') || ' ' || coalesce(last_name,'')) FROM contacts WHERE id = al.entity_id) END))
+      WHEN 'deal' THEN (SELECT CASE WHEN ${linkNamed(ctx, 'deal', 'r', namesOnlyIfVisible)} THEN r.title ELSE 'Restricted deal' END FROM deals r WHERE r.id = al.entity_id)
+      WHEN 'lead' THEN (SELECT CASE WHEN ${linkNamed(ctx, 'lead', 'r', namesOnlyIfVisible)} THEN r.title ELSE 'Restricted lead' END FROM leads r WHERE r.id = al.entity_id)
+      WHEN 'company' THEN (SELECT CASE WHEN ${linkNamed(ctx, 'company', 'r', namesOnlyIfVisible)} THEN r.name ELSE 'Restricted company' END FROM companies r WHERE r.id = al.entity_id)
+      ELSE (SELECT CASE WHEN ${linkNamed(ctx, 'contact', 'r', namesOnlyIfVisible)} THEN trim(coalesce(r.first_name,'') || ' ' || coalesce(r.last_name,''))
+        ELSE 'Restricted contact' END FROM contacts r WHERE r.id = al.entity_id) END))
     FROM activity_links al WHERE al.activity_id = a.id), '[]') AS links`;
 
 export async function createActivity(db: Db, ctx: Ctx, body: ReturnType<typeof activityCreateSchema.parse>, actorType: 'user' | 'automation' = 'user') {
@@ -73,6 +82,15 @@ export function canTouchActivity(ctx: Ctx, action: 'view' | 'edit' | 'delete', r
   if (s === 'team') return people.some((p) => ctx.teamUserIds.includes(p));
   if (s === 'own') return people.includes(ctx.userId);
   return false;
+}
+
+/** The same rule for viewing, as SQL over activities (alias). */
+function activityViewWhere(ctx: Ctx, alias: string) {
+  const s = scopeOf(ctx, 'activity', 'view');
+  if (s === 'all') return sql`TRUE`;
+  if (s === 'none') return sql`FALSE`;
+  const people = s === 'team' ? ctx.teamUserIds : [ctx.userId];
+  return sql`(${raw(`${alias}.assignee_id`)} = ANY(${people}) OR ${raw(`${alias}.created_by`)} = ANY(${people}))`;
 }
 
 /** Hidden custom field values never appear in history; an update that only touched hidden fields is left out. */
@@ -277,22 +295,28 @@ export async function activityRoutes(app: FastifyInstance) {
     if (!TABLE[type]) throw badRequest('Unknown record type');
     const id = Number(req.params.id);
     await loadRecordForView(pool, ctx, type, id);
-    // Related records whose history also shows here (customer 360°).
-    const related: { type: string; id: number }[] = [{ type, id }];
+    // Related records whose history also shows here (customer 360°). What was written on one (notes, activities, the details
+    // of its changes) is only for people who may open it (`open`); the others see a neutral line that it was created,
+    // won or lost. Deals and leads in blocked pipelines, and deleted ones, don't show at all.
+    const related: { type: string; id: number; open: boolean }[] = [{ type, id, open: true }];
+    const addRelated = async (relType: 'deal' | 'lead', where: Fragment) => {
+      const rows = await q<{ id: number; open: boolean }>(sql`SELECT r.id, coalesce(${scopeWhere(ctx, relType, 'view', 'r')}, false) AS open FROM ${raw(TABLE[relType])} r
+        WHERE r.workspace_id = ${ctx.workspaceId} AND r.deleted_at IS NULL AND ${pipelineAllowed(ctx, 'r')} AND ${where}`);
+      for (const r of rows) related.push({ type: relType, id: r.id, open: r.open });
+    };
     if (type === 'contact') {
-      for (const r of await q<{ id: number }>(sql`SELECT dc.deal_id AS id FROM deal_contacts dc JOIN deals d ON d.id = dc.deal_id
-          WHERE dc.contact_id = ${id} AND ${pipelineAllowed(ctx, 'd')}`)) related.push({ type: 'deal', id: r.id });
-      for (const r of await q<{ id: number }>(sql`SELECT l.id FROM leads l WHERE l.converted_contact_id = ${id} AND ${pipelineAllowed(ctx, 'l')}`)) related.push({ type: 'lead', id: r.id });
+      await addRelated('deal', sql`r.id IN (SELECT deal_id FROM deal_contacts WHERE contact_id = ${id})`);
+      await addRelated('lead', sql`r.converted_contact_id = ${id}`);
     } else if (type === 'company') {
-      for (const r of await q<{ id: number }>(sql`SELECT d.id FROM deals d WHERE d.company_id = ${id} AND d.deleted_at IS NULL AND ${pipelineAllowed(ctx, 'd')}`)) related.push({ type: 'deal', id: r.id });
-      for (const r of await q<{ id: number }>(sql`SELECT l.id FROM leads l WHERE l.converted_company_id = ${id} AND ${pipelineAllowed(ctx, 'l')}`)) related.push({ type: 'lead', id: r.id });
+      await addRelated('deal', sql`r.company_id = ${id}`);
+      await addRelated('lead', sql`r.converted_company_id = ${id}`);
     } else if (type === 'deal') {
-      const lead = await q1<{ lead_id: number | null }>(sql`SELECT d.lead_id FROM deals d JOIN leads l ON l.id = d.lead_id WHERE d.id = ${id} AND ${pipelineAllowed(ctx, 'l')}`);
-      if (lead?.lead_id) related.push({ type: 'lead', id: lead.lead_id });
+      await addRelated('lead', sql`r.id = (SELECT lead_id FROM deals WHERE id = ${id})`);
     }
-    const relTypes = related.map((r) => r.type);
-    const relIds = related.map((r) => r.id);
-    const relMatch = (alias: string) => sql`(${raw(alias)}.entity_type, ${raw(alias)}.entity_id) IN (SELECT * FROM unnest(${relTypes}::text[], ${relIds}::bigint[]))`;
+    const matchAny = (records: typeof related) => (alias: string) => sql`(${raw(alias)}.entity_type, ${raw(alias)}.entity_id)
+      IN (SELECT * FROM unnest(${records.map((r) => r.type)}::text[], ${records.map((r) => r.id)}::bigint[]))`;
+    const relMatch = matchAny(related), openMatch = matchAny(related.filter((r) => r.open));
+    const closed = new Set(related.filter((r) => !r.open).map((r) => `${r.type}:${r.id}`));
 
     // One query per source: rows after the cursor, newest first, limit + 1 each; merged below.
     const us = (expr: string) => raw(`(extract(epoch from ${expr}) * 1000000)::bigint`);
@@ -301,10 +325,12 @@ export async function activityRoutes(app: FastifyInstance) {
     const none = Promise.resolve([] as Record<string, unknown>[]);
     const [notes, activities, events, upcoming] = await Promise.all([
       kind === 'all' || kind === 'note' ? q(sql`SELECT n.id, ${us('n.created_at')} AS feed_us, n.entity_type, n.entity_id, n.body, n.is_pinned, n.author_type, n.author_id, n.created_at, n.updated_at, u.name AS author_name
-            FROM notes n LEFT JOIN users u ON u.id = n.author_id WHERE ${relMatch('n')} AND n.deleted_at IS NULL ${after('n.created_at', 1, 'n.id')}
+            FROM notes n LEFT JOIN users u ON u.id = n.author_id WHERE ${openMatch('n')} AND n.deleted_at IS NULL ${after('n.created_at', 1, 'n.id')}
             ORDER BY n.created_at DESC, n.id DESC LIMIT ${limit + 1}`) : none,
-      kind === 'all' || kind === 'activity' ? q(sql`SELECT ${activitySelect(ctx)}, ${us('coalesce(a.completed_at, a.updated_at)')} AS feed_us FROM activities a LEFT JOIN users u ON u.id = a.assignee_id
-            WHERE a.deleted_at IS NULL AND a.status <> 'open' AND EXISTS (SELECT 1 FROM activity_links al WHERE al.activity_id = a.id AND ${relMatch('al')})
+      kind === 'all' || kind === 'activity' ? q(sql`SELECT ${activitySelect(ctx, true)}, ${us('coalesce(a.completed_at, a.updated_at)')} AS feed_us FROM activities a LEFT JOIN users u ON u.id = a.assignee_id
+            WHERE a.deleted_at IS NULL AND a.status <> 'open' AND EXISTS (SELECT 1 FROM activity_links al WHERE al.activity_id = a.id
+              -- On a record they may not open: only what they may see among the activities anyway (their own, their team's).
+              AND (${openMatch('al')} OR ${relMatch('al')} AND ${activityViewWhere(ctx, 'a')}))
               ${after('coalesce(a.completed_at, a.updated_at)', 2, 'a.id')}
             ORDER BY coalesce(a.completed_at, a.updated_at) DESC, a.id DESC LIMIT ${limit + 1}`) : none,
       kind === 'all' || kind === 'event' ? q(sql`SELECT e.id, ${us('e.created_at')} AS feed_us, e.entity_type, e.entity_id, e.action, e.changes, e.actor_type, e.actor_id, e.created_at, u.name AS actor_name,
@@ -318,7 +344,7 @@ export async function activityRoutes(app: FastifyInstance) {
               AND (e.entity_type = ${type} AND e.entity_id = ${id} OR e.action IN ('created','won','lost','converted','disqualified'))
               AND e.action NOT LIKE 'activity\\_%' ${after('e.created_at', 3, 'e.id')}
             ORDER BY e.created_at DESC, e.id DESC LIMIT ${limit + 1}`) : none,
-      cursor ? none : q(sql`SELECT ${activitySelect(ctx)} FROM activities a LEFT JOIN users u ON u.id = a.assignee_id
+      cursor ? none : q(sql`SELECT ${activitySelect(ctx, true)} FROM activities a LEFT JOIN users u ON u.id = a.assignee_id
             WHERE a.deleted_at IS NULL AND a.status = 'open' AND EXISTS (SELECT 1 FROM activity_links al WHERE al.activity_id = a.id AND al.entity_type = ${type} AND al.entity_id = ${id})
             ORDER BY a.due_at NULLS LAST, a.id LIMIT 100`),
     ]);
@@ -333,6 +359,7 @@ export async function activityRoutes(app: FastifyInstance) {
     const items = page.flatMap(({ t, r }) => {
       const data = camelAll([strip(r)])[0] as Record<string, unknown>;
       if (t === 'event') {
+        if (closed.has(`${data.entityType}:${data.entityId}`)) data.changes = {}; // no title, amount, stage or reason
         const shown = redactEvents(ctx, [data]); // may hide a change the role can't see (field permissions)
         return shown.length ? [{ type: t, at: data.createdAt, data: shown[0] }] : [];
       }
