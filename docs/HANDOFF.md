@@ -582,6 +582,12 @@ The earlier list is done (see section 2). Known follow-ups, collected from the p
 Writing API tests: all test files share one database and run one after another, so the job queue can hold jobs left
 by earlier files. To run queued work (emails, Inbox sends, automation, file downloads) use `drainJobs()` from
 `apps/api/test/helpers.ts` — it runs the outbox and jobs until nothing is due — never a single `processJobs()`.
+Dates that the code compares with now (due dates, "deleted at", retention) must be counted from today, never fixed:
+a fixed date passes until that day comes, then breaks CI without any code change.
+
+Dependency overrides (root `package.json`): `domutils` 4 replaces the 2.x that GramJS (`telegram` → `htmlparser2` 6) asks
+for, because only 4.1+ has the security fixes; GramJS uses just the HTML parser, not `domutils`. `minimatch` is a build
+tool (ESLint). Drop an override when `npm ls <package>` shows the parent already brings a fixed version.
 
 Import limits and choices: 5 MB / 10,000 rows / 100 columns per file; lead rows only match *open* leads; list
 values (type, source, industry, size, deal type, category) must already exist unless an admin ticks "Add values that aren't in
@@ -642,7 +648,7 @@ Ubuntu images there ship PostgreSQL 16 and Node 22; the project needs Node 26. T
 
 ```bash
 # Node 26 LTS (verify checksum), put first on PATH for project commands
-V=v26.13.0; F=node-$V-linux-x64.tar.xz
+V=v26.15.1; F=node-$V-linux-x64.tar.xz
 curl -sSfO https://nodejs.org/dist/$V/$F && curl -sSfO https://nodejs.org/dist/$V/SHASUMS256.txt
 grep " $F\$" SHASUMS256.txt | sha256sum -c - && mkdir -p /opt/node26 && tar -xJf $F -C /opt/node26 --strip-components=1
 export PATH=/opt/node26/bin:$PATH
