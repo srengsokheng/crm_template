@@ -11,6 +11,7 @@ import { useDebounced, useDict, useMe } from '../../lib/hooks.ts';
 import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, PageHeader, Segmented, Select, Skeleton, Spinner, Textarea } from '../../components/ui/primitives.tsx';
 import { ConfirmDialog, Dialog } from '../../components/ui/overlays.tsx';
 import { FeedList, useFeed } from '../../components/ui/FeedList.tsx';
+import { PublicProblem } from '../../components/PublicProblem.tsx';
 import { PageTitle } from '../../components/ui/PageTitle.tsx';
 
 type Kind = 'telegram_bot' | 'whatsapp' | 'email';
@@ -34,7 +35,7 @@ const KindIcon = ({ kind }: { kind: Kind }) => (kind === 'email' ? <Mail classNa
 const linkCls = 'text-brand-600 underline underline-offset-2 dark:text-brand-200';
 
 function AdminsOnly() {
-  return <EmptyState icon={<Megaphone className="size-5" />} title="Only admins can send broadcasts" description="Ask an admin of your workspace if you need to message many customers at once." />;
+  return <EmptyState icon={<Megaphone className="size-5" />} main title="Only admins can send broadcasts" description="Ask an admin of your workspace if you need to message many customers at once." />;
 }
 
 /** /broadcasts: the list, newest first. */
@@ -412,7 +413,7 @@ export function UnsubscribePage() {
     <main className="grid min-h-dvh place-items-center bg-[var(--bg)] px-4 py-10" lang={lang === 'en' ? 'en' : 'km'}>
       <div className="surface w-full max-w-md rounded-[var(--radius-card)] border border-base p-6 shadow-xs">
         {info.isLoading ? <div className="flex justify-center py-6"><Spinner /></div>
-          : info.isError ? <p className="text-sm" role="alert">{(info.error as Error).message === 'bad' ? `${ct('km', 'unsubBadLink')} ${ct('en', 'unsubBadLink')}` : `${ct('km', 'somethingWrong')} ${ct('en', 'somethingWrong')}`}</p>
+          : info.isError ? <PublicProblem error={info.error} bad="unsubBadLink" />
           : (
             <div className="space-y-4">
               <PageTitle text="" company={info.data!.company} />

@@ -4,7 +4,8 @@
  * the API in vain, or miss its main heading. Add new pages to PAGES.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { api, apiIdle, signUp } from './helpers.ts';
+import pg from 'pg';
+import { api, apiIdle, signUp, uniq } from './helpers.ts';
 
 const SETTINGS = ['account', 'workspace', 'pipelines', 'fields', 'lists', 'users', 'roles', 'automation', 'audit-log', 'currencies', 'documents', 'targets', 'booking', 'feedback', 'channels', 'recycle-bin'];
 const PAGES = ['/', '/inbox', '/leads', '/leads?view=list', '/deals', '/deals?view=list', '/contacts', '/companies', '/products', '/documents', '/activities', '/calendar', '/reports', '/broadcasts', '/broadcasts/new',
@@ -30,15 +31,15 @@ async function difficultData(page: Page): Promise<string[]> {
 
 const SIZES = [['small phone', 360, 740], ['tablet', 834, 1112]] as const;
 
-async function check(page: Page, paths: string[]) {
+async function check(page: Page, paths: string[], refusals = false) {
   const problems: string[] = [];
   let here = '';
   page.on('pageerror', (e) => problems.push(`${here}: ${e.message}`));
-  page.on('response', (r) => { if (r.url().includes('/api/') && r.status() >= 400) problems.push(`${here}: ${r.status()} ${new URL(r.url()).pathname}`); });
+  page.on('response', (r) => { if (r.url().includes('/api/') && r.status() >= (refusals ? 500 : 400)) problems.push(`${here}: ${r.status()} ${new URL(r.url()).pathname}`); });
   for (const path of paths) {
     here = path;
     await page.goto(path);
-    await page.locator('h1').first().waitFor({ state: 'attached' });
+    await page.locator('h1').first().waitFor({ state: 'attached', timeout: 5000 }).catch(() => undefined); // reported below
     await apiIdle(page, 100);
     for (const [size, width, height] of SIZES) {
       await page.setViewportSize({ width, height });
@@ -56,6 +57,50 @@ async function check(page: Page, paths: string[]) {
   expect(problems).toEqual([]);
 }
 
+/** The path a customer finds in the latest queued email to `to` (the test server has no mail server). */
+async function linkFrom(to: string, path: RegExp): Promise<string> {
+  const c = new pg.Client({ connectionString: process.env.E2E_DATABASE_URL ?? 'postgres://crm:crm@127.0.0.1:5432/crm_e2e' });
+  await c.connect();
+  try {
+    for (let i = 0; i < 60; i++) {
+      const { rows } = await c.query(`SELECT payload->>'text' AS text FROM jobs WHERE type = 'email.send' AND payload->>'to' = $1 ORDER BY id DESC LIMIT 5`, [to]);
+      const m = rows.map((r) => path.exec(r.text)).find(Boolean);
+      if (m) return m[0];
+      await new Promise((res) => setTimeout(res, 250));
+    }
+    throw new Error(`no email to ${to} with ${path}`);
+  } finally { await c.end(); }
+}
+
+/** One of each page a customer opens from a link, with difficult data. */
+async function customerPages(page: Page): Promise<string[]> {
+  const email = `${uniq('averylongmailboxnamewithoutbreaks')}@averylongdomainname.example.com`;
+  const contact = await api(page, 'POST', '/contacts', { firstName: 'Wolfeschlegelsteinhausenbergerdorff', lastName: 'វណ្ណារ៉ាសុខសោភ័ណ្ឌបញ្ញារិទ្ធ', methods: [{ kind: 'email', value: email }] });
+  const deal = await api(page, 'POST', '/deals', { title: LONG, contactIds: [contact.id] });
+  await api(page, 'PUT', `/deals/${deal.id}/line-items`, { items: [{ name: LONG, unitPrice: '99999999.99', quantity: 12345, unit: 'pc' }] });
+  const documents = [];
+  for (const kind of ['quote', 'invoice']) {
+    const d = await api(page, 'POST', `/deals/${deal.id}/documents`, { kind });
+    documents.push((await api(page, 'POST', `/documents/${d.id}/status`, { status: 'sent' })).customerUrl);
+  }
+  const call = await api(page, 'POST', '/calls', { title: LONG.slice(0, 150) });
+  const slug = uniq('visit');
+  await api(page, 'POST', '/booking-pages', { title: LONG.slice(0, 110), slug, description: LONG, durationMinutes: 30, days: [1, 2, 3, 4, 5, 6, 7], start: '00:00', end: '23:30', location: LONG, hostId: (await api(page, 'GET', '/auth/me')).user.id });
+  const { days } = await (await page.request.get(`/api/v1/public/book/${slug}`)).json();
+  const booked = await page.request.post(`/api/v1/public/book/${slug}`, { data: { start: days[1].slots[0], name: LONG.slice(0, 100), email } });
+  expect(booked.ok(), await booked.text()).toBe(true);
+  const manage = await linkFrom(email, /\/booking\/[\w-]+/);
+  await api(page, 'POST', `/deals/${deal.id}/close`, { outcome: 'won' });
+  await api(page, 'POST', `/deals/${deal.id}/feedback`, {});
+  const rate = await linkFrom(email, /\/r\/[\w-]+/);
+  const roles = await api(page, 'GET', '/roles');
+  const { inviteUrl } = await api(page, 'POST', '/users/invite', { email: `${uniq('new')}@averylongdomainname.example.com`, name: 'Sopheaktra Chan-Montgomery Wolfeschlegelsteinhausen', roleId: roles.data.find((r: { name: string }) => r.name === 'Viewer').id });
+  return [...documents, call.guestUrl, `/book/${slug}`, manage, rate, inviteUrl].map((u: string) => u.replace(/^https?:\/\/[^/]+/, ''));
+}
+
+const SIGNED_OUT = ['/login', '/signup', '/forgot-password'];
+const BROKEN = ['/reset-password', '/confirm-email', '/invite', '/join', '/d', '/unsubscribe', '/book', '/booking', '/r'].map((p) => `${p}/no-such-link-0000000000000000`);
+
 test.describe('every page', () => {
   test.use({ viewport: { width: 360, height: 740 }, hasTouch: true });
   test('works in a brand-new workspace', async ({ page }) => {
@@ -68,6 +113,18 @@ test.describe('every page', () => {
     await signUp(page, 'Sopheaktra Chan-Montgomery Wolfeschlegelsteinhausen');
     const records = await difficultData(page);
     await check(page, [...PAGES, ...records]);
+  });
+  test('customers’ pages cope with difficult data, and a broken link is explained', async ({ page, browser, baseURL }) => {
+    test.setTimeout(90_000);
+    await signUp(page, 'Sopheaktra Chan-Montgomery Wolfeschlegelsteinhausen');
+    const links = await customerPages(page);
+    const guest = await (await browser.newContext({ baseURL, viewport: { width: 360, height: 740 }, hasTouch: true })).newPage();
+    await check(guest, [...SIGNED_OUT, ...links]);
+    await check(guest, BROKEN, true);
+    await guest.goto(links[0]); // the quote: what a line costs is visible without scrolling the table
+    const line = guest.getByRole('row').nth(1);
+    await expect(line.getByText('12345 pc', { exact: false }).locator('visible=true')).toBeInViewport({ ratio: 1 });
+    await expect(line.getByText('$1,234,499,999,876.55')).toBeInViewport({ ratio: 1 });
   });
 });
 

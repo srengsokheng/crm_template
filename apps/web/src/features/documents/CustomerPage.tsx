@@ -4,12 +4,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Download, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { money } from '../../lib/format.ts';
-import { Button, Card, EmptyState, Field, Input, Skeleton, Textarea } from '../../components/ui/primitives.tsx';
+import { Button, Card, Field, Input, Skeleton, Textarea } from '../../components/ui/primitives.tsx';
 import { Dialog } from '../../components/ui/overlays.tsx';
 import { dateOnly } from './common.tsx';
 import { QrSvg } from './Khqr.tsx';
 import { SignaturePad, SignatureView } from './Signature.tsx';
 import { ct, ctLabel, customerDate, type CustomerLanguage, type TextKey } from '@crm/shared';
+import { publicError } from '../../lib/api.ts';
+import { PublicProblem } from '../../components/PublicProblem.tsx';
 import { PageTitle } from '../../components/ui/PageTitle.tsx';
 
 interface PublicDoc {
@@ -54,11 +56,11 @@ export function CustomerDocumentPage() {
     } catch (e) {
       const err = e as Error & { fields?: Record<string, string> };
       if (err.fields?.signature || err.fields?.['signature.0']) setSigError(err.fields.signature ?? ct(q.data?.lang ?? 'en', 'signNeeded'));
-      toast.error(err.message);
+      toast.error(publicError(err, ct(q.data?.lang ?? 'en', 'somethingWrong')));
     } finally { setBusy(false); }
   };
   if (q.isLoading) return <main className="mx-auto max-w-3xl px-4 py-8"><Skeleton className="h-96" /></main>;
-  if (q.isError) return <main className="mx-auto max-w-3xl px-4 py-16"><EmptyState title={`${ct('km', 'cantOpen')} · ${ct('en', 'cantOpen')}`} description={(q.error as Error).message} /></main>;
+  if (q.isError) return <main className="mx-auto max-w-3xl px-4 py-16"><PublicProblem error={q.error} bad="linkInvalid" title="cantOpen" /></main>;
   const d = q.data!;
   // The workspace's customer language: sentences in Khmer for "km"/"both", short labels bilingual for "both".
   const t = (k: TextKey, vars?: Record<string, string | number>) => ct(d.lang, k, vars);
@@ -106,12 +108,12 @@ export function CustomerDocumentPage() {
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="border-b border-base text-left text-xs text-muted"><tr><th className="py-2 pr-3 font-medium">{L('item')}</th><th className="py-2 pr-3 text-right font-medium">{L('qty')}</th><th className="py-2 pr-3 text-right font-medium max-sm:hidden">{L('unitPrice')}</th><th className="py-2 text-right font-medium">{L('amount')}</th></tr></thead>
+              <thead className="border-b border-base text-left text-xs text-muted"><tr><th className="py-2 pr-3 font-medium">{L('item')}</th><th className="py-2 pr-3 text-right font-medium max-sm:hidden">{L('qty')}</th><th className="py-2 pr-3 text-right font-medium max-sm:hidden">{L('unitPrice')}</th><th className="py-2 text-right font-medium">{L('amount')}</th></tr></thead>
               <tbody className="divide-y divide-[var(--border)]">
                 {d.items.map((i, n) => (
                   <tr key={n}>
-                    <td className="py-2 pr-3">{i.name}<span className="block text-xs text-muted sm:hidden">{t('each', { price: m(i.unitPrice) })}</span></td>
-                    <td className="whitespace-nowrap py-2 pr-3 text-right tabular">{Number(i.quantity)} {i.unit}</td>
+                    <td className="min-w-32 py-2 pr-3 wrap-anywhere">{i.name}<span className="block text-xs text-muted sm:hidden">{Number(i.quantity)} {i.unit} · {t('each', { price: m(i.unitPrice) })}</span></td>
+                    <td className="whitespace-nowrap py-2 pr-3 text-right tabular max-sm:hidden">{Number(i.quantity)} {i.unit}</td>
                     <td className="whitespace-nowrap py-2 pr-3 text-right tabular max-sm:hidden">{m(i.unitPrice)}</td>
                     <td className="whitespace-nowrap py-2 text-right font-medium tabular">{m(i.lineTotal)}</td>
                   </tr>

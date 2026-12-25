@@ -62,4 +62,7 @@ export function qsOf(params: Record<string, unknown>): string {
   return s ? `?${s}` : '';
 }
 
+/** For customers' pages: the server's own words, or `fallback` when it gave none or never answered (fetch's TypeError). */
+export const publicError = (e: unknown, fallback: string) => (e instanceof Error && !(e instanceof TypeError) && e.message && e.message !== 'error' ? e.message : fallback);
+
 export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong');
