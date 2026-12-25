@@ -93,6 +93,12 @@ async function markSent(m: { id: number; conversation_id: number }, externalId: 
       )
       UPDATE messages w SET position = sent.position FROM sent
       WHERE w.conversation_id = sent.conversation_id AND w.id > sent.id AND w.status = 'pending' AND w.position < sent.position`, db);
+    // Comments written right after one of these replies stay right after it, unless the conversation went on in between
+    // (a reply sent again much later leaves them where they were written).
+    await q(sql`UPDATE conversation_comments cc SET after_position = at.position FROM messages at
+      WHERE cc.conversation_id = ${m.conversation_id} AND cc.after_id >= ${m.id} AND at.id = cc.after_id AND at.position > cc.after_position
+        AND NOT EXISTS (SELECT 1 FROM messages o WHERE o.conversation_id = cc.conversation_id AND o.id > cc.after_id
+          AND (o.position, o.id) > (cc.after_position, cc.after_id) AND (o.position, o.id) < (at.position, at.id))`, db);
   });
   await notifyInbox(pool, m.conversation_id);
 }

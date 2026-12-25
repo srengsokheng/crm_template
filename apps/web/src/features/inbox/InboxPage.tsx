@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type Keyb
 import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { AlertCircle, ArrowLeft, Camera, Clock, FileText, Globe, Inbox, Link2, MessageCircle, Paperclip, Phone, Video, RotateCcw, Search, Send, UserPlus, Users, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Camera, Clock, FileText, Globe, Inbox, Link2, Lock, MessageCircle, Paperclip, Phone, Video, RotateCcw, Search, Send, UserPlus, Users, X } from 'lucide-react';
 import { api, ApiError, errorMessage } from '../../lib/api.ts';
 import { fileSize } from '../records/Attachments.tsx';
 import { cn } from '../../lib/cn.ts';
@@ -11,6 +11,7 @@ import { useCan, useDebounced, useMe, useMediaQuery, useMeta } from '../../lib/h
 import { Avatar, Badge, Button, EmptyState, ErrorState, IconButton, Input, Segmented, Select, Spinner, Textarea } from '../../components/ui/primitives.tsx';
 import { Dialog } from '../../components/ui/overlays.tsx';
 import { usePollInterval, useTyping } from './live.ts';
+import { CommentBubble, CommentForm, type ThreadComment } from './Comments.tsx';
 import { TemplateDialog } from './TemplateDialog.tsx';
 import { startCall } from '../calls/CallPages.tsx';
 import { FeedList, useFeed } from '../../components/ui/FeedList.tsx';
@@ -26,10 +27,13 @@ interface ConversationItem {
 }
 interface MessageFile { id: number; fileName: string; contentType: string; sizeBytes: number | null; status: 'pending' | 'stored' | 'too_large' | 'blocked' | 'failed' }
 export interface Message { id: number; direction: 'in' | 'out'; senderName: string; authorName: string | null; body: string; status: 'received' | 'pending' | 'sent' | 'failed'; error: string | null; createdAt: string; sentAt: string; files: MessageFile[]; isTemplate?: boolean; /** Written elsewhere (Meta’s inbox, the platform’s own app), not in the CRM. */ outside?: boolean }
+/** What a thread is made of. Messages and comments are numbered apart, so an id alone doesn't tell them apart. */
+type ThreadItem = (Message & { comment?: undefined }) | ThreadComment;
+const keyOf = (m: ThreadItem) => `${m.comment ? 'c' : 'm'}${m.id}`;
 const PREVIEW_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 interface ConversationDetail extends ConversationItem {
   channelStatus: string; botUsername: string | null; profile: { name?: string; username?: string; email?: string; phone?: string };
-  canEdit: boolean; canReply: boolean; messages: Message[]; hasOlder: boolean;
+  canEdit: boolean; canReply: boolean; hasNotice: boolean; messages: ThreadItem[]; hasOlder: boolean;
 }
 
 const CHANNEL_ICONS: Record<ChannelKind, typeof Globe> = { webchat: Globe, telegram_bot: Send, messenger: MessageCircle, instagram: Camera, whatsapp: Phone, telegram_user: Send };
@@ -41,11 +45,11 @@ export function ChannelIcon({ kind, className, decorative }: { kind: ChannelKind
 
 /** Meta delivers replies only within 24 hours of the customer's last message. */
 const DAY_MS = 24 * 60 * 60 * 1000;
-function ReplyWindowNotice({ kind, messages, conversationId, canReply, customerName, onSent }: { kind: ChannelKind; messages: Message[]; conversationId: number; canReply: boolean; customerName: string; onSent: () => void }) {
+function ReplyWindowNotice({ kind, messages, conversationId, canReply, customerName, onSent }: { kind: ChannelKind; messages: ThreadItem[]; conversationId: number; canReply: boolean; customerName: string; onSent: () => void }) {
   const [templates, setTemplates] = useState(false);
   if (!isMetaKind(kind)) return null;
-  const lastIn = [...messages].reverse().find((m) => m.direction === 'in');
-  if (!lastIn || Date.now() - new Date(lastIn.sentAt).getTime() < DAY_MS) return null;
+  const lastIn = [...messages].reverse().find((m) => !m.comment && m.direction === 'in');
+  if (!lastIn || lastIn.comment || Date.now() - new Date(lastIn.sentAt).getTime() < DAY_MS) return null;
   return (
     <div className="flex flex-wrap items-start gap-2 border-t border-base bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-100" role="status">
       <Clock className="mt-0.5 size-3.5 shrink-0" />
@@ -148,42 +152,57 @@ function Thread({ id }: { id: number }) {
   const conv = useQuery({ queryKey: ['conversation', id], refetchInterval: threadPoll, queryFn: () => api.get<ConversationDetail>(`/inbox/conversations/${id}`) });
   const d = conv.data;
   // Earlier messages loaded with "Load older messages" (the thread query only returns the latest ones).
-  const [older, setOlder] = useState<Message[]>([]);
+  const [older, setOlder] = useState<ThreadItem[]>([]);
   const [olderMore, setOlderMore] = useState<boolean | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const hasOlder = olderMore ?? !!d?.hasOlder;
   // New messages push others out of the latest page: keep those, or they'd be missing in the middle of the thread.
-  const latest = useRef<Message[]>([]);
+  // Not what a colleague deleted: that is missing further on, or nothing is older than the page.
+  const latest = useRef<ThreadItem[]>([]);
   useLayoutEffect(() => {
     if (!d) return;
     const before = latest.current;
-    const gone = before.filter((o) => !d.messages.some((m) => m.id === o.id));
     latest.current = d.messages;
-    if (!gone.length) return;
-    if (gone.length === before.length) { setOlder([]); setOlderMore(null); return; } // a whole page behind: start over, no gap
-    setOlder((o) => [...o.filter((m) => !gone.some((g) => g.id === m.id)), ...gone]);
+    if (!before.length || !d.hasOlder) return;
+    const now = new Set(d.messages.map(keyOf));
+    if (!before.some((o) => now.has(keyOf(o)))) { setOlder([]); setOlderMore(null); return; } // a whole page behind: start over, no gap
+    const first = keyOf(d.messages[0]);
+    const gone = before.slice(0, Math.max(0, before.findIndex((o) => keyOf(o) === first))).filter((o) => !now.has(keyOf(o)));
+    if (gone.length) setOlder((o) => [...o.filter((m) => !gone.some((g) => keyOf(g) === keyOf(m))), ...gone]);
   }, [d]);
   // A reply sent again moves to the end of the thread: leave out its old copy, also as the starting point for older ones.
-  const shown = d ? [...older.filter((o) => !d.messages.some((m) => m.id === o.id)), ...d.messages] : [];
+  const shown = d ? [...older.filter((o) => !d.messages.some((m) => keyOf(m) === keyOf(o))), ...d.messages] : [];
   const loadOlder = async () => {
     const first = shown[0];
     if (!first) return;
     setLoadingOlder(true);
     try {
-      const r = await api.get<{ messages: Message[]; hasOlder: boolean }>(`/inbox/conversations/${id}/messages?beforeId=${first.id}`);
+      const r = await api.get<{ messages: ThreadItem[]; hasOlder: boolean }>(`/inbox/conversations/${id}/messages?${first.comment ? 'beforeComment' : 'beforeId'}=${first.id}`);
       setOlder((o) => [...r.messages, ...o]);
       setOlderMore(r.hasOlder);
     } catch (e) { toast.error(errorMessage(e)); } finally { setLoadingOlder(false); }
   };
   const bottom = useRef<HTMLDivElement>(null);
-  const lastId = d?.messages.at(-1)?.id;
-  useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }); }, [lastId]);
-  // Opening the conversation (or a new message arriving while it's open) marks it read.
+  const last = d?.messages.at(-1);
+  const lastKey = last && keyOf(last);
+  useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }); }, [lastKey]);
+  // Someone reading the end keeps seeing it when the space gets smaller (writing a comment, a notice, a phone's keyboard).
+  const scroller = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
+  const loaded = !!d;
   useEffect(() => {
-    if (d && d.unread > 0) {
+    const el = scroller.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const o = new ResizeObserver(() => { if (atEnd.current) el.scrollTop = el.scrollHeight; });
+    o.observe(el);
+    return () => o.disconnect();
+  }, [loaded]);
+  // Opening the conversation (or a message or comment arriving while it's open) marks it read, with its notifications.
+  useEffect(() => {
+    if (d && (d.unread > 0 || d.hasNotice)) {
       api.post(`/inbox/conversations/${id}/read`, {}).then(() => { qc.invalidateQueries({ queryKey: ['inbox'] }); qc.invalidateQueries({ queryKey: ['inbox-summary'] }); qc.invalidateQueries({ queryKey: ['notifications'] }); }, () => {});
     }
-  }, [d?.unread, id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [d?.unread, d?.hasNotice, id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [linkOpen, setLinkOpen] = useState(false);
 
   const refresh = () => { qc.invalidateQueries({ queryKey: ['conversation', id] }); qc.invalidateQueries({ queryKey: ['inbox'] }); };
@@ -247,7 +266,8 @@ function Thread({ id }: { id: number }) {
           }}>Create contact</Button>
         )}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 md:px-6" aria-live="polite">
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-3 py-4 md:px-6" aria-live="polite"
+        onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
         {hasOlder && (
           <div className="mb-3 flex justify-center">
             <Button size="sm" variant="ghost" disabled={loadingOlder} onClick={loadOlder}>{loadingOlder ? 'Loading…' : 'Load older messages'}</Button>
@@ -255,14 +275,16 @@ function Thread({ id }: { id: number }) {
         )}
         {d.messages.length === 0 ? <EmptyState title="No messages yet" /> : (
           <ol className="space-y-3">
-            {shown.map((m) => <Bubble key={m.id} m={m} group={d.kind === 'group'} conversationId={id} canRetry={d.canReply} onRetried={refresh} />)}
+            {shown.map((m) => m.comment
+              ? <CommentBubble key={keyOf(m)} c={m} conversationId={id} onDeleted={() => { setOlder((o) => o.filter((x) => keyOf(x) !== keyOf(m))); refresh(); }} />
+              : <Bubble key={keyOf(m)} m={m} group={d.kind === 'group'} conversationId={id} canRetry={d.canReply} onRetried={refresh} />)}
           </ol>
         )}
         <div ref={bottom} />
       </div>
       <TypingLine conversationId={id} />
       <ReplyWindowNotice kind={d.channelKind} messages={d.messages} conversationId={id} canReply={d.canReply} customerName={d.profile.name || d.title} onSent={refresh} />
-      <Composer conversationId={id} canReply={d.canReply} reason={!d.canEdit ? 'You can read this conversation but your role can’t reply.' : d.channelStatus !== 'active' ? 'This channel is disabled or disconnected, so replies can’t be sent.' : ''} onSent={refresh} customerName={d.profile.name || d.title} />
+      <Composer conversationId={id} assignee={d.assigneeId ? { id: d.assigneeId, name: d.assigneeName ?? '' } : null} canReply={d.canReply} reason={!d.canEdit ? 'You can read this conversation but your role can’t reply.' : d.channelStatus !== 'active' ? 'This channel is disabled or disconnected, so replies can’t be sent.' : ''} onSent={refresh} customerName={d.profile.name || d.title} />
       <LinkDialog open={linkOpen} onOpenChange={setLinkOpen} conversationId={id} onLinked={refresh} />
     </>
   );
@@ -331,14 +353,32 @@ function TypingLine({ conversationId }: { conversationId: number }) {
   );
 }
 
-function Composer({ conversationId, canReply, reason, onSent, customerName }: { conversationId: number; canReply: boolean; reason: string; onSent: () => void; customerName: string }) {
+/**
+ * Writes to the customer or, clearly apart, a comment for the team. Each keeps its own draft: a text meant for the team
+ * must never be in the reply box. After a comment it stays on comments, so the next line doesn't go to the customer.
+ */
+function Composer({ conversationId, assignee, canReply, reason, onSent, customerName }: { conversationId: number; assignee: { id: number; name: string } | null; canReply: boolean; reason: string; onSent: () => void; customerName: string }) {
+  const [mode, setMode] = useState<'reply' | 'comment'>('reply');
+  const commenting = mode === 'comment' || !canReply;
+  return (
+    <div className={cn('border-t border-base', commenting && 'bg-amber-50 text-amber-950 dark:bg-amber-500/10 dark:text-amber-50')}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pt-2 text-xs">
+        {canReply ? <Segmented size="sm" value={mode} onChange={setMode} options={[{ value: 'reply', label: 'Reply' }, { value: 'comment', label: 'Comment', icon: <Lock className="size-3" /> }]} /> : <span>{reason}</span>}
+        {commenting && <span className="font-medium">Only your team sees comments.</span>}
+      </div>
+      {canReply && <div hidden={commenting}><ReplyForm conversationId={conversationId} customerName={customerName} onSent={onSent} /></div>}
+      <div hidden={!commenting}><CommentForm conversationId={conversationId} assignee={assignee} active={commenting} onSent={onSent} /></div>
+    </div>
+  );
+}
+
+function ReplyForm({ conversationId, onSent, customerName }: { conversationId: number; onSent: () => void; customerName: string }) {
   const [body, setBody] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [sending, setSending] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const wide = useMediaQuery('(min-width: 768px)');
   const lastTyping = useRef(0);
-  if (!canReply) return <p className="border-t border-base px-4 py-3 text-sm text-muted">{reason}</p>;
   const send = async (e?: FormEvent) => {
     e?.preventDefault();
     const text = body.trim();
@@ -361,7 +401,7 @@ function Composer({ conversationId, canReply, reason, onSent, customerName }: { 
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
   return (
-    <form onSubmit={send} className="flex flex-wrap items-end gap-2 border-t border-base p-3">
+    <form onSubmit={send} className="flex flex-wrap items-end gap-2 p-3">
       {file && (
         <div className="flex w-full items-center gap-2 rounded-md bg-[var(--surface-2)] px-3 py-1.5 text-sm">
           <FileText className="size-4 shrink-0 text-muted" /><span className="min-w-0 flex-1 truncate">{file.name}</span><span className="text-xs text-muted">{fileSize(file.size)}</span>

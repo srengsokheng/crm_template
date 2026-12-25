@@ -44,8 +44,8 @@ The research behind every decision is in this folder:
     record; others see at most a neutral "Deal created / won / lost" line, plus calls and tasks they may see anyway
     (their own or their team's). Deleted deals and leads, and those in blocked pipelines, don't show.
   - Merging contacts or leads moves their conversations too, and undoing the merge gives them back.
-  - Not included: messages of customers not linked to a contact or lead, and comments between colleagues inside a chat
-    (they don't exist yet; use notes). Tests: `timeline-customer.test.ts`, `timeline-access.test.ts`,
+  - Comments between colleagues inside those chats are entries of their own (under All, Chats and Notes).
+  - Not included: messages of customers not linked to a contact or lead. Tests: `timeline-customer.test.ts`, `timeline-access.test.ts`,
     `e2e/customer-timeline.spec.ts`.
 - Products & categories.
 - **CSV import** of contacts, companies and leads (`/import/:entity` → `/imports/:id`): upload (UTF-8 or Windows-1252,
@@ -334,6 +334,20 @@ The research behind every decision is in this folder:
   follow the conversation's view permission and use the attachment download headers (inline only for raster images,
   sandboxed). Deleting a channel removes its stored files.
 
+- **Team comments in chats** (migration 0048, `conversation_comments`, `routes/chatComments.ts`, `features/inbox/Comments.tsx`):
+  the Inbox composer switches between **Reply** and **Comment**; colleagues see comments between the messages, customers
+  never do. They are kept apart from `messages` on purpose: nothing that shows or sends messages can pick one up, the
+  website visitor's stream isn't told about them, writing one shows no "typing…" to the customer, and the reply and the
+  comment keep separate drafts.
+  - Everyone who may read the conversation may comment (as with notes), also when it is closed or its channel is off. A
+    comment doesn't reply, take or reopen the conversation. Its author or an admin can delete it; there is no editing.
+  - "Ask a colleague…" offers only people who may open the conversation (`conversationViewers`, the same rule as
+    `canOnConversation`). They are notified every time; the assignee and whoever commented or was asked there in the last
+    week once until they have read it. Notifications go to the bell and to Telegram for people who linked it.
+  - A comment stays after the message it was written after (`after_position`, `after_id`); when that reply gets its final
+    place once it is sent, the comment moves along. Threads page through both together
+    (`GET …/messages?beforeId=` or `?beforeComment=`). The Inbox search finds comments too.
+  - Tests: `chat-comments.test.ts`, `inbox-order.test.ts` (last part), `e2e/chat-comments.spec.ts`.
 - **Live Inbox** (`inbox/events.ts`, `GET /inbox/events`, `features/inbox/live.ts`): every change to a conversation
   (new message, reply, delivery result, downloaded file, assignment, read) runs `pg_notify('inbox', …)` in its
   transaction. Each API process keeps one `LISTEN` connection and forwards "conversation N changed" over server-sent

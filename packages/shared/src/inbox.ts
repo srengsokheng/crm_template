@@ -110,6 +110,11 @@ export const conversationUpdateSchema = z.object({
 });
 
 export const messageCreateSchema = z.object({ body: text(4000).min(1, 'Write a message') });
+/** A comment for colleagues inside a conversation, and who should look at it. */
+export const conversationCommentSchema = z.object({
+  body: text(4000).min(1, 'Write a comment'),
+  notify: z.array(z.number().int().positive()).max(20, 'Pick up to 20 people').default([]),
+});
 /** A WhatsApp template message: an approved template and the values for its {{1}}, {{2}}… blanks. */
 export const templateMessageSchema = z.object({
   name: z.string().regex(/^[a-z0-9_]{1,512}$/, 'Pick a template'),
