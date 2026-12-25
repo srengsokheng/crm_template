@@ -96,11 +96,15 @@ RUNNING=1
 for s in db app caddy backup; do
   id=$(dc ps -aq "$s" 2>/dev/null | head -n 1)
   state=$([ -n "$id" ] && docker inspect -f '{{.State.Status}} {{.RestartCount}}' "$id" 2>/dev/null || echo 'missing 0')
-  if [ "$s ${state% *}" = 'caddy created' ]; then bad '“caddy” could not start. Does another web server (nginx, Apache) use port 80 or 443? See: sudo ss -ltnp'; RUNNING=
+  if [ "$s ${state% *}" = 'caddy created' ]; then bad '“caddy” could not start. Does another web server (nginx, Apache) use port 80 or 443? See: sudo ss -ltnp. Once they are free: docker compose -f docker-compose.prod.yml up -d --force-recreate caddy'; RUNNING=
   elif [ "${state% *}" != running ]; then bad "“$s” does not run (${state% *}). Its log: docker compose -f docker-compose.prod.yml logs --tail 50 $s"; RUNNING=
   elif [ "${state#* }" -gt 2 ]; then warn "“$s” had to be started again ${state#* } times. Its log says why"; fi
 done
 [ -n "$RUNNING" ] && ok 'All four parts run'
+# Some versions of Docker start it without its ports after a first try that found them taken.
+if [ -n "$(dc ps -q --status running caddy 2>/dev/null)" ]; then for p in 80 443; do
+  at=$(dc port caddy $p 2>/dev/null); case $at in '' | :0 | *:0) bad "“caddy” runs, but Docker didn't open port $p for it. Start it anew: docker compose -f docker-compose.prod.yml up -d --force-recreate caddy"; break ;; esac
+done; fi
 OPEN=; for p in 'app 3000' 'db 5432'; do
   # shellcheck disable=SC2086
   at=$(dc port $p 2>/dev/null); case $at in '' | :0 | *:0) ;; *) OPEN="$OPEN ${p% *} ($at)" ;; esac
