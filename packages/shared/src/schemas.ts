@@ -67,7 +67,13 @@ export const signupSchema = z.object({
   email: z.email('Invalid email address').max(200),
   password: z.string().min(8, 'At least 8 characters').max(200),
 });
-export const loginSchema = z.object({ email: z.email('Invalid email address'), password: z.string().min(1, 'Required') });
+/** Two-step sign-in: a code from the app or a recovery code (sent with the password), and "don't ask again on this browser". */
+const secondStep = { code: z.string().trim().max(40).optional(), trust: z.boolean().optional() };
+export const loginSchema = z.object({ email: z.email('Invalid email address'), password: z.string().min(1, 'Required'), ...secondStep });
+export const twoStepStartSchema = z.object({ currentPassword: z.string().min(1, 'Required') });
+export const twoStepCodeSchema = z.object({ code: z.string().trim().min(1, 'Required').max(40) });
+/** Turning it off, or new recovery codes. */
+export const twoStepChangeSchema = twoStepStartSchema.extend(twoStepCodeSchema.shape);
 /** Your account: display name, and changing your password while signed in. */
 export const profileSchema = z.object({
   name: trimmed(100).min(1, 'Required').optional(),
@@ -88,6 +94,7 @@ export const acceptInviteSchema = z.object({
   token: z.string().min(10).max(200),
   name: trimmed(100).optional(),
   password: z.string().min(1, 'Required').max(200),
+  ...secondStep,
 });
 
 // ───────── Lists ─────────

@@ -7,8 +7,9 @@ import { Button, Card, Field, Input, Select, Skeleton } from '../../components/u
 import { relative } from '../../lib/format.ts';
 import { TelegramAlertsCard } from './TelegramAlertsCard.tsx';
 import { InstallAppCard } from './InstallAppCard.tsx';
+import { TwoStepCard } from './TwoStepCard.tsx';
 
-/** Settings → Your account (everyone): display name and password. */
+/** Settings → Your account (everyone): name, email, password, two-step sign-in, devices. */
 export function AccountSettings() {
   const { data: me, isLoading } = useMe();
   if (isLoading || !me) return <Card title="Your account"><Skeleton className="h-24" /></Card>;
@@ -18,6 +19,7 @@ export function AccountSettings() {
       <TimeZoneCard mine={me.user.timezone} workspace={me.workspace.timezone} />
       <EmailCard email={me.user.email} />
       <PasswordCard />
+      <TwoStepCard email={me.user.email} />
       <SessionsCard />
       <TelegramAlertsCard />
       <InstallAppCard />

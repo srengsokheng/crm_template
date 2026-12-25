@@ -3,6 +3,7 @@ import { addBusinessMinutes, DEFAULT_WORKING_HOURS, type WorkingHours } from '@c
 import { pool, q, q1, raw, sql, tx, type Db } from '../db/index.ts';
 import { audit } from '../lib/audit.ts';
 import { purgeTries } from '../lib/signInLimit.ts';
+import { purgeTwoStep } from '../lib/twoStep.ts';
 import { systemCtx, type Ctx } from '../lib/context.ts';
 import { loadDefs, mergeCustom } from '../lib/customFields.ts';
 import { createActivity } from '../routes/activities.ts';
@@ -411,6 +412,7 @@ export async function purge() {
   await q(sql`DELETE FROM sessions WHERE expires_at < now()`);
   await q(sql`DELETE FROM password_resets WHERE created_at < now() - interval '7 days'`);
   await purgeTries();
+  await purgeTwoStep();
   // CSV imports: drop the raw cells 30 days after finishing; drafts that were never started go after 7 days.
   await q(sql`UPDATE imports SET rows = NULL WHERE rows IS NOT NULL AND finished_at < now() - ${RETENTION_DAYS + ' days'}::interval`);
   await q(sql`DELETE FROM imports WHERE status = 'draft' AND created_at < now() - interval '7 days'`);

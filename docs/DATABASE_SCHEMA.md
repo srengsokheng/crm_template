@@ -90,6 +90,14 @@ erDiagram
 ### `password_resets` (migration 0005)
 `id, user_id → users, token_hash (sha256, unique), expires_at, used_at, created_at`. Purged after 7 days.
 
+### `sign_in_tries`, `known_browsers` (migration 0053)
+Wrong passwords and codes per account (`key PK, tries, since, told_at`) and the browsers a person signed in with
+(`token_hash, user_id, last_used_at, trusted_until`; PK on the first two). See "Wrong passwords" in `HANDOFF.md`.
+
+### `two_step`, `two_step_recovery_codes` (migration 0054)
+`user_id PK → users, secret (encrypted), enabled_at (NULL while it is being set up), last_step, created_at`;
+`user_id → two_step, code_hash, used_at`. See "Two-step sign-in" in `HANDOFF.md`.
+
 ### `sessions`
 `id text PK (random 32 bytes, hashed)`, `user_id → users`, `workspace_id → workspaces`,
 `expires_at`, `ip`, `user_agent`, `created_at`. Index on `user_id`.

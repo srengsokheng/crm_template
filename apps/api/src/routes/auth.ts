@@ -1,11 +1,12 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
-import { DEFAULT_WORKING_HOURS, type WorkingHours, acceptInviteSchema, forgotPasswordSchema, emailChangeSchema, emailConfirmSchema, loginSchema, passwordChangeSchema, preferencesSchema, profileSchema, resetPasswordSchema, signupSchema } from '@crm/shared';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { DEFAULT_WORKING_HOURS, type WorkingHours, acceptInviteSchema, forgotPasswordSchema, emailChangeSchema, emailConfirmSchema, loginSchema, passwordChangeSchema, preferencesSchema, profileSchema, resetPasswordSchema, signupSchema, twoStepChangeSchema, twoStepCodeSchema, twoStepStartSchema } from '@crm/shared';
 import { config } from '../config.ts';
 import { pool, q, q1, sql, tx } from '../db/index.ts';
 import { createSession, destroySession, hashPassword, newToken, SESSION_COOKIE, sha256, verifyPassword } from '../lib/auth.ts';
-import { forgetTries, rememberBrowser, tryPassword } from '../lib/signInLimit.ts';
+import { forgetOtherBrowsers, forgetTries, rememberBrowser, tryPassword } from '../lib/signInLimit.ts';
+import { checkCode, finishTwoStep, newRecoveryCodes, requireSecondStep, startTwoStep, stopTwoStep, twoStepState } from '../lib/twoStep.ts';
 import { camelAll } from '../lib/records.ts';
-import { emailChangeMail, emailNoticeMail, emailTakenMail, passwordChangedMail, queueMail, resetMail } from '../lib/mailer.ts';
+import { emailChangeMail, emailNoticeMail, emailTakenMail, passwordChangedMail, queueMail, resetMail, twoStepMail } from '../lib/mailer.ts';
 import { createWorkspaceDefaults } from '../lib/bootstrap.ts';
 import { AppError, badRequest } from '../lib/errors.ts';
 import { ctxOf } from '../lib/http.ts';
@@ -56,9 +57,10 @@ export async function authRoutes(app: FastifyInstance) {
     const m = await q1<{ workspace_id: number }>(sql`SELECT workspace_id FROM memberships
       WHERE user_id = ${user.id} AND status = 'active' ORDER BY created_at LIMIT 1`);
     if (!m) throw new AppError(403, 'NO_WORKSPACE', 'Your access to this workspace has been disabled');
+    await requireSecondStep(req, user, body.code);
     await q(sql`UPDATE users SET last_login_at = now() WHERE id = ${user.id}`);
     const token = await createSession(pool, user.id, m.workspace_id, req.headers['user-agent']);
-    await rememberBrowser(req, reply, user.id);
+    await rememberBrowser(req, reply, user.id, body.trust);
     setCookie(reply, token);
     return { ok: true };
   });
@@ -158,6 +160,7 @@ export async function authRoutes(app: FastifyInstance) {
     const ctx = ctxOf(req);
     const current = sha256(req.cookies[SESSION_COOKIE] ?? '');
     const r = await q(sql`DELETE FROM sessions WHERE user_id = ${ctx.userId} AND id_hash <> ${current} RETURNING 1`);
+    await forgetOtherBrowsers(req, ctx.userId);
     return { signedOut: r.length };
   });
 
@@ -181,6 +184,7 @@ export async function authRoutes(app: FastifyInstance) {
       await q(sql`UPDATE users SET password_hash = ${hash} WHERE id = ${ctx.userId}`, db);
       // Whoever knew the old password loses access everywhere else; this session stays signed in.
       const r = await q(sql`DELETE FROM sessions WHERE user_id = ${ctx.userId} AND id_hash <> ${current} RETURNING 1`, db);
+      await forgetOtherBrowsers(req, ctx.userId, db);
       await q(sql`UPDATE password_resets SET used_at = now() WHERE user_id = ${ctx.userId} AND used_at IS NULL`, db);
       // Tell the owner, so a change they didn't make doesn't go unnoticed.
       await queueMail(passwordChangedMail({ to: ctx.email, name: ctx.userName, url: `${config.appUrl}/forgot-password` }), db);
@@ -238,6 +242,52 @@ export async function authRoutes(app: FastifyInstance) {
     });
   });
 
+  // ─────────────── Two-step sign-in (lib/twoStep.ts) ───────────────
+  app.get('/auth/two-step', async (req) => twoStepState(ctxOf(req).userId));
+
+  /** The signed-in person's password, asked again before anything that weakens or strengthens the sign-in. */
+  const confirmPassword = async (req: FastifyRequest, password: string) => {
+    const user = (await q1<Account>(sql`SELECT ${account} FROM users WHERE id = ${ctxOf(req).userId}`))!;
+    if (!user.password_hash || !(await tryPassword(req, user.email, password, user))) {
+      throw new AppError(400, 'VALIDATION_FAILED', 'Your current password is not correct', { currentPassword: 'Not correct' });
+    }
+    return user;
+  };
+  const accountUrl = `${config.appUrl}/settings/account`;
+
+  /** Step 1: a secret for the app (as a QR code). Nothing changes until a code from it is confirmed. */
+  app.post('/auth/two-step/start', limit, async (req) => startTwoStep(await confirmPassword(req, parse(twoStepStartSchema, req.body).currentPassword)));
+
+  /** Step 2: a code from the app turns it on, signs out everywhere else and gives the recovery codes. */
+  app.post('/auth/two-step/on', limit, async (req) => {
+    const ctx = ctxOf(req);
+    const body = parse(twoStepCodeSchema, req.body);
+    const codes = await finishTwoStep(ctx.userId, body.code, async (db) => {
+      await q(sql`DELETE FROM sessions WHERE user_id = ${ctx.userId} AND id_hash <> ${sha256(req.cookies[SESSION_COOKIE] ?? '')}`, db);
+      await queueMail(twoStepMail({ to: ctx.email, name: ctx.userName, on: true, url: accountUrl }), db);
+    });
+    return { recoveryCodes: codes };
+  });
+
+  app.post('/auth/two-step/recovery-codes', limit, async (req) => {
+    const ctx = ctxOf(req);
+    const body = parse(twoStepChangeSchema, req.body);
+    await confirmPassword(req, body.currentPassword);
+    await checkCode(req, ctx.userId, body.code);
+    return { recoveryCodes: await tx((db) => newRecoveryCodes(ctx.userId, db)) };
+  });
+
+  app.post('/auth/two-step/off', limit, async (req) => {
+    const ctx = ctxOf(req);
+    const body = parse(twoStepChangeSchema, req.body);
+    await confirmPassword(req, body.currentPassword);
+    await checkCode(req, ctx.userId, body.code);
+    await tx(async (db) => {
+      if (await stopTwoStep(ctx.userId, db)) await queueMail(twoStepMail({ to: ctx.email, name: ctx.userName, on: false, url: accountUrl }), db);
+    });
+    return { ok: true };
+  });
+
   /** Personal settings for the current workspace. */
   app.patch('/auth/preferences', async (req) => {
     const ctx = ctxOf(req);
@@ -272,6 +322,7 @@ export async function authRoutes(app: FastifyInstance) {
     if (!m.password_hash && (!body.name || body.password.length < 8)) {
       throw new AppError(400, 'VALIDATION_FAILED', 'Enter your name and choose a password', { ...(!body.name && { name: 'Required' }), ...(body.password.length < 8 && { password: 'At least 8 characters' }) });
     }
+    if (m.password_hash) await requireSecondStep(req, m, body.code);
     const passwordHash = m.password_hash ?? await hashPassword(body.password);
     const token = await tx(async (db) => {
       const joined = await q(sql`UPDATE memberships SET status = 'active', invite_token_hash = NULL, invite_expires_at = NULL
@@ -281,7 +332,7 @@ export async function authRoutes(app: FastifyInstance) {
         WHERE id = ${m.user_id}`, db);
       return createSession(db, m.user_id, m.workspace_id, req.headers['user-agent']);
     });
-    await rememberBrowser(req, reply, m.user_id);
+    await rememberBrowser(req, reply, m.user_id, body.trust);
     setCookie(reply, token);
     return { ok: true };
   });

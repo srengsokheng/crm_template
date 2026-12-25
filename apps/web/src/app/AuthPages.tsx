@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, errorMessage } from '../lib/api.ts';
-import { Button, Field, Input, Spinner } from '../components/ui/primitives.tsx';
+import { Button, Checkbox, Field, Input, Spinner } from '../components/ui/primitives.tsx';
 import { PageTitle } from '../components/ui/PageTitle.tsx';
 
 function AuthShell({ title, subtitle, children, footer }: { title: string; subtitle?: ReactNode; children: ReactNode; footer?: ReactNode }) {
@@ -31,6 +31,8 @@ function useAuthSubmit(path: string, after = '/') {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  // The password was right and the account has two-step sign-in: kept here, to send again with the code.
+  const [first, setFirst] = useState<Record<string, unknown> | null>(null);
   const submit = async (body: Record<string, unknown>) => {
     setLoading(true); setErrors({}); setError(null);
     try {
@@ -38,10 +40,32 @@ function useAuthSubmit(path: string, after = '/') {
       qc.clear();
       nav(after, { replace: true });
     } catch (e) {
-      if (e instanceof ApiError) { setErrors(e.fields ?? {}); setError(e.message); } else setError(errorMessage(e));
+      if (e instanceof ApiError && e.code === 'TWO_STEP_NEEDED') setFirst(body);
+      else if (e instanceof ApiError) { setErrors(e.fields ?? {}); setError(e.message); } else setError(errorMessage(e));
     } finally { setLoading(false); }
   };
-  return { submit, errors, error, loading };
+  const secondStep = first && <SecondStep loading={loading} error={error} onSubmit={(more) => submit({ ...first, ...more })} onBack={() => { setFirst(null); setErrors({}); setError(null); }} />;
+  return { submit, errors, error, loading, secondStep };
+}
+
+function SecondStep({ loading, error, onSubmit, onBack }: { loading: boolean; error: string | null; onSubmit: (more: { code: string; trust: boolean }) => void; onBack: () => void }) {
+  const [recovery, setRecovery] = useState(false);
+  const [code, setCode] = useState('');
+  const [trust, setTrust] = useState(false);
+  const link = 'font-medium text-brand-600 hover:underline dark:text-brand-200';
+  return (
+    <AuthShell title="Enter your code" subtitle={recovery ? 'Enter one of the recovery codes you saved. Each one works once.' : 'Open the authenticator app on your phone and enter the 6-digit code for Acme CRM.'}
+      footer={<button type="button" className={link} onClick={onBack}>Back to sign in</button>}>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onSubmit({ code, trust }); }} noValidate>
+        <Field key={String(recovery)} label={recovery ? 'Recovery code' : 'Code'} htmlFor="code" error={error ?? undefined}>
+          <Input id="code" name="code" autoComplete="one-time-code" inputMode={recovery ? undefined : 'numeric'} autoCapitalize="none" spellCheck={false} maxLength={40} autoFocus value={code} onChange={(e) => setCode(e.target.value)} invalid={!!error} />
+        </Field>
+        <Checkbox checked={trust} onChange={setTrust} label="Don’t ask again on this browser for 30 days" />
+        <Button type="submit" variant="primary" className="w-full" loading={loading} disabled={!code.trim()}>Sign in</Button>
+        <p className="text-center text-[13px]"><button type="button" className={link} onClick={() => { setRecovery(!recovery); setCode(''); }}>{recovery ? 'Use the app instead' : 'No phone? Use a recovery code'}</button></p>
+      </form>
+    </AuthShell>
+  );
 }
 
 const formData = (e: FormEvent<HTMLFormElement>) => Object.fromEntries(new FormData(e.currentTarget).entries());
@@ -49,7 +73,8 @@ const formData = (e: FormEvent<HTMLFormElement>) => Object.fromEntries(new FormD
 export function LoginPage() {
   // Back to the page that asked to sign in, e.g. the deal a reminder email links to.
   const { notice, from } = (useLocation().state as { notice?: string; from?: string } | null) ?? {};
-  const { submit, errors, error, loading } = useAuthSubmit('/auth/login', from);
+  const { submit, errors, error, loading, secondStep } = useAuthSubmit('/auth/login', from);
+  if (secondStep) return secondStep;
   return (
     <AuthShell title="Sign in" subtitle={notice ? <span className="text-emerald-700 dark:text-emerald-300" role="status">{notice}</span> : 'Welcome back.'} footer={<>New here? <Link className="font-medium text-brand-600 hover:underline dark:text-brand-200" to="/signup">Create a workspace</Link></>}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); submit(formData(e)); }} noValidate>
@@ -82,7 +107,8 @@ export function SignupPage() {
 export function AcceptInvitePage() {
   const { token = '' } = useParams();
   const invite = useQuery({ queryKey: ['invite', token], queryFn: () => api.get<{ email: string; name: string; workspace: string; hasAccount: boolean }>(`/auth/invite/${token}`), retry: false });
-  const { submit, errors, error, loading } = useAuthSubmit('/auth/accept-invite');
+  const { submit, errors, error, loading, secondStep } = useAuthSubmit('/auth/accept-invite');
+  if (secondStep) return secondStep;
   if (invite.isLoading) return <div className="flex min-h-dvh items-center justify-center"><Spinner /></div>;
   if (invite.isError) {
     return <AuthShell title="Invitation not valid" subtitle={(invite.error as Error).message} footer={<Link className="font-medium text-brand-600 dark:text-brand-200" to="/login">Go to sign in</Link>}><span /></AuthShell>;
