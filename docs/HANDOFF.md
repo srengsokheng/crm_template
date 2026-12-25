@@ -773,7 +773,16 @@ One process serves `/api/v1/*` and the built SPA, runs migrations on start and r
 Sign-up: `SIGNUP=first` (production default) lets only the first workspace be created; everyone else is invited.
 `open` lets anyone create a workspace on your server; `closed` turns sign-up off.
 Set `SECRETS_KEY` (32 random bytes, base64) before connecting Telegram bots: their tokens are encrypted with it, and
-without it production refuses to store them. Back it up with the database; if it's lost, reconnect the bots.
+without it production refuses to store them. It's part of every backup; if it's lost, reconnect the bots.
+
+**Backups** (`deploy/backup/crm-backup`, one Bash script; services `backup` and `restore` in `docker-compose.prod.yml`):
+every day the database, attachments and `SECRETS_KEY` go to `./backups`, and encrypted to S3-compatible storage when
+`BACKUP_S3_*` is set. A restore loads into a new database, compares the row counts and only then swaps names, so a
+failed restore changes nothing and the replaced database is kept. Old sets are removed by age **and** count, so an empty
+new server or a long stop can't push out the good ones. `deploy/backup/test.sh` tries it all with Docker, in CI too:
+run it after changing the script, the compose file or where the app keeps data. **Data stored in a new place (another
+volume, another secret) must be added to the backup.** Not built yet: telling someone when a backup fails or is too old
+(today it only shows in `docker compose … logs backup`).
 
 ## 7. Key business rules (don't break these)
 

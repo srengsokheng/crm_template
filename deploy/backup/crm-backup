@@ -1,0 +1,230 @@
+#!/usr/bin/env bash
+# Backs up the CRM and puts backups back. Guide: docs/DEPLOY.md, "Backups". Tested by deploy/backup/test.sh.
+#
+#   crm-backup schedule         a backup every day at BACKUP_TIME (what the "backup" service does)
+#   crm-backup now              one backup now
+#   crm-backup list             the backups on this server
+#   crm-backup check [name]     try a backup (default: the newest): restore it into a throwaway database and compare
+#   crm-backup restore <name>   put a backup back; the app must be stopped, the replaced database is kept
+#   crm-backup fetch            bring the off-server backups to this (new) server
+#
+# In BACKUP_DIR:
+#   sets/<UTC time>/   db.dump, counts.txt (rows per table), files.txt (its attachments), secrets.key, SHA256SUMS
+#   files/             the attachments. They never change once uploaded, so one copy serves all sets.
+#
+# The database is reached with PostgreSQL's own variables (PGHOST, PGUSER, PGPASSWORD, PGDATABASE).
+set -Eeuo pipefail
+umask 077
+export LC_ALL=C RCLONE_CONFIG=/dev/null RCLONE_LOG_LEVEL=ERROR
+
+DB=${PGDATABASE:-crm}
+DIR=${BACKUP_DIR:-/backups}
+FILES=${FILES_DIR:-/files}
+TIME=${BACKUP_TIME:-03:00}
+KEEP=${BACKUP_KEEP_DAYS:-14}
+OFFSITE=${BACKUP_S3_PREFIX:-crm}; OFFSITE=offsite:${OFFSITE%/}
+RETRY=900 # seconds after a failure
+
+log() { echo "$(date '+%F %T %Z') $*"; }
+die() { log "ERROR: $*" >&2; exit 1; }
+sql() { psql -X -q -At -v ON_ERROR_STOP=1 "$@"; }
+drop() { PGOPTIONS='-c client_min_messages=warning' dropdb --if-exists "$1"; }
+bytes() { du -sb "$1" | cut -f1; }
+
+# One at a time: a second backup or restore waits for the first.
+lock() { exec 9> "$DIR/.lock"; flock 9; }
+
+# The names of the complete sets under a root (this server or the off-server storage), oldest first.
+sets() {
+  local all
+  all=$(rclone lsf --dirs-only "$1/sets") || return 1
+  { grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}Z/$' <<< "$all" || true; } | tr -d / | sort
+}
+newest() { sets "$DIR" | tail -n 1; }
+
+# PostgreSQL stops when its disk is full, so a backup or a restore must never be what fills it. $1: a folder on the disk.
+need_space() {
+  local need=$(( $2 + 200 * 1024 * 1024 )) free
+  free=$(df -B1 --output=avail "$1" | tail -n 1)
+  (( free >= need )) || die "Not enough disk space for $1: $((free / 1048576)) MB free, $((need / 1048576)) MB needed. Nothing was changed."
+}
+database_size() { sql -c 'SELECT pg_database_size(current_database())'; }
+
+# psql input that prints "table|rows" for every table.
+COUNTS="SELECT format('SELECT %L, count(*) FROM %I.%I', tablename, schemaname, tablename) FROM pg_tables
+  WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY schemaname, tablename \\gexec"
+
+backup() {
+  local name part=$DIR/partial new
+  lock
+  rm -rf "$part"; mkdir -p "$part"
+  new=$(( $(bytes "$FILES") - $(bytes "$DIR/files") ))
+  need_space "$DIR" $(( $(database_size) + (new > 0 ? new : 0) ))
+  name=$(date -u +%FT%H-%M-%SZ)
+
+  # The dump and the row counts see the same moment, also while people are working.
+  PART=$part sql << SQL
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SELECT pg_export_snapshot() AS snapshot \\gset
+\\setenv SNAPSHOT :snapshot
+\\! pg_dump -Fc --snapshot="\$SNAPSHOT" -f "\$PART/db.dump"
+\\if :SHELL_ERROR
+  DO \$\$ BEGIN RAISE EXCEPTION 'pg_dump failed'; END \$\$;
+\\endif
+\\o '$part/counts.txt'
+$COUNTS
+SQL
+
+  # Attachments after the database: the app stores a file before its row, so every row in the dump has its file here.
+  : > "$part/files.txt"
+  if [ "${FILES_STORAGE:-disk}" = s3 ]; then log "Attachments are in S3 (FILES_STORAGE=s3), not in this backup."
+  else
+    rclone lsf -R --files-only "$FILES" | sort > "$DIR/.listed"
+    rclone copy "$FILES" "$DIR/files" --files-from-raw "$DIR/.listed"
+    # Without those deleted while copying.
+    rclone lsf -R --files-only "$DIR/files" | sort | comm -12 - "$DIR/.listed" > "$part/files.txt"
+  fi
+  printf '%s\n' "${SECRETS_KEY:-}" > "$part/secrets.key"
+  (cd "$part" && sha256sum db.dump counts.txt files.txt secrets.key > SHA256SUMS)
+  mv "$part" "$DIR/sets/$name"
+  log "Backup $name: database $(du -h "$DIR/sets/$name/db.dump" | cut -f1), $(wc -l < "$DIR/sets/$name/files.txt") attachments."
+  expire "$DIR"
+}
+
+# Removes sets older than BACKUP_KEEP_DAYS, but always leaves that many: after a long stop, or when a new server with an
+# empty database starts writing to the same storage, the good old backups must not disappear.
+expire() {
+  local root=$1 cutoff old name
+  cutoff=$(date -u -d "$KEEP days ago" +%FT%H-%M-%SZ)
+  old=$(sets "$root" | head -n "-$KEEP" | awk -v cutoff="$cutoff" '$0 < cutoff')
+  [ -n "$old" ] || return 0
+  for name in $old; do rclone purge "$root/sets/$name"; log "Removed the old backup $name${2:-}."; done
+  # Then the attachments that no remaining set lists.
+  rclone cat "$root/sets" --include '/*/files.txt' | sort -u > "$DIR/.listed"
+  rclone lsf -R --files-only --include '/files/**' "$root" | sed 's|^files/||' | sort | comm -23 - "$DIR/.listed" > "$DIR/.unlisted"
+  if [ -s "$DIR/.unlisted" ]; then rclone delete "$root/files" --files-from-raw "$DIR/.unlisted"; fi
+}
+
+has_offsite() { [ -n "${BACKUP_S3_BUCKET:-}" ]; }
+# The off-server storage as an rclone remote: S3 with everything encrypted by BACKUP_PASSPHRASE before it leaves.
+offsite_remote() {
+  has_offsite || die "No off-server storage is set (BACKUP_S3_BUCKET)."
+  [ -n "${BACKUP_PASSPHRASE:-}" ] || die "BACKUP_PASSPHRASE is empty. Off-server backups hold all customer data, so they are only made encrypted."
+  export RCLONE_CONFIG_STORE_TYPE=s3 RCLONE_CONFIG_STORE_PROVIDER=Other RCLONE_CONFIG_STORE_NO_CHECK_BUCKET=true \
+    RCLONE_CONFIG_STORE_ENDPOINT="${BACKUP_S3_ENDPOINT:-}" RCLONE_CONFIG_STORE_REGION="${BACKUP_S3_REGION:-us-east-1}" \
+    RCLONE_CONFIG_STORE_ACCESS_KEY_ID="${BACKUP_S3_ACCESS_KEY_ID:-}" RCLONE_CONFIG_STORE_SECRET_ACCESS_KEY="${BACKUP_S3_SECRET_ACCESS_KEY:-}" \
+    RCLONE_CONFIG_OFFSITE_TYPE=crypt RCLONE_CONFIG_OFFSITE_REMOTE="store:$BACKUP_S3_BUCKET" \
+    RCLONE_CONFIG_OFFSITE_FILENAME_ENCRYPTION=off RCLONE_CONFIG_OFFSITE_DIRECTORY_NAME_ENCRYPTION=false
+  RCLONE_CONFIG_OFFSITE_PASSWORD=$(printf '%s' "$BACKUP_PASSPHRASE" | rclone obscure -)
+  export RCLONE_CONFIG_OFFSITE_PASSWORD
+}
+
+offsite() {
+  local last
+  lock
+  offsite_remote
+  last=$(newest)
+  # Attachments first, so a set that arrived is complete.
+  { rclone copy "$DIR/files" "$OFFSITE/files" --ignore-existing && rclone copy "$DIR/sets" "$OFFSITE/sets" --ignore-existing; } \
+    || die "The off-server copy failed. The backup on this server is fine."
+  echo "$last" > "$DIR/.offsite"
+  log "Off-server copy is up to date ($last)."
+  expire "$OFFSITE" ' off the server'
+}
+
+fetch() {
+  lock
+  offsite_remote
+  rclone cat "$OFFSITE/sets" --include '/*/SHA256SUMS' > /dev/null || die "The off-server backups can't be read. Check BACKUP_S3_* and BACKUP_PASSPHRASE."
+  rclone copy "$OFFSITE" "$DIR" --include '/files/**' --include '/sets/**' --ignore-existing
+  list
+}
+
+list() {
+  local name
+  for name in $(sets "$DIR"); do
+    echo "$name  database $(du -h "$DIR/sets/$name/db.dump" | cut -f1), $(wc -l < "$DIR/sets/$name/files.txt") attachments"
+  done
+}
+
+# Restores a set into the database $2 (created new) and compares it with what was counted when the backup was made.
+load() {
+  local set=$DIR/sets/$1 db=$2 missing
+  [ -f "$set/SHA256SUMS" ] || die "There is no backup \"$1\". These exist: $(sets "$DIR" | xargs)"
+  (cd "$set" && sha256sum --quiet -c SHA256SUMS) || die "Backup $1 is damaged. Use another one."
+  missing=$(rclone lsf -R --files-only "$DIR/files" | sort | comm -13 - "$set/files.txt" | wc -l)
+  (( missing == 0 )) || die "Backup $1 is damaged: $missing attachments are missing from $DIR/files."
+  need_space / "$(database_size)" # Docker's disk, where the database's volume is too
+  drop "$db"
+  createdb -T template0 "$db"
+  # shellcheck disable=SC2064 # the name as it is now
+  trap "drop '$db'" EXIT
+  pg_restore --exit-on-error --no-owner --no-privileges --no-comments -d "$db" "$set/db.dump"
+  sql -d "$db" <<< "$COUNTS" | diff "$set/counts.txt" - || die "Backup $1 was restored with other row counts than it was made with (above)."
+}
+
+check() {
+  local name=${1:-$(newest)}
+  lock
+  [ -n "$name" ] || die "There is no backup yet."
+  load "$name" "${DB}_check"
+  log "Backup $name is good: restored into a throwaway database, $(wc -l < "$DIR/sets/$name/counts.txt") tables and $(wc -l < "$DIR/sets/$name/files.txt") attachments as expected."
+}
+
+restore() {
+  local name=${1:-} new=${DB}_restoring kept
+  lock
+  [ -n "$name" ] || die "Which backup? These exist: $(sets "$DIR" | xargs)"
+  [ "$(sql -d postgres -c "SELECT count(*) FROM pg_stat_activity WHERE datname = '$DB' AND backend_type = 'client backend'")" = 0 ] || die "The CRM is still running. Stop the app first; nothing was changed."
+  load "$name" "$new"
+  PGOPTIONS='-c client_min_messages=error' sql -d "$new" -c ANALYZE
+  if [ -s "$DIR/sets/$name/files.txt" ]; then
+    # Only adds what is missing. As root (in Docker), the files must be given to the app's user, like the folder itself.
+    rclone copy "$DIR/files" "$FILES" --files-from-raw "$DIR/sets/$name/files.txt" --ignore-existing
+    if [ "$(id -u)" = 0 ]; then chown -R --reference="$FILES" "$FILES"; fi
+  fi
+  # Both renames or none. The replaced database stays, in case this was the wrong backup.
+  kept=${DB}_before_$(date -u +%Y%m%d_%H%M%S)
+  sql -d postgres -c "BEGIN; ALTER DATABASE \"$DB\" RENAME TO \"$kept\"; ALTER DATABASE \"$new\" RENAME TO \"$DB\"; COMMIT"
+  trap - EXIT
+  log "Restored $name. Start the app again. The replaced database is kept as $kept; once all is well, remove it with: dropdb $kept"
+  if [ "$(cat "$DIR/sets/$name/secrets.key")" != "${SECRETS_KEY:-}" ]; then
+    log "WARNING: SECRETS_KEY is not the one this backup was made with, so connected channels can't be read. Put the key from sets/$name/secrets.key into .env before starting the app."
+  fi
+}
+
+# The last time a backup should have been made, in seconds.
+last_due() {
+  local t; t=$(date -d "today $TIME" +%s)
+  if (( t > $(date +%s) )); then t=$(date -d "yesterday $TIME" +%s); fi
+  echo "$t"
+}
+is_due() {
+  local n; n=$(newest)
+  [ -z "$n" ] || (( $(date -d "${n:0:10} ${n:11:2}:${n:14:2}:${n:17:2} UTC" +%s) < $(last_due) ))
+}
+
+# Looks at what there is instead of keeping a timer, so a backup missed while the server was off is made on start.
+schedule() {
+  [[ $TIME =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || die "BACKUP_TIME must look like 03:00."
+  [[ $KEEP =~ ^[1-9][0-9]*$ ]] || die "BACKUP_KEEP_DAYS must be a whole number, 1 or more."
+  trap 'exit 0' TERM INT
+  log "A backup every day at $TIME ($(date +%Z)), kept for $KEEP days$(has_offsite && echo ', with an encrypted off-server copy' || echo '; no off-server copy is set up')."
+  local task pause
+  while true; do
+    task='' pause=60
+    if is_due; then task=now
+    elif has_offsite && [ "$(cat "$DIR/.offsite" 2> /dev/null)" != "$(newest)" ]; then task=offsite; fi
+    # In a process of its own: a failure ends that, not the schedule.
+    if [ -n "$task" ]; then "$0" "$task" & wait $! || { pause=$RETRY; log "ERROR: \"$task\" failed. Next try in $((RETRY / 60)) minutes."; }; fi
+    sleep "$pause" & wait $!
+  done
+}
+
+mkdir -p "$DIR/sets" "$DIR/files"
+chmod 700 "$DIR" # all customer data
+case ${1:-} in
+  now) backup; if has_offsite; then offsite; fi ;;
+  schedule | list | check | restore | fetch | offsite) "$@" ;;
+  *) sed -n '2,/^$/{s/^# \{0,1\}//p}' "$0" | sed '/^In BACKUP_DIR/,$d'; exit 2 ;;
+esac

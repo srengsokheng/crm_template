@@ -1,0 +1,2 @@
+# Runs inside Linux containers, also when checked out on Windows.
+deploy/backup/* text eol=lf

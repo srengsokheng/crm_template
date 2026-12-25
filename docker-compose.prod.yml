@@ -34,6 +34,39 @@ services:
       DOMAIN: ${DOMAIN}
     volumes: ["./deploy/Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data", "caddy_config:/config"]
     depends_on: [app]
+  # A backup every day (docs/DEPLOY.md, "Backups"). By hand: docker compose -f docker-compose.prod.yml run --rm backup now
+  backup: &backup
+    build: deploy/backup
+    image: acme-crm-backup
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: crm
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: crm
+      SECRETS_KEY: ${SECRETS_KEY:-}
+      FILES_STORAGE: ${FILES_STORAGE:-disk}
+      TZ: ${BACKUP_TIMEZONE:-UTC}
+      BACKUP_TIME: ${BACKUP_TIME:-03:00}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:-}
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      BACKUP_S3_REGION: ${BACKUP_S3_REGION:-us-east-1}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+      BACKUP_S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:-}
+      BACKUP_S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:-}
+      BACKUP_S3_PREFIX: ${BACKUP_S3_PREFIX:-crm}
+    volumes: ["files:/files:ro", "${BACKUP_DIR:-./backups}:/backups"] # attachments read-only: a backup can't harm them
+    depends_on:
+      db: { condition: service_healthy }
+  # Puts a backup back; only runs when asked: docker compose -f docker-compose.prod.yml run --rm restore <name>
+  restore:
+    <<: *backup
+    profiles: [restore]
+    restart: "no"
+    entrypoint: ["crm-backup", "restore"]
+    command: []
+    volumes: ["files:/files", "${BACKUP_DIR:-./backups}:/backups"]
 volumes:
   pgdata:
   files:

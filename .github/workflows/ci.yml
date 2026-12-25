@@ -69,6 +69,8 @@ jobs:
           curl -fsS http://127.0.0.1:3000/api/v1/health
           curl -fsS http://127.0.0.1:3000/ | grep -q '<title>'
           test "$(docker inspect -f '{{.State.Health.Status}}' app)" != unhealthy
+      - name: Back up, lose and restore a CRM
+        run: deploy/backup/test.sh
       - name: Logs on failure
         if: failure()
         run: docker logs app || true
