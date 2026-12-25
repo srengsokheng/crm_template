@@ -189,8 +189,11 @@ function CardBody({ card, overlay, handle }: { card: BoardCard; overlay?: boolea
       </div>
       <div className="mt-2 flex items-center gap-1 text-xs">
         {due ? (
-          <span className={cn('inline-flex items-center gap-1 truncate', due.tone === 'overdue' ? 'text-rose-600' : due.tone === 'today' ? 'text-amber-600' : 'text-muted')}>
-            <Clock className="size-3 shrink-0" />{card.nextActivity!.subject} · {due.text}
+          <span className={cn('flex min-w-0 items-center gap-1', due.tone === 'overdue' ? 'text-rose-600' : due.tone === 'today' ? 'text-amber-600' : 'text-muted')}>
+            <Clock className="size-3 shrink-0" />
+            {/* Only the subject is shortened: when it's due matters most. */}
+            <span className="truncate" title={card.nextActivity!.subject}>{card.nextActivity!.subject}</span>
+            <span className="shrink-0">· {due.text}</span>
           </span>
         ) : <span className="inline-flex items-center gap-1 text-amber-600"><AlertTriangle className="size-3" />No next step</span>}
       </div>

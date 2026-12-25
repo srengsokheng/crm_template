@@ -27,7 +27,7 @@ See them all, in every state, at **`/dev/components`** (sign in; not in the menu
 | Buttons | `Button` (`primary` / default / `ghost`), `IconButton` | `IconButton` requires `label` (becomes `aria-label` + tooltip). |
 | Inputs | `Input`, `Textarea`, `Select`, `Checkbox` inside `Field` | `Field` gives the label, hint, required mark and error. |
 | Choices | `RadioGroup` (pick one, with hints), `Switch` (takes effect at once), `Checkbox` (saved with the form) | From `components/ui/controls.tsx`. |
-| Switching views | `Tabs` (underline: what a page/card shows), `Segmented` (compact either/or in a toolbar) | Both are ARIA tabs with arrow-key movement; don't hand-build tab bars. |
+| Switching views | `Tabs` (underline: what a page/card shows), `Segmented` (compact either/or in a toolbar) | Both are ARIA tabs with arrow-key movement; don't hand-build tab bars. `Segmented` doesn't wrap or scroll: when the options don't fit at 360px, show a `FilterSelect` on phones instead (`DocumentsPage`). |
 | Record lists (paged) | `DataTable` + `Pagination` + `useListParams` | Filters, sort and page live in the URL. |
 | Feeds and secondary lists | `FeedList` + `useFeed` | Newest first, "Load more", never silently cut off. See §3. |
 | Cards / sections | `Card` (`title`, `actions`) | One card per topic; `padded={false}` for lists inside. |
@@ -58,7 +58,8 @@ one-off in the feature.
   `hideOnMobile`; the first column always identifies the row and links to it.
 - Row click opens the record; checkboxes for bulk actions stop propagation. Bulk actions appear only when rows are
   selected and show how many.
-- Long text truncates with `truncate` (and a `title` when the full value matters); never let it widen the layout.
+- Long text truncates with `truncate` (and a `title` when the full value matters); never let it widen the layout. Text and
+  a date on one line: truncate only the text and give the date `shrink-0`.
 
 ## 4. Forms
 

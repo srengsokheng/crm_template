@@ -16,11 +16,15 @@ export function DataTable<T extends { id: number }>({ columns, rows, loading, er
 }) {
   const sortKey = sort?.replace(/^-/, '');
   const desc = sort?.startsWith('-');
+  // With one column left on phones there is nothing to scroll to.
+  const phoneColumns = columns.filter((c) => !c.hideOnMobile).length;
   const allSelected = !!selected && rows.length > 0 && rows.every((r) => selected.has(r.id));
+  const failed = !loading && error ? <ErrorState message={error} onRetry={onRetry} /> : null;
   return (
     <div className="surface overflow-hidden rounded-[var(--radius-card)] border border-base">
+      {rows.length > 0 && failed}
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] text-sm">
+        <table className={cn('w-full text-sm', phoneColumns > 1 ? 'min-w-[640px]' : 'md:min-w-[640px]')}>
           <thead className="border-b border-base bg-[var(--surface-2)]/60 text-left text-xs font-medium text-muted">
             <tr>
               {onSelect && (
@@ -44,8 +48,6 @@ export function DataTable<T extends { id: number }>({ columns, rows, loading, er
             {loading && rows.length === 0 && Array.from({ length: 6 }).map((_, i) => (
               <tr key={i}>{onSelect && <td className="px-3 py-3" />}{columns.map((c) => <td key={c.key} className={cn('px-3 py-3', c.hideOnMobile && 'max-md:hidden')}><Skeleton className="h-4 w-3/4" /></td>)}</tr>
             ))}
-            {!loading && error && <tr><td colSpan={columns.length + 1}><ErrorState message={error} onRetry={onRetry} /></td></tr>}
-            {!loading && !error && rows.length === 0 && <tr><td colSpan={columns.length + 1}>{empty}</td></tr>}
             {rows.map((r) => (
               <tr key={r.id} onClick={onRowClick ? () => onRowClick(r) : undefined}
                 className={cn('transition-colors', onRowClick && 'cursor-pointer hover:bg-[var(--surface-2)]/70', selected?.has(r.id) && 'bg-brand-50/60 dark:bg-brand-600/10')}>
@@ -60,6 +62,8 @@ export function DataTable<T extends { id: number }>({ columns, rows, loading, er
           </tbody>
         </table>
       </div>
+      {/* Outside the scrolling part: the table is wider than a phone, which would centre these off screen. */}
+      {rows.length === 0 && (failed ?? (!loading && empty))}
       {footer}
     </div>
   );
