@@ -431,7 +431,7 @@ export async function preview(ctx: Ctx, imp: ImportRow, mapping: (string | null)
   const knownCompanies = new Set<string>();
   const companyNames = [...new Set(ok.map((b) => b.companyName?.toLowerCase()).filter(Boolean))] as string[];
   if (companyNames.length) {
-    for (const c of await q<{ n: string }>(sql`SELECT DISTINCT lower(name) AS n FROM companies WHERE workspace_id = ${ctx.workspaceId}
+    for (const c of await q<{ n: string }>(sql`SELECT DISTINCT lower(name) AS n FROM companies t WHERE ${scopeWhere(ctx, 'company', 'view', 't')} AND workspace_id = ${ctx.workspaceId}
         AND deleted_at IS NULL AND lower(name) = ANY(${companyNames})`)) knownCompanies.add(c.n);
   }
   const summary = { create: 0, update: 0, skip: 0, error: 0, newCompanies: 0, newOptions: 0 };
@@ -545,7 +545,7 @@ async function ensureOption(db: Db, ctx: Ctx, kind: string, label: string, extra
 // ───────────────────────── Execution ─────────────────────────
 
 async function resolveCompany(db: Db, ctx: Ctx, name: string, options: ImportOptions, extra: Record<string, unknown>): Promise<number> {
-  const found = await q1<{ id: number }>(sql`SELECT id FROM companies WHERE workspace_id = ${ctx.workspaceId} AND deleted_at IS NULL
+  const found = await q1<{ id: number }>(sql`SELECT id FROM companies t WHERE workspace_id = ${ctx.workspaceId} AND deleted_at IS NULL AND ${scopeWhere(ctx, 'company', 'view', 't')}
     AND lower(name) = lower(${name}) ORDER BY id LIMIT 1`, db);
   if (found) return Number(found.id);
   if (!options.createCompanies) fail(`Company: "${name}" doesn't exist (turn on "Create missing companies" to add it)`);

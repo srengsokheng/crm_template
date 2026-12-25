@@ -78,6 +78,7 @@ export async function pushNotifications(limit = 50): Promise<number> {
     const rows = await q<{ id: number; title: string; body: string | null; entity_type: string | null; entity_id: number | null; chat_id: string; channel_id: number; user_id: number; workspace_id: number }>(sql`
       SELECT n.id, n.title, n.body, n.entity_type, n.entity_id, ut.chat_id, ut.channel_id, n.user_id, n.workspace_id
       FROM notifications n JOIN user_telegram ut ON ut.user_id = n.user_id AND ut.workspace_id = n.workspace_id
+        JOIN memberships m ON m.user_id = n.user_id AND m.workspace_id = n.workspace_id AND m.status = 'active'
       WHERE n.pushed_at IS NULL ORDER BY n.id LIMIT ${limit} FOR UPDATE OF n SKIP LOCKED`, db);
     let sent = 0;
     for (const n of rows) {

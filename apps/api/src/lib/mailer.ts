@@ -11,6 +11,7 @@
 import nodemailer from 'nodemailer';
 import { config } from '../config.ts';
 import { q, q1, sql, type Db, pool } from '../db/index.ts';
+import { INVITE_DAYS } from './auth.ts';
 
 export interface Mail {
   to: string; subject: string; text: string; html: string;
@@ -150,7 +151,7 @@ export function inviteMail(o: { to: string; name: string; workspace: string; inv
       heading: `Join ${o.workspace}`,
       lines: [`Hi ${o.name},`, `${o.inviter} invited you to the ${o.workspace} workspace on Acme CRM. Choose a password to get started.`],
       button: { label: 'Accept invitation', url: o.url },
-      footer: 'This link works once. If you did not expect this invitation, you can ignore this email.',
+      footer: `This link works once, for ${INVITE_DAYS} days. If you did not expect this invitation, you can ignore this email.`,
     }),
   };
 }

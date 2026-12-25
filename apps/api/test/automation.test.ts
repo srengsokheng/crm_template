@@ -72,6 +72,28 @@ describe('automation', () => {
     expect(moves).toBeLessThanOrEqual(6);
   });
 
+  it('names only people of its own workspace, also when someone left since', async () => {
+    const { c, dealPipeline, dict } = await signup();
+    const stranger = (await signup()), rep = await inviteUser(c, 'Sales rep', 'Leaver');
+    const rule = (action: string, config: Record<string, unknown>) => c.post('/automation-rules', { entityType: 'deal', pipelineId: dealPipeline.id, trigger: 'created', action, config });
+    const foreign = stranger.me.user.id, foreignSource = stranger.dict('lead_source')[0].id;
+    expect((await rule('assign_owner', { userId: foreign })).status).toBe(400);
+    expect((await rule('notify', { userId: foreign, message: 'x' })).status).toBe(400);
+    expect((await rule('create_activity', { assignTo: foreign, subject: 'x' })).status).toBe(400);
+    expect((await rule('update_field', { field: 'sourceId', value: foreignSource })).status).toBe(400);
+    expect((await rule('update_field', { field: 'sourceId', value: dict('lead_source')[0].id })).status).toBe(201);
+    const mine = await rule('assign_owner', { userId: rep.id });
+    expect(mine.status).toBe(201);
+    expect((await c.patch(`/automation-rules/${mine.body.id}`, { config: { userId: foreign } })).status).toBe(400);
+
+    expect((await c.patch(`/users/${rep.id}`, { status: 'disabled' })).status).toBe(200);
+    const deal = (await c.post('/deals', { title: 'New' })).body;
+    for (let i = 0; i < 3; i++) await drain();
+    expect((await c.get(`/deals/${deal.id}`)).body.ownerId).toBe(deal.ownerId);
+    expect((await c.get(`/automation-runs/deal/${deal.id}`)).body.data.map((r: any) => r.message)).toContain('The person this rule names is no longer in the workspace');
+    expect((await c.patch(`/automation-rules/${mine.body.id}`, { isEnabled: false })).body.isEnabled).toBe(false);
+  });
+
   it('validates rule configuration', async () => {
     const { c, dealPipeline, leadPipeline } = await signup();
     expect((await c.post('/automation-rules', { entityType: 'deal', pipelineId: dealPipeline.id, trigger: 'stage_entered', action: 'add_note', config: { text: 'x' } })).status).toBe(400);

@@ -178,7 +178,7 @@ export async function inboxRoutes(app: FastifyInstance) {
     const ctx = ctxOf(req);
     if (scopeOf(ctx, 'conversation', 'view') === 'none') return { unread: 0, canView: false };
     const r = await q1<{ unread: number }>(sql`SELECT count(*)::int AS unread FROM conversations cv
-      WHERE cv.workspace_id = ${ctx.workspaceId} AND cv.status = 'open' AND cv.unread > 0 AND ${conversationScopeWhere(ctx, 'view', 'cv')}`);
+      WHERE cv.workspace_id = ${ctx.workspaceId} AND cv.status = 'open' AND cv.unread > 0 AND ${conversationScopeWhere(ctx, 'view', 'cv')} AND ${conversationScopeWhere(ctx, 'edit', 'cv')}`);
     return { unread: r!.unread, canView: true };
   });
 
@@ -224,8 +224,11 @@ export async function inboxRoutes(app: FastifyInstance) {
     const ctx = ctxOf(req);
     requireAny(ctx, 'conversation', 'view');
     const c = await loadConversation(pool, ctx, Number(req.params.id), 'view');
-    await q(sql`UPDATE conversations SET unread = 0 WHERE id = ${c.id}`);
-    await notifyInbox(pool, c.id);
+    // Unread is the team's: someone who can't answer doesn't take the message off the list of those who can.
+    if (canOnConversation(ctx, 'edit', c)) {
+      await q(sql`UPDATE conversations SET unread = 0 WHERE id = ${c.id}`);
+      await notifyInbox(pool, c.id);
+    }
     await q(sql`UPDATE notifications SET read_at = now() WHERE user_id = ${ctx.userId} AND entity_type = 'conversation' AND entity_id = ${c.id} AND read_at IS NULL`);
     return { ok: true };
   });

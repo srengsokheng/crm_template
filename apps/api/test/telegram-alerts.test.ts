@@ -115,4 +115,28 @@ describe('team notifications on Telegram', () => {
     await pushNotifications();
     expect((await a.c.get('/account/telegram')).body.linked).toBeNull();
   });
+
+  it('stops when the person’s access is turned off, also for what was waiting', async () => {
+    const { c } = await signup();
+    const lee = await inviteUser(c, 'Sales rep', 'Lee');
+    const T = '7100009:AAFakeAlertsToken_0123456789abcdef';
+    await pool.query(`UPDATE channels SET status = 'disabled' WHERE kind = 'telegram_bot'`);
+    fake.updates.set(T, []);
+    await c.post('/channels', { kind: 'telegram_bot', token: T });
+    start(T, 7090, `/start ${(await lee.c.post('/account/telegram/link')).body.url.split('start=')[1]}`);
+    await pollTelegram();
+    const ws = (await c.get('/auth/me')).body.workspace.id;
+    const notice = (title: string) => pool.query(`INSERT INTO notifications (workspace_id, user_id, kind, title, body) VALUES ($1, $2, 'message', $3, 'I want to order 50')`, [ws, lee.id, title]);
+    await notice('Before'); await pushNotifications();
+    expect(sentTo(7090).at(-1)).toContain('Before');
+    await notice('Waiting');
+    expect((await c.patch(`/users/${lee.id}`, { status: 'disabled' })).status).toBe(200);
+    // A customer writes in a chat that is still assigned to them.
+    await notice('Afterwards'); await pushNotifications();
+    expect(sentTo(7090).at(-1)).toContain('Before');
+    // Back again: nothing arrives until they connect again.
+    await c.patch(`/users/${lee.id}`, { status: 'active' }); await pushNotifications();
+    expect(sentTo(7090).at(-1)).toContain('Before');
+    expect((await pool.query('SELECT 1 FROM user_telegram WHERE user_id = $1', [lee.id])).rowCount).toBe(0);
+  });
 });

@@ -303,6 +303,15 @@ describe('inbox: permissions and links', () => {
     expect(vd).toMatchObject({ canEdit: false, canReply: false });
     expect((await viewer.c.post(`/inbox/conversations/${byTitle('Admin visitor').id}/messages`, { body: 'x' })).status).toBe(403);
     expect((await viewer.c.patch(`/inbox/conversations/${byTitle('Admin visitor').id}`, { status: 'closed' })).status).toBe(403);
+    // Someone who can't answer doesn't mark it as read for those who can.
+    const unread = async () => (await pool.query('SELECT unread FROM conversations WHERE id = $1', [byTitle('Admin visitor').id])).rows[0].unread;
+    expect(await unread()).toBeGreaterThan(0);
+    expect((await viewer.c.get('/inbox/summary')).body).toEqual({ unread: 0, canView: true });
+    expect((await viewer.c.post(`/inbox/conversations/${byTitle('Admin visitor').id}/read`)).status).toBe(200);
+    expect(await unread()).toBeGreaterThan(0);
+    expect((await c.get('/inbox/summary')).body.unread).toBeGreaterThan(0);
+    expect((await c.post(`/inbox/conversations/${byTitle('Admin visitor').id}/read`)).status).toBe(200);
+    expect(await unread()).toBe(0);
 
     // A custom role without the inbox permission.
     const role = (await c.post('/roles', { name: 'No inbox', grants: { contact: { view: 'all' } } })).body;

@@ -6,9 +6,17 @@ import { q, q1, sql, type Db, pool } from '../db/index.ts';
 import type { Ctx } from './context.ts';
 
 export const SESSION_COOKIE = 'crm_session';
+/** How long an invitation link works. */
+export const INVITE_DAYS = 14;
 
 export const hashPassword = (pw: string) => hash(pw, { memoryCost: 19456, timeCost: 2, parallelism: 1 });
 export const verifyPassword = (h: string, pw: string) => verify(h, pw).catch(() => false);
+let someHash: Promise<string> | null = null;
+/** Takes as long as checking a real password, so the time an answer takes doesn't say whether an account exists. */
+export async function verifyNoPassword(pw: string): Promise<false> {
+  await verifyPassword(await (someHash ??= hashPassword(randomBytes(16).toString('hex'))), pw);
+  return false;
+}
 
 export const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 export const newToken = () => randomBytes(32).toString('base64url');

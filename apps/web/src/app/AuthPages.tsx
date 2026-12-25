@@ -6,7 +6,7 @@ import { Button, Field, Input, Spinner } from '../components/ui/primitives.tsx';
 
 function AuthShell({ title, subtitle, children, footer }: { title: string; subtitle?: ReactNode; children: ReactNode; footer?: ReactNode }) {
   return (
-    <div className="flex min-h-dvh items-center justify-center px-4 py-10">
+    <main className="flex min-h-dvh items-center justify-center px-4 py-10">
       <div className="w-full max-w-sm">
         <div className="mb-6 flex items-center gap-2">
           <img src="/favicon.svg" alt="" className="size-8" />
@@ -19,7 +19,7 @@ function AuthShell({ title, subtitle, children, footer }: { title: string; subti
         </div>
         {footer && <p className="mt-4 text-center text-sm text-muted">{footer}</p>}
       </div>
-    </div>
+    </main>
   );
 }
 
@@ -78,11 +78,23 @@ export function SignupPage() {
 
 export function AcceptInvitePage() {
   const { token = '' } = useParams();
-  const invite = useQuery({ queryKey: ['invite', token], queryFn: () => api.get<{ email: string; name: string; workspace: string }>(`/auth/invite/${token}`), retry: false });
+  const invite = useQuery({ queryKey: ['invite', token], queryFn: () => api.get<{ email: string; name: string; workspace: string; hasAccount: boolean }>(`/auth/invite/${token}`), retry: false });
   const { submit, errors, error, loading } = useAuthSubmit('/auth/accept-invite');
   if (invite.isLoading) return <div className="flex min-h-dvh items-center justify-center"><Spinner /></div>;
   if (invite.isError) {
     return <AuthShell title="Invitation not valid" subtitle={(invite.error as Error).message} footer={<Link className="font-medium text-brand-600 dark:text-brand-200" to="/login">Go to sign in</Link>}><span /></AuthShell>;
+  }
+  if (invite.data!.hasAccount) {
+    return (
+      <AuthShell title={`Join ${invite.data!.workspace}`} subtitle={`You were invited as ${invite.data!.email}. You already have an account: enter its password to join.`}
+        footer={<Link className="font-medium text-brand-600 hover:underline dark:text-brand-200" to="/forgot-password">Forgot your password?</Link>}>
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); submit({ ...formData(e), token }); }} noValidate>
+          <Field label="Password" htmlFor="password" error={errors.password}><Input id="password" name="password" type="password" autoComplete="current-password" required autoFocus invalid={!!errors.password} /></Field>
+          {error && !Object.keys(errors).length && <p className="text-sm text-rose-600" role="alert">{error}</p>}
+          <Button type="submit" variant="primary" className="w-full" loading={loading}>Join workspace</Button>
+        </form>
+      </AuthShell>
+    );
   }
   return (
     <AuthShell title={`Join ${invite.data!.workspace}`} subtitle={`You were invited as ${invite.data!.email}.`}>
