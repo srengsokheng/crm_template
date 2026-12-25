@@ -9,6 +9,7 @@ import { config } from '../config.ts';
 import { q, q1, sql, tx } from '../db/index.ts';
 import { newToken, sha256 } from '../lib/auth.ts';
 import { backupState, isFirstWorkspace } from '../lib/backups.ts';
+import { serverState } from '../lib/monitor.ts';
 import { createPipeline, setRoleGrants } from '../lib/bootstrap.ts';
 import { storageStatus } from '../lib/files.ts';
 import { AppError, badRequest, notFound } from '../lib/errors.ts';
@@ -256,7 +257,7 @@ export async function settingsRoutes(app: FastifyInstance) {
         db, { workspaceId: ctx.workspaceId });
     });
     // The link is a secret: it is returned to the admin (to share by hand if needed) but never written to the log.
-    req.log.info({ email: body.email }, 'invitation created');
+    req.log.info('invitation created');
     return reply.code(201).send({ inviteUrl, emailed: mailStatus().delivers });
   });
 
@@ -296,6 +297,14 @@ export async function settingsRoutes(app: FastifyInstance) {
   app.get('/settings/files', async (req) => {
     requireAdmin(ctxOf(req));
     return { ...storageStatus(), maxBytes: config.files.maxBytes };
+  });
+
+  // ─────────────── The server itself (read-only status, see lib/monitor.ts) ───────────────
+  app.get('/settings/server', async (req) => {
+    const ctx = ctxOf(req);
+    requireAdmin(ctx);
+    if (!(await isFirstWorkspace(ctx.workspaceId))) return { shown: false };
+    return { shown: true, ...(await serverState()), startedAt: new Date(Date.now() - process.uptime() * 1000) };
   });
 
   // ─────────────── The server's backups (read-only status, see lib/backups.ts) ───────────────

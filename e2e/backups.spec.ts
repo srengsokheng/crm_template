@@ -6,6 +6,7 @@ test('settings show how the backups go: working, failing with the reason, and no
   await signUp(page);
   const last = { name: '2026-12-25_190000', finishedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(), dumpBytes: 14_680_064, files: 312, missingFiles: 0, kept: 19 };
   let answer: Record<string, unknown> = { shown: true, status: 'ok', last, error: null, copy: null, coversFiles: true };
+  await page.route('**/api/v1/settings/server', (r) => r.fulfill({ json: { shown: false } }));
   await page.route('**/api/v1/settings/backups', (r) => r.fulfill({ json: answer }));
 
   await page.goto('/settings/workspace');

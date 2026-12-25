@@ -9,6 +9,11 @@ pg.types.setTypeParser(1082, (v) => v);
 pg.types.setTypeParser(1016 as never, pg.types.getTypeParser(1007 as never));
 
 export const pool = new pg.Pool({ connectionString: config.databaseUrl, max: 10 });
+// A connection that breaks (PostgreSQL restarts, the network) is replaced by the next query. Without a listener on the
+// pool and on each connection, Node.js would end the whole process instead.
+const broken = (e: Error) => console.error(JSON.stringify({ level: 40, time: Date.now(), msg: `database connection lost: ${e.message}` }));
+pool.on('error', broken);
+pool.on('connect', (c) => { c.on('error', broken); });
 
 export type Db = pg.Pool | pg.PoolClient;
 

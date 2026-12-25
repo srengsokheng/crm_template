@@ -463,8 +463,12 @@ migration 0007), name, query jsonb (the list URL parameters), created_at`. Index
 using the newest rate on or before `at`, or NULL when there is none.
 
 **server_backups** (migrations 0049, 0050) — `id, started_at, finished_at, ok, error, name, dump_bytes, files, missing_files, kept, copied_at, copy_error`:
-how the server's backups went. The only table besides `_migrations` that belongs to the server and not to a workspace;
-written by `deploy/backup.sh`, read by `lib/backups.ts`.
+how the server's backups went, written by `deploy/backup.sh`, read by `lib/backups.ts`. Like the next two and `_migrations`,
+it belongs to the server and not to a workspace.
+
+**server_heartbeats** (migration 0051) — `key, at`: when the background worker last showed a sign of life.
+**server_errors** (migration 0051) — `id, at, place, reference`: where an unexpected error happened and its code in the log;
+kept 30 days (`lib/monitor.ts`).
 
 ---
 

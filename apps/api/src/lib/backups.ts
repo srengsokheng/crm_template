@@ -5,8 +5,8 @@
  */
 import { config } from '../config.ts';
 import { pool } from '../db/pool.ts';
-import { q, q1, sql, tx, type Db } from '../db/index.ts';
-import { customerMail, queueMail, workspaceSender } from './mailer.ts';
+import { q1, sql, tx, type Db } from '../db/index.ts';
+import { serverOwner, serverOwnerReason, tellAdmins } from './adminAlerts.ts';
 
 /** A good backup is made every day; two hours more for a slow one, or a second try after a failure. */
 const LATE_HOURS = 26;
@@ -47,7 +47,7 @@ export async function backupState(now = new Date(), db: Db = pool): Promise<Back
   return state(!last && since && hours(since.finished_at) <= FIRST_HOURS ? 'waiting' : 'late');
 }
 
-/** Worker: tells the admins of the first workspace, in the app and by email, once a day for as long as it lasts. */
+/** Monitor: tells the admins of the first workspace, in the app and by email, once a day for as long as it lasts. */
 export async function warnAboutBackups(now = new Date()): Promise<number> {
   return tx(async (db) => {
     const { status, last, error, copy } = await backupState(now, db);
@@ -69,22 +69,9 @@ export async function warnAboutBackups(now = new Date()): Promise<number> {
       lines = [`Backups are made, but ${copy.lastAt ? `none was copied off the server since ${copy.lastAt.toISOString().slice(0, 10)}` : 'none could be copied off the server yet'}. If the server is lost, everything ${copy.lastAt ? 'entered since then ' : ''}is lost.`,
         copy.error ? `The last try ended with: ${copy.error}` : 'There was no try either: the backup service on the server is probably still running with its old settings.'];
     } else return 0;
-    const first = await q1<{ id: number; name: string }>(sql`SELECT id, name FROM workspaces ORDER BY id LIMIT 1 FOR UPDATE`, db);
+    const first = await serverOwner(db);
     if (!first) return 0;
     lines.push('What to do: see “Backups” in docs/DEPLOY.md, or ask whoever runs the server.');
-    const told = await q<{ user_id: number }>(sql`INSERT INTO notifications (workspace_id, user_id, kind, title, body, entity_type, created_at)
-      SELECT m.workspace_id, m.user_id, 'backup', ${title}, ${lines.join(' ')}, 'settings', ${now} FROM memberships m JOIN roles r ON r.id = m.role_id JOIN users u ON u.id = m.user_id
-      WHERE m.workspace_id = ${first.id} AND m.status = 'active' AND u.is_active AND r.is_admin
-        AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.workspace_id = m.workspace_id AND n.user_id = m.user_id AND n.kind = 'backup' AND n.created_at > ${since})
-      RETURNING user_id`, db);
-    const people = await q<{ email: string }>(sql`SELECT email FROM users WHERE id = ANY(${told.map((t) => t.user_id)}::bigint[])`, db);
-    const fromName = await workspaceSender(first.id, db);
-    for (const p of people) {
-      await queueMail({
-        ...customerMail({ to: p.email, subject: title, lines, button: { label: 'Open settings', url: `${config.appUrl}/settings/workspace` },
-          footer: `You get this because you are an admin of ${first.name}, the first workspace on this server.` }), fromName,
-      }, db, { workspaceId: first.id });
-    }
-    return told.length;
+    return tellAdmins({ workspace: first, kind: 'backup', title, lines, link: { entityType: 'settings', path: '/settings/workspace' }, reason: serverOwnerReason(first.name), since, now }, db);
   });
 }

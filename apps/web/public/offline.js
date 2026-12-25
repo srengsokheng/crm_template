@@ -13,7 +13,9 @@ async function check() {
   if (busy) return;
   busy = true;
   clearTimeout(timer);
-  const ok = await fetch('/api/v1/health', { cache: 'no-store', signal: AbortSignal.timeout(PATIENCE) }).then((r) => r.ok, () => false);
+  // Pages also work while only background work is stuck (503 with that reason).
+  const ok = await fetch('/api/v1/health', { cache: 'no-store', signal: AbortSignal.timeout(PATIENCE) })
+    .then(async (r) => r.ok || (await r.json()).problem === 'worker').catch(() => false);
   // Stays busy from here: another check could start a slow page load over again and again.
   if (ok) { window.location.reload(); return; }
   busy = false;

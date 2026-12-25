@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -8,14 +9,20 @@ import { config } from './config.ts';
 import { loadContext, SESSION_COOKIE } from './lib/auth.ts';
 import { AppError } from './lib/errors.ts';
 import { stripHidden } from './lib/fieldAccess.ts';
+import { recordError } from './lib/monitor.ts';
+import { safeUrl } from './lib/safeUrl.ts';
 import { registerRoutes } from './routes/index.ts';
 
 const PUBLIC_API = new Set(['/api/v1/auth/login', '/api/v1/auth/signup', '/api/v1/auth/accept-invite', '/api/v1/health',
   '/api/v1/auth/forgot-password', '/api/v1/auth/reset-password', '/api/v1/auth/confirm-email']);
 
-export async function buildApp(opts: { logger?: boolean } = {}): Promise<FastifyInstance> {
+export async function buildApp(opts: { logger?: boolean; logStream?: { write(line: string): void } } = {}): Promise<FastifyInstance> {
+  // Links with secrets (invitations, password resets, quotes) and what people search for don't belong in the log.
+  const serializers = { req: (r: { method: string; url: string; ip: string }) => ({ method: r.method, url: safeUrl(r.url), remoteAddress: r.ip }) };
   const app = Fastify({
-    logger: opts.logger ?? (config.isTest ? false : config.isProd ? true : { transport: { target: 'pino-pretty' } }),
+    logger: opts.logger ?? !config.isTest ? { serializers, ...(config.isProd ? {} : { transport: { target: 'pino-pretty' } }), ...(opts.logStream && { stream: opts.logStream, transport: undefined }) } : false,
+    // Also the code people see with an unexpected error, to find it in the log.
+    genReqId: () => randomBytes(4).toString('hex'),
     trustProxy: config.trustProxy,
     bodyLimit: 1024 * 1024,
   });
@@ -71,7 +78,8 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
     if (pgErr.code === '23505') return reply.code(409).send({ error: { code: 'CONFLICT', message: 'A record with this value already exists' } });
     if (pgErr.code === '23503') return reply.code(400).send({ error: { code: 'INVALID_REFERENCE', message: 'A linked record does not exist' } });
     req.log.error(err);
-    return reply.code(500).send({ error: { code: 'INTERNAL', message: 'Something went wrong. Please try again.' } });
+    recordError(`${req.method} ${req.routeOptions.url ?? safeUrl(req.url)}`, req.id);
+    return reply.code(500).send({ error: { code: 'INTERNAL', message: `Something went wrong. Please try again. If it keeps happening, tell your admin this code: ${req.id}` } });
   });
 
   await app.register(registerRoutes, { prefix: '/api/v1' });

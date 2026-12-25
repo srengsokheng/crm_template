@@ -3,11 +3,16 @@ import { q, q1, sql } from '../db/index.ts';
 import { ctxOf } from '../lib/http.ts';
 import { camelAll } from '../lib/records.ts';
 import { hiddenCustomKeys } from '../lib/fieldAccess.ts';
+import { workerAlive } from '../lib/monitor.ts';
 import type { FieldEntity } from '@crm/shared';
 
 export async function metaRoutes(app: FastifyInstance) {
-  app.get('/health', async () => {
-    await q1(sql`SELECT 1`);
+  /** For Docker and a monitoring service: 200 while the server, its database and the background worker work, else 503. */
+  app.get('/health', { logLevel: 'warn' }, async (_req, reply) => {
+    try {
+      await Promise.race([q1(sql`SELECT 1`), new Promise((_, no) => { setTimeout(() => no(new Error('timeout')), 4000).unref(); })]);
+    } catch { return reply.code(503).send({ ok: false, problem: 'database' }); }
+    if (!(await workerAlive())) return reply.code(503).send({ ok: false, problem: 'worker' });
     return { ok: true };
   });
 

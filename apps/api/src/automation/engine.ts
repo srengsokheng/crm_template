@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { addBusinessMinutes, DEFAULT_WORKING_HOURS, type WorkingHours } from '@crm/shared';
 import { pool, q, q1, raw, sql, tx, type Db } from '../db/index.ts';
 import { audit } from '../lib/audit.ts';
@@ -19,7 +20,7 @@ import { runRecurringInvoices } from '../routes/recurring.ts';
 import { runBroadcasts } from '../routes/broadcasts.ts';
 import { runPaymentReminders } from '../routes/reminders.ts';
 import { runFeedbackRequests } from '../routes/feedback.ts';
-import { warnAboutBackups } from '../lib/backups.ts';
+import { beat, recordError } from '../lib/monitor.ts';
 import { files } from '../lib/files.ts';
 import { deliverWebhook, type Delivery } from '../lib/webhooks.ts';
 import { config } from '../config.ts';
@@ -84,7 +85,12 @@ export async function processJobs(limit = 20, now?: Date): Promise<number> {
     RETURNING id, type, payload, attempts, run_at`, db));
   // UPDATE … RETURNING comes back in no particular order: run jobs in queue order (e.g. Inbox replies in the order sent).
   const jobs = claimed.sort((a, b) => +new Date(a.run_at) - +new Date(b.run_at) || a.id - b.id);
-  for (const job of jobs) {
+  for (const [i, job] of jobs.entries()) {
+    if (stopping) {
+      await q(sql`UPDATE jobs SET status = 'pending', attempts = attempts - 1 WHERE id = ANY(${jobs.slice(i).map((j) => j.id)}::bigint[])`);
+      return i;
+    }
+    beat(`job ${job.type}`);
     try {
       if (job.type === 'automation.run') await runAutomation(job.payload as never);
       else if (job.type === 'reminders') await sendReminders(now ?? new Date());
@@ -367,7 +373,7 @@ export async function purge() {
     OR (a.entity_type = 'contact' AND EXISTS (SELECT 1 FROM contacts x WHERE x.id = a.entity_id AND x.deleted_at < now() - ${RETENTION_DAYS + ' days'}::interval))
     OR (a.entity_type = 'company' AND EXISTS (SELECT 1 FROM companies x WHERE x.id = a.entity_id AND x.deleted_at < now() - ${RETENTION_DAYS + ' days'}::interval))
     RETURNING a.storage_key`);
-  for (const g of gone) await files().remove(g.storage_key);
+  for (const g of gone) { beat('purge'); await files().remove(g.storage_key); }
   for (const t of ['deals', 'leads', 'contacts', 'companies', 'products']) {
     await q(sql`DELETE FROM ${raw(t)} WHERE deleted_at < now() - ${RETENTION_DAYS + ' days'}::interval`);
   }
@@ -382,49 +388,73 @@ export async function purge() {
   await q(sql`DELETE FROM imports WHERE status = 'draft' AND created_at < now() - interval '7 days'`);
   await q(sql`DELETE FROM jobs WHERE status IN ('done','failed') AND created_at < now() - interval '14 days'`);
   await q(sql`DELETE FROM outbox_events WHERE processed_at < now() - interval '14 days'`);
+  await q(sql`DELETE FROM server_errors WHERE at < now() - interval '30 days'`);
   await q(sql`DELETE FROM webhook_deliveries WHERE created_at < now() - interval '30 days'`);
   await q(sql`DELETE FROM merge_snapshots WHERE created_at < now() - interval '30 days'`);
   await purgeCalls();
   await q(sql`DELETE FROM telegram_link_codes WHERE expires_at < now() - interval '1 day'`);
 }
 
-/** Long-running loop used by the API process (inline) or the dedicated worker. */
-export function startWorker(log: (m: string) => void = () => {}): () => void {
-  let stopped = false;
-  let lastReminder = 0;
-  let lastDigest = 0;
-  let lastPurge = 0;
-  let lastPoll = 0;
-  let lastTgUser = 0;
-  let lastCalls = 0;
-  let lastRecurring = 0;
-  let lastBackups = Date.now() + 1_200_000; // first look after half an hour: on a new or restored server a backup is made first
-  const tick = async () => {
-    if (stopped) return;
-    try {
-      const now = Date.now();
-      if (now - lastReminder > 60_000) { lastReminder = now; await sendReminders(); }
-      if (now - lastDigest > 300_000) { lastDigest = now; const n = await sendDigests(); if (n) log(`queued ${n} daily digest(s)`); }
-      if (now - lastPurge > 3_600_000) { lastPurge = now; await purge(); await releaseStuckJobs(); }
-      if (now - lastPoll > 3_000) { lastPoll = now; const m = await pollTelegram(); if (m) log(`stored ${m} Telegram message(s)`); }
-      { const pushed = await pushNotifications(); if (pushed) log(`sent ${pushed} notification(s) to Telegram`); }
-      if (now - lastRecurring > 600_000) {
-        lastRecurring = now;
-        const made = await runRecurringInvoices(); if (made) log(`created ${made} recurring invoice(s)`);
-        const reminded = await runPaymentReminders(); if (reminded) log(`sent ${reminded} payment reminder(s)`);
-        const asked = await runFeedbackRequests(); if (asked) log(`sent ${asked} feedback request(s)`);
+interface Step { name: string; /** ms between two runs; 0 = every round */ every: number; /** Returns what to write in the log, if anything. */ run: (log: WorkerLog['info']) => Promise<string | false | void> }
+export interface WorkerLog { info: (m: string) => void; error: (e: unknown, m: string) => void }
+
+const count = (n: number, text: (n: number) => string) => n > 0 && text(n);
+export const STEPS: Step[] = [
+  { name: 'reminders', every: 60_000, run: async () => { await sendReminders(); } },
+  { name: 'digests', every: 300_000, run: async () => count(await sendDigests(), (n) => `queued ${n} daily digest(s)`) },
+  { name: 'purge', every: 3_600_000, run: purge },
+  { name: 'stuck jobs', every: 60_000, run: releaseStuckJobs },
+  { name: 'Telegram bots', every: 3_000, run: async () => count(await pollTelegram(), (n) => `stored ${n} Telegram message(s)`) },
+  { name: 'notifications', every: 0, run: async () => count(await pushNotifications(), (n) => `sent ${n} notification(s) to Telegram`) },
+  { name: 'recurring invoices', every: 600_000, run: async () => count(await runRecurringInvoices(), (n) => `created ${n} recurring invoice(s)`) },
+  { name: 'payment reminders', every: 600_000, run: async () => count(await runPaymentReminders(), (n) => `sent ${n} payment reminder(s)`) },
+  { name: 'feedback requests', every: 600_000, run: async () => count(await runFeedbackRequests(), (n) => `sent ${n} feedback request(s)`) },
+  { name: 'broadcasts', every: 0, run: async () => count(await runBroadcasts(), (n) => `sent ${n} broadcast message(s)`) },
+  { name: 'calls', every: 10_000, run: async () => count((await endEmptyCalls()).length, (n) => `ended ${n} empty call(s)`) },
+  { name: 'Telegram accounts', every: 5_000, run: async (log) => count(await syncTelegramUsers(log), (n) => `caught up ${n} Telegram account message(s)`) },
+  { name: 'events', every: 0, run: async () => count(await processOutbox(), (n) => `worker processed ${n} event(s)`) },
+  { name: 'jobs', every: 0, run: async () => count(await processJobs(), (n) => `worker processed ${n} job(s)`) },
+];
+
+/** Set while the process is stopping: jobs that haven't begun go back to the queue. */
+let stopping = false;
+
+/**
+ * Long-running loop used by the API process (inline) or the dedicated worker. A step that fails doesn't keep the others
+ * from running; it is tried again after 5 seconds, then 10, 20, … up to a minute. The returned function stops the loop
+ * and waits until the step that is running has finished (at most 15 seconds).
+ */
+export function startWorker(log: WorkerLog, steps: Step[] = STEPS): () => Promise<void> {
+  const next = new Map<string, number>(), failures = new Map<string, number>();
+  stopping = false;
+  let wake = () => {};
+  const loop = async () => {
+    while (!stopping) {
+      await new Promise<void>((r) => { wake = r; setTimeout(r, 1500); });
+      for (const step of steps) {
+        if (stopping) break;
+        if (Date.now() < (next.get(step.name) ?? 0)) continue;
+        next.set(step.name, Date.now() + step.every);
+        beat(step.name);
+        try {
+          const said = await step.run(log.info);
+          if (said) log.info(said);
+          failures.delete(step.name);
+        } catch (e) {
+          const n = failures.get(step.name) ?? 0;
+          failures.set(step.name, n + 1);
+          next.set(step.name, Date.now() + Math.min(60_000, 5_000 * 2 ** n));
+          const reference = randomBytes(4).toString('hex');
+          log.error(e, `worker: ${step.name} failed (${reference})`);
+          recordError(`worker: ${step.name}`, reference);
+        }
       }
-      if (now - lastBackups > 600_000) { lastBackups = now; const told = await warnAboutBackups(); if (told) log(`warned ${told} admin(s) about the backups`); }
-      { const b = await runBroadcasts(); if (b) log(`sent ${b} broadcast message(s)`); }
-      if (now - lastCalls > 10_000) { lastCalls = now; const ended = await endEmptyCalls(); if (ended.length) log(`ended ${ended.length} empty call(s)`); }
-      if (now - lastTgUser > 5_000) { lastTgUser = now; const m = await syncTelegramUsers(log); if (m) log(`caught up ${m} Telegram account message(s)`); }
-      const n = (await processOutbox()) + (await processJobs());
-      if (n) log(`worker processed ${n} items`);
-    } catch (e) {
-      log(`worker error: ${e instanceof Error ? e.message : String(e)}`);
     }
-    if (!stopped) setTimeout(tick, 1500);
   };
-  setTimeout(tick, 500);
-  return () => { stopped = true; void stopTelegramUsers(); };
+  const done = loop();
+  return async () => {
+    stopping = true; wake();
+    await Promise.race([done, new Promise((r) => { setTimeout(r, 15_000).unref(); })]);
+    await stopTelegramUsers();
+  };
 }

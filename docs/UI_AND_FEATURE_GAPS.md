@@ -45,6 +45,7 @@ into `main`.
 | ~~P1~~ | ~~**One customer history**~~ — done: contact, company and lead pages show chats from every channel (one entry per day, opens in place), video calls, who handled a chat, deal stages, quotes, invoices and payments, tasks and who finished them; see “Customer timeline” in `docs/HANDOFF.md` |
 | ~~P1~~ | ~~**Team comments in chats**~~ — done: Reply / Comment switch in the Inbox, ask a colleague (notified), comments between the messages and in the customer's history; customers never see them; see “Team comments in chats” in `docs/HANDOFF.md` |
 | ~~P0~~ | ~~**Automatic backups**~~ — done: every night, each one restored once and compared; restore that keeps the old database; admins are warned when backups fail or stop (Settings → Workspace → Backups); optional encrypted copy in S3-compatible storage; see “Backups” in `docs/DEPLOY.md` |
+| ~~P0~~ | ~~**Monitoring**~~ — done: admins are told when background work stops, the disk fills up, emails fail, errors pile up or a channel is disconnected; Settings → Workspace → Server; `/api/v1/health` for a monitoring service; see “Monitoring” in `docs/DEPLOY.md` |
 
 ## How to verify UI work
 
