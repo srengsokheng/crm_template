@@ -474,4 +474,27 @@ export async function settingsRoutes(app: FastifyInstance) {
     await q(sql`DELETE FROM teams WHERE id = ${Number(req.params.id)} AND workspace_id = ${ctx.workspaceId}`);
     return reply.code(204).send();
   });
+
+  // ─────────────── "Get started" on Home: for admins of a new workspace, ticked off by what is really there ───────────────
+  app.get('/get-started', async (req) => {
+    const ctx = ctxOf(req);
+    requireAdmin(ctx);
+    const r = (await q1<{ show: boolean; customers: boolean; deal: boolean; details: boolean; team: boolean; chat: boolean }>(sql`SELECT
+        w.created_at > now() - interval '60 days' AND NOT w.settings ? 'getStartedHidden' AS show,
+        EXISTS (SELECT 1 FROM contacts WHERE workspace_id = w.id) OR EXISTS (SELECT 1 FROM companies WHERE workspace_id = w.id) AS customers,
+        EXISTS (SELECT 1 FROM deals WHERE workspace_id = w.id) AS deal,
+        coalesce(w.settings->'documents'->>'companyDetails', '') <> '' AS details,
+        (SELECT count(*) > 1 FROM memberships WHERE workspace_id = w.id) AS team,
+        EXISTS (SELECT 1 FROM channels WHERE workspace_id = w.id) AS chat
+      FROM workspaces w WHERE w.id = ${ctx.workspaceId}`))!;
+    const steps = (['customers', 'deal', 'details', 'team', 'chat'] as const).map((key) => ({ key, done: r[key] }));
+    return { show: r.show && steps.some((s) => !s.done), steps };
+  });
+  /** For every admin of the workspace. */
+  app.post('/get-started/hide', async (req) => {
+    const ctx = ctxOf(req);
+    requireAdmin(ctx);
+    await q(sql`UPDATE workspaces SET settings = settings || '{"getStartedHidden": true}'::jsonb WHERE id = ${ctx.workspaceId}`);
+    return { ok: true };
+  });
 }

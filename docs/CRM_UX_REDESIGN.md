@@ -9,7 +9,6 @@ while making the product calm, obvious and fast for a first-time user.
 > | In this document | In the product |
 > |---|---|
 > | Keys `N`, `E` and `/` (§5) | Not built. `⌘K` / `Ctrl+K` opens search, `Esc` closes dialogs, arrow keys move between tabs and in pickers, and cards move with `Space` and the arrows |
-> | Onboarding checklist on Home (§6, P2) | Not built; empty screens say what to do next |
 > | Sidebar (§2) | Also has Inbox, Broadcasts, Calendar and Invoices; no workspace switcher. Phone tabs: Home, Activities, Deals, Contacts, More |
 > | Phones: stage selector + list, *Details / Timeline* switch (§3.2, §3.4, P17) | The board scrolls sideways; record pages put the cards below each other |
 > | Weighted sum when hovering a column (§3.2) | The column shows the stage's probability; the weighted total is on Home and in Reports |
@@ -281,7 +280,7 @@ DataTable, KanbanBoard, StageBar, EmptyState, Skeleton, Timeline, FilterChips, C
 | Problem | Fix |
 |---|---|
 | P1 | Single labelled sidebar; CRM only |
-| P2 | No upsell; nothing ever covers the work; empty screens say what belongs there and offer the first step (a checklist on Home is not built yet) |
+| P2 | No upsell; nothing ever covers the work; empty screens say what belongs there and offer the first step (admins of a new workspace also get a short "Get started" list on Home, which they can hide) |
 | P3 | Solid backgrounds, AA contrast, dark mode via tokens |
 | P4 | Max 3 tabs per record; composer with 3 tabs; related records in the left column |
 | P5 | Field management only in Settings → Fields (admin) |
