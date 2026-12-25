@@ -6,6 +6,7 @@ import { api, errorMessage } from '../../lib/api.ts';
 import { cn } from '../../lib/cn.ts';
 import type { Scope } from '../../lib/types.ts';
 import { Badge, Button, Card, Input, Select } from '../../components/ui/primitives.tsx';
+import { DeleteButton } from '../../components/ui/overlays.tsx';
 import type { FieldRules } from '@crm/shared';
 import { AdminOnly } from './SettingsLayout.tsx';
 import { FieldAccessEditor } from './FieldAccessEditor.tsx';
@@ -48,7 +49,7 @@ export function RolesSettings() {
         </div>
         {active && (
           <Card className="min-w-0" title={<div className="flex items-center gap-2"><Input aria-label="Role name" value={name} disabled={active.isSystem} onChange={(e) => setName(e.target.value)} className="h-8 w-48 font-semibold" />{active.isSystem && <Badge>Built-in</Badge>}</div>}
-            actions={!active.isSystem && <Button size="sm" variant="ghost" onClick={() => call(() => api.del(`/roles/${active.id}`), 'Role deleted').then(() => setActiveId(null))}>Delete</Button>}>
+            actions={!active.isSystem && <DeleteButton label={`Delete the role ${active.name}`} title={`Delete the role ${active.name}?`} onDelete={() => call(() => api.del(`/roles/${active.id}`), 'Role deleted').then(() => setActiveId(null))} />}>
             {active.isAdmin ? <p className="text-sm text-muted">Admins can see and change everything, including settings.</p> : (
               <>
                 <div className="overflow-x-auto">

@@ -6,6 +6,7 @@ import { loadRecordForView } from './activities.ts';
 import { badRequest, notFound } from '../lib/errors.ts';
 import { ctxOf } from '../lib/http.ts';
 import type { Ctx } from '../lib/context.ts';
+import { loadDefs, mergeCustom } from '../lib/customFields.ts';
 import { requireAdmin } from '../lib/permissions.ts';
 import { assertMembers, assertRefs, camel, camelAll } from '../lib/records.ts';
 import { parse } from '../lib/validate.ts';
@@ -69,11 +70,36 @@ async function validateRule(ctx: Ctx, r: { entityType?: string; pipelineId?: num
 }
 
 /** The people and lead source a rule names are kept in its settings, where the database can't check them. */
-async function validateRefs(ctx: Ctx, r: { action?: string; config?: Record<string, unknown> }) {
+async function validateRefs(ctx: Ctx, r: { entityType?: 'lead' | 'deal'; action?: string; config?: Record<string, unknown> }) {
   const c = r.config ?? {};
   await assertMembers(ctx, [personNamed(r.action, c)]);
   if (r.action === 'assign_owner' && c.mode === 'round_robin') await assertRefs(ctx, [{ table: 'teams', ids: [Number(c.teamId)], label: 'Team' }]);
-  if (r.action === 'update_field' && c.field === 'sourceId' && c.value) await assertRefs(ctx, [{ table: 'dictionary_items', ids: [Number(c.value)], label: 'Source', kind: 'lead_source' }]);
+  if (r.action === 'update_field') await validateNewValue(ctx, r.entityType, String(c.field), c.value);
+}
+
+/** "Is more than" needs something to compare with. */
+function assertConditions(conditions: { op: string; value?: unknown }[] | undefined) {
+  if (conditions?.some((c) => !['empty', 'not_empty'].includes(c.op) && (c.value === undefined || c.value === null || c.value === ''))) {
+    throw badRequest('Enter the value the condition compares with', { conditions: 'Required' });
+  }
+}
+
+/** The value a rule writes into a field must be one the field accepts; otherwise every run of the rule would fail. */
+async function validateNewValue(ctx: Ctx, entityType: 'lead' | 'deal' | undefined, field: string, value: unknown) {
+  const bad = (message: string) => badRequest(message, { 'config.value': 'Invalid' });
+  if (field.startsWith('custom.')) {
+    const defs = await loadDefs(ctx.workspaceId, entityType ?? 'deal');
+    mergeCustom(defs, { [field.slice(7)]: value });
+    if (defs.find((d) => d.key === field.slice(7))?.type === 'user' && value) await assertMembers(ctx, [Number(value)]);
+  } else if (field === 'sourceId') {
+    if (value) await assertRefs(ctx, [{ table: 'dictionary_items', ids: [Number(value)], label: 'Source', kind: 'lead_source' }]);
+  } else if (field === 'visibility') {
+    if (value !== 'shared' && value !== 'private') throw bad('Choose Shared or Private');
+  } else if (field === 'probability' && entityType !== 'lead') {
+    if (value !== '' && value !== null && value !== undefined && !(Number.isInteger(Number(value)) && Number(value) >= 0 && Number(value) <= 100)) throw bad('Probability must be a whole number from 0 to 100');
+  } else if (field === 'expectedCloseDate' && entityType !== 'lead') {
+    if (value && !/^\d{4}-\d{2}-\d{2}$/.test(String(value))) throw bad('Choose a date');
+  } else if (field !== 'description') throw badRequest(`Rules can't change the field "${field}"`, { 'config.field': 'Invalid' });
 }
 
 export async function automationRoutes(app: FastifyInstance) {
@@ -129,6 +155,7 @@ export async function automationRoutes(app: FastifyInstance) {
     const ctx = ctxOf(req);
     requireAdmin(ctx);
     const body = parse(automationRuleSchema, req.body);
+    assertConditions(body.conditions);
     await validateRule(ctx, body);
     await validateRefs(ctx, body);
     const row = await q1(sql`INSERT INTO automation_rules (workspace_id, entity_type, pipeline_id, stage_id, trigger, trigger_field, business_hours, delay_minutes, conditions, action, config, is_enabled, created_by, sort)
@@ -144,6 +171,7 @@ export async function automationRoutes(app: FastifyInstance) {
     const ctx = ctxOf(req);
     requireAdmin(ctx);
     const body = parse(automationRuleUpdateSchema, req.body);
+    assertConditions(body.conditions);
     const id = Number(req.params.id);
     const existing = await q1<Record<string, unknown>>(sql`SELECT * FROM automation_rules WHERE id = ${id} AND workspace_id = ${ctx.workspaceId}`);
     if (!existing) throw notFound('Rule');

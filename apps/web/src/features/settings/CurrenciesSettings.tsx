@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { CURRENCIES } from '@crm/shared';
 import { api, ApiError, errorMessage } from '../../lib/api.ts';
 import { date } from '../../lib/format.ts';
-import { Badge, Button, Card, EmptyState, ErrorState, Field, IconButton, Input, Select, Skeleton } from '../../components/ui/primitives.tsx';
+import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, Select, Skeleton } from '../../components/ui/primitives.tsx';
+import { DeleteButton } from '../../components/ui/overlays.tsx';
 import { AdminOnly } from './SettingsLayout.tsx';
 
 interface Rate { id: number; currency: string; rate: string; validFrom: string; current: boolean; createdByName: string | null }
@@ -73,7 +74,7 @@ export function CurrenciesSettings() {
                     <span className="tabular min-w-0 flex-1">1 {r.currency} = {trimRate(r.rate)} {base}</span>
                     <span className="text-xs text-muted">from {date(r.validFrom)}{r.createdByName ? ` · ${r.createdByName}` : ''}</span>
                     {r.current ? <Badge tone="green">In use</Badge> : new Date(r.validFrom) > new Date() ? <Badge tone="blue">Upcoming</Badge> : <Badge>Older</Badge>}
-                    <IconButton size="sm" label={`Delete ${r.currency} rate from ${r.validFrom}`} onClick={() => remove(r)}><Trash2 className="size-3.5" /></IconButton>
+                    <DeleteButton label={`Delete ${r.currency} rate from ${r.validFrom}`} title={`Delete the ${r.currency} rate from ${r.validFrom}?`} description="Totals and reports that used it are converted with the rate before it, or left out when there is none." onDelete={() => remove(r)} />
                   </li>
                 ))}
               </ul>
