@@ -27,3 +27,37 @@ test('the theme follows the device while the app is open, messages too; less mot
   await expect(page.getByRole('button', { name: 'Save name' })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 });
+
+test('in dark mode a page is dark from its first frame', async ({ page }) => {
+  await signUp(page);
+  await page.evaluate(() => localStorage.setItem('crm-theme', 'dark'));
+  await page.addInitScript(() => {
+    const colours: string[] = [];
+    Object.assign(window, { colours });
+    const look = () => { if (document.body) colours.push(getComputedStyle(document.body).backgroundColor); requestAnimationFrame(look); };
+    requestAnimationFrame(look);
+  });
+  await page.reload();
+  await expect(page.getByText('Open pipeline')).toBeVisible();
+  const colours = await page.evaluate(() => (window as unknown as { colours: string[] }).colours);
+  expect(colours.length).toBeGreaterThan(1);
+  expect([...new Set(colours)]).toEqual(['rgb(11, 15, 23)']);
+});
+
+test('with less motion a new theme is there at once, also deep in the page', async ({ page }) => {
+  await signUp(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(page.getByText('Open pipeline')).toBeVisible();
+  // A transition on every element would hand an inherited colour down one level per frame.
+  expect(await page.evaluate(async () => {
+    const frame = () => new Promise(requestAnimationFrame);
+    let deepest: Element = document.body, most = 0;
+    for (const e of document.querySelectorAll('main *')) {
+      let depth = 0; for (let p: Element | null = e; p; p = p.parentElement) depth++;
+      if (depth > most && getComputedStyle(e).color === getComputedStyle(document.body).color) { deepest = e; most = depth; }
+    }
+    document.documentElement.dataset.theme = 'light'; for (let i = 0; i < 60; i++) await frame();
+    document.documentElement.dataset.theme = 'dark'; await frame();
+    return getComputedStyle(deepest).color;
+  })).toBe('rgb(229, 231, 235)');
+});

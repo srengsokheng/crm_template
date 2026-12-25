@@ -96,8 +96,9 @@
 [data-theme='dark'] .text-fuchsia-600 { color: var(--color-fuchsia-400); }
 [data-theme='dark'] .text-pink-600 { color: var(--color-pink-400); }
 [data-theme='dark'] .text-brand-600, [data-theme='dark'] .text-brand-700 { color: var(--color-brand-300); }
-/* For people who asked their device for less motion. Spinners keep turning: they say that something is going on. */
+/* For people who asked their device for less motion. Spinners keep turning: they say that something is going on.
+   No transition at all, not a very short one: on every element that hands inherited colours down one level per frame. */
 @media (prefers-reduced-motion: reduce) {
-  *:not(.animate-spin), ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  *:not(.animate-spin), ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition: none !important; scroll-behavior: auto !important; }
 }
 @utility tabular { font-variant-numeric: tabular-nums; }

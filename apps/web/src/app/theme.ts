@@ -13,6 +13,7 @@ export const useIsDark = () => useSyncExternalStore(subscribe, isDark, () => fal
 export const getTheme = (): Theme => {
   try { return (localStorage.getItem('crm-theme') as Theme) || 'system'; } catch { return 'system'; }
 };
+/** public/theme.js does the same before the first paint: change both. */
 export function applyTheme(t: Theme) {
   const dark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';

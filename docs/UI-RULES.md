@@ -113,6 +113,7 @@ one-off in the feature.
   follows the layout, Esc closes dialogs and popovers, focus returns to the trigger.
 - Motion: `styles.css` switches animations and transitions off for people who asked their device for less motion; nothing may
   depend on one being seen.
+- The theme is set by `public/theme.js` before the first paint (dark pages never start light) and changed by `app/theme.ts`.
 - Text contrast ≥ 4.5:1 (3:1 for large text and UI borders) in both themes; never convey meaning by colour alone
   (badges have text, errors have words).
 - Content that updates by itself (inbox, toasts, upload results) is in an `aria-live` region.
