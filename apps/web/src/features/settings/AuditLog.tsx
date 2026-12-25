@@ -16,7 +16,7 @@ interface Row {
   actorType: string; actorId: number | null; actorName: string | null; title: string | null; gone: boolean;
 }
 
-const TYPE_LABEL: Record<string, string> = { export: 'Export', deal: 'Deal', lead: 'Lead', contact: 'Contact', company: 'Company', product: 'Product', import: 'Import', activity: 'Activity' };
+const TYPE_LABEL: Record<string, string> = { export: 'Export', deal: 'Deal', lead: 'Lead', contact: 'Contact', company: 'Company', product: 'Product', import: 'Import', activity: 'Activity', user: 'User' };
 const PATH: Record<string, (id: number) => string> = {
   deal: (id) => `/deals/${id}`, lead: (id) => `/leads/${id}`, contact: (id) => `/contacts/${id}`, company: (id) => `/companies/${id}`, import: (id) => `/imports/${id}`,
 };

@@ -5,7 +5,7 @@ import { Copy, MailCheck, MailX, Plus, UserPlus } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api.ts';
 import { useMe, useMeta } from '../../lib/hooks.ts';
 import { Avatar, Badge, Button, Card, Checkbox, Field, Input, Select } from '../../components/ui/primitives.tsx';
-import { DeleteButton, Dialog } from '../../components/ui/overlays.tsx';
+import { ConfirmDialog, DeleteButton, Dialog } from '../../components/ui/overlays.tsx';
 import { AdminOnly } from './SettingsLayout.tsx';
 
 interface Role { id: number; name: string; isAdmin: boolean }
@@ -33,6 +33,9 @@ export function UsersSettings() {
   const { data: me } = useMe();
   const qc = useQueryClient();
   const roles = useQuery({ queryKey: ['roles'], queryFn: () => api.get<{ data: Role[] }>('/roles') });
+  const twoStep = useQuery({ queryKey: ['users-two-step'], enabled: !!me?.role.isAdmin, queryFn: () => api.get<{ data: { userId: number }[] }>('/users/two-step') });
+  const hasTwoStep = (id: number) => !!twoStep.data?.data.some((x) => x.userId === id);
+  const [turningOff, setTurningOff] = useState<{ id: number; name: string } | null>(null);
   const [inviting, setInviting] = useState(false);
   const [resent, setResent] = useState<Invite | null>(null);
   const [resending, setResending] = useState<number | null>(null);
@@ -54,11 +57,13 @@ export function UsersSettings() {
                 <div className="min-w-44 flex-1"><div className="truncate font-medium">{u.name} {u.id === me?.user.id && <span className="text-xs text-muted">(you)</span>}</div><div className="truncate text-xs text-muted">{u.email}</div></div>
                 {u.status === 'invited' && <Badge tone="amber">Invited</Badge>}
                 {u.status === 'disabled' && <Badge tone="red">Disabled</Badge>}
+                {hasTwoStep(u.id) && <Badge tone="green">Two-step</Badge>}
                 <Select aria-label={`Role for ${u.name}`} className="h-8 w-36" value={u.roleId} disabled={u.id === me?.user.id} onChange={(e) => call(() => api.patch(`/users/${u.id}`, { roleId: Number(e.target.value) }), 'Role updated')}>
                   {(roles.data?.data ?? []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
                 </Select>
                 {u.status === 'invited' && <Button size="sm" variant="ghost" loading={resending === u.id} onClick={() => resend(u)}>Resend invite</Button>}
                 {u.status === 'invited' && <Button size="sm" variant="ghost" onClick={() => call(() => api.del(`/users/${u.id}/invite`), 'Invitation cancelled')}>Cancel invite</Button>}
+                {u.id !== me?.user.id && hasTwoStep(u.id) && <Button size="sm" variant="ghost" onClick={() => setTurningOff(u)}>Turn off two-step</Button>}
                 {u.id !== me?.user.id && u.status !== 'invited' && (
                   <Button size="sm" variant="ghost" onClick={() => call(() => api.patch(`/users/${u.id}`, { status: u.status === 'disabled' ? 'active' : 'disabled' }), u.status === 'disabled' ? 'User enabled' : 'User disabled')}>{u.status === 'disabled' ? 'Enable' : 'Disable'}</Button>
                 )}
@@ -85,6 +90,9 @@ export function UsersSettings() {
       <Dialog open={!!resent} onOpenChange={(v) => !v && setResent(null)} title="New invitation created" footer={<Button variant="primary" onClick={() => setResent(null)}>Done</Button>}>
         {resent && <InviteResult invite={resent} />}
       </Dialog>
+      <ConfirmDialog open={!!turningOff} onOpenChange={(v) => !v && setTurningOff(null)} danger title={`Turn off two-step sign-in for ${turningOff?.name}?`} confirmLabel="Turn off"
+        description="Only do this if they lost their phone and their recovery codes, and you are sure it’s them who asks. Their password alone will be enough until they set it up again. They get an email about it."
+        onConfirm={async () => { await call(() => api.post(`/users/${turningOff!.id}/two-step/off`), 'Two-step sign-in turned off'); qc.invalidateQueries({ queryKey: ['users-two-step'] }); setTurningOff(null); }} />
       {team && (
         <Dialog open onOpenChange={(v) => !v && setTeam(null)} title={team.id ? 'Edit team' : 'New team'}
           footer={<><Button onClick={() => setTeam(null)}>Cancel</Button><Button variant="primary" disabled={!team.name.trim()} onClick={() => call(() => team.id ? api.patch(`/teams/${team.id}`, team) : api.post('/teams', team), 'Team saved').then((ok) => ok && setTeam(null))}>Save</Button></>}>

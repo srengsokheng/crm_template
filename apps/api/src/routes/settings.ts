@@ -16,8 +16,9 @@ import { AppError, badRequest, notFound } from '../lib/errors.ts';
 import { ctxOf } from '../lib/http.ts';
 import { requireAdmin } from '../lib/permissions.ts';
 import { camel, camelAll } from '../lib/records.ts';
+import { stopTwoStep } from '../lib/twoStep.ts';
 import { parse } from '../lib/validate.ts';
-import { deliver, inviteMail, mailStatus, queueMail, testMail, cleanSenderName, fromHeader, workspaceSender } from '../lib/mailer.ts';
+import { deliver, inviteMail, mailStatus, queueMail, testMail, twoStepMail, cleanSenderName, fromHeader, workspaceSender } from '../lib/mailer.ts';
 
 type IdParams = { Params: { id: string } };
 
@@ -295,6 +296,31 @@ export async function settingsRoutes(app: FastifyInstance) {
       await q(sql`DELETE FROM telegram_link_codes WHERE user_id = ${userId} AND workspace_id = ${ctx.workspaceId}`);
     }
     return camel(row);
+  });
+
+  /** Who has two-step sign-in on. An admin may turn it off for someone who lost their phone, but only if this is their only workspace. */
+  const alsoElsewhere = sql`EXISTS (SELECT 1 FROM memberships o WHERE o.user_id = m.user_id AND o.workspace_id <> m.workspace_id AND o.status <> 'invited')`;
+  app.get('/users/two-step', async (req) => {
+    const ctx = ctxOf(req);
+    requireAdmin(ctx);
+    return { data: camelAll(await q(sql`SELECT m.user_id FROM memberships m JOIN two_step t ON t.user_id = m.user_id AND t.enabled_at IS NOT NULL
+      WHERE m.workspace_id = ${ctx.workspaceId} AND m.status <> 'invited'`)) };
+  });
+  app.post<IdParams>('/users/:id/two-step/off', async (req) => {
+    const ctx = ctxOf(req);
+    requireAdmin(ctx);
+    const userId = Number(req.params.id);
+    if (userId === ctx.userId) throw badRequest('Turn it off for yourself under Your account');
+    await tx(async (db) => {
+      const u = await q1<{ name: string; email: string; elsewhere: boolean }>(sql`SELECT u.name, u.email, ${alsoElsewhere} AS elsewhere
+        FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ${ctx.workspaceId} AND m.user_id = ${userId} AND m.status <> 'invited'`, db);
+      if (!u) throw notFound('User');
+      if (u.elsewhere) throw new AppError(409, 'NOT_YOURS_ALONE', 'This account isn’t only yours to change. They can sign in with a recovery code, or whoever runs the server can turn it off.');
+      if (!(await stopTwoStep(userId, db))) throw badRequest('Two-step sign-in is not on for this person');
+      await audit(db, ctx, 'user', userId, 'two_step_turned_off');
+      await queueMail(twoStepMail({ to: u.email, name: u.name, on: false, by: ctx.userName, url: `${config.appUrl}/settings/account` }), db, { workspaceId: ctx.workspaceId });
+    });
+    return { ok: true };
   });
 
   // ─────────────── File storage (read-only status; configured by the server administrator) ───────────────

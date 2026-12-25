@@ -1,7 +1,8 @@
 /**
- * Encrypts credentials kept in the database (Telegram bot tokens, later other channel credentials) with AES-256-GCM.
+ * Encrypts credentials kept in the database (channel tokens, two-step sign-in) with AES-256-GCM.
  * The key comes from SECRETS_KEY; outside production a random key is created once in data/secrets.key so development
- * works without setup. Losing the key means reconnecting the channels — the data itself is not affected.
+ * works without setup. Losing the key means reconnecting the channels and setting up two-step
+ * sign-in again (recovery codes still work) — the data itself is not affected.
  */
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -24,7 +25,7 @@ function key(): Buffer {
     if (!k) throw new AppError(500, 'SECRETS_KEY_INVALID', 'SECRETS_KEY must be 32 bytes, as 64 hex characters or base64');
     return (cached = k);
   }
-  if (config.isProd) throw new AppError(503, 'SECRETS_KEY_MISSING', 'The server has no SECRETS_KEY set, so it cannot store channel credentials. Ask your administrator.');
+  if (config.isProd) throw new AppError(503, 'SECRETS_KEY_MISSING', 'The server has no SECRETS_KEY set, so it can’t store secrets safely. Ask whoever runs the server.');
   const file = config.secretsKeyFile;
   if (!existsSync(file)) {
     mkdirSync(dirname(file), { recursive: true });

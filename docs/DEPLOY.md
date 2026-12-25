@@ -62,8 +62,9 @@ admins of the first workspace get a notification and an email, every day until i
 **What you must do yourself:**
 
 1. **Keep `.env` somewhere else**, e.g. in your password manager. It is not in the backup on purpose: `SECRETS_KEY`
-   opens the channel tokens (Telegram, Meta) in the database, so the two shouldn't lie together. Without it you only
-   have to connect the channels again; everything else can be restored. (A copy in cloud storage does need its
+   opens the channel tokens (Telegram, Meta) in the database, so the two shouldn't lie together. Without it you
+   have to connect the channels again, and people with two-step sign-in need a recovery code once; everything else can be
+   restored. (A copy in cloud storage does need its
    `BACKUP_PASSPHRASE`, see below.)
 2. **Have a copy in another place**: a broken disk or a deleted server takes the backups on it along. Set up the copy in
    cloud storage (below), or copy the `backups/` folder yourself.
@@ -278,6 +279,10 @@ SMTP whole emails are written to it, so treat the log as confidential.
 
 - Logs: `docker compose -f docker-compose.prod.yml logs -f app`
 - Restart: `docker compose -f docker-compose.prod.yml restart app`
+- Someone lost their phone **and** their recovery codes for two-step sign-in: an admin turns it off under **Settings → Users
+  & teams**. If the admin is locked out, or the person is in more than one workspace, do it on the server, after making sure
+  that it is really them who asks:
+  `docker compose -f docker-compose.prod.yml exec app node apps/api/src/twoStepOff.ts person@example.com`
 - Disk: the database and attachments volumes grow; the recycle bin is purged after 30 days.
 
 ## Optional
@@ -315,6 +320,7 @@ install [rclone](https://rclone.org/downloads/).
 
 - [ ] `.env` is only on the server (`chmod 600 .env`), never in git.
 - [ ] `SIGNUP` is `first` or `closed` (default `first`).
+- [ ] Admins have turned on two-step sign-in (**Settings → Your account**) and saved their recovery codes.
 - [ ] The app's port 3000 is not published; only Caddy (80/443) is.
 - [ ] **Settings → Workspace → Backups** says “Working”, there is a copy in another place (cloud storage or your own), and a restore
       has been tried once on another computer.
