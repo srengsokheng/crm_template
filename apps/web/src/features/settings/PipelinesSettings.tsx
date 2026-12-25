@@ -29,8 +29,8 @@ export function PipelinesSettings() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Segmented value={entity} onChange={setEntity} options={[{ value: 'deal', label: 'Deal pipelines' }, { value: 'lead', label: 'Lead stages' }]} />
           {entity === 'deal' && (
-            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (newName.trim()) add(); }}>
-              <Input aria-label="New pipeline name" placeholder="New pipeline name" value={newName} onChange={(e) => setNewName(e.target.value)} className="w-52" />
+            <form className="flex max-w-full gap-2" onSubmit={(e) => { e.preventDefault(); if (newName.trim()) add(); }}>
+              <Input aria-label="New pipeline name" placeholder="New pipeline name" value={newName} onChange={(e) => setNewName(e.target.value)} className="w-52 min-w-0" />
               <Button type="submit" icon={<Plus className="size-4" />} disabled={!newName.trim()}>Add pipeline</Button>
             </form>
           )}

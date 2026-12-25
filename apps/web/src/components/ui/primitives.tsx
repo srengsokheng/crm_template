@@ -48,7 +48,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
   return <textarea ref={ref} rows={rows} className={cn(control, !hasWidth(className) && 'w-full', 'py-2 resize-y', invalid && 'border-rose-500', className)} aria-invalid={invalid || undefined} {...rest} />;
 });
 export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement> & { invalid?: boolean }>(function Select({ className, invalid, children, ...rest }, ref) {
-  return <select ref={ref} className={cn(control, !hasWidth(className) && 'w-full', 'h-9 pr-8', invalid && 'border-rose-500', className)} aria-invalid={invalid || undefined} {...rest}>{children}</select>;
+  return <select ref={ref} className={cn(control, !hasWidth(className) && 'w-full', 'h-9 max-w-full pr-8', invalid && 'border-rose-500', className)} aria-invalid={invalid || undefined} {...rest}>{children}</select>;
 });
 
 export function Field({ label, error, hint, required, children, className, htmlFor }: {
@@ -106,7 +106,7 @@ export function EmptyState({ icon, title, description, action }: { icon?: ReactN
   return (
     <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
       {icon && <div className="mb-3 rounded-full bg-[var(--surface-2)] p-3 text-muted">{icon}</div>}
-      <h3 className="text-sm font-semibold">{title}</h3>
+      <h2 className="text-sm font-semibold">{title}</h2>
       {description && <p className="mt-1 max-w-sm text-sm text-muted">{description}</p>}
       {action && <div className="mt-4">{action}</div>}
     </div>
@@ -150,7 +150,7 @@ export function Checkbox({ checked, onChange, label, disabled }: { checked: bool
 export function Segmented<T extends string>({ value, onChange, options, size = 'md' }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode; icon?: ReactNode }[]; size?: 'sm' | 'md' }) {
   const keys = useRovingKeys(options.map((o) => o.value), value, onChange);
   return (
-    <div className="inline-flex rounded-[var(--radius-control)] border border-base surface p-0.5" role="tablist" onKeyDown={keys.onKeyDown}>
+    <div className="inline-flex flex-wrap rounded-[var(--radius-control)] border border-base surface p-0.5" role="tablist" onKeyDown={keys.onKeyDown}>
       {options.map((o) => (
         <button key={o.value} ref={keys.ref(o.value)} type="button" role="tab" aria-selected={value === o.value} tabIndex={value === o.value ? 0 : -1} onClick={() => onChange(o.value)}
           className={cn('inline-flex items-center gap-1.5 rounded-[calc(var(--radius-control)-2px)] font-medium transition-colors',

@@ -1,4 +1,3 @@
-import { useNavigate } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { FileText } from 'lucide-react';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
@@ -28,7 +27,6 @@ const VIEWS: Record<string, { label: string; params: Record<string, string> }> =
 
 /** Every quote and invoice the user can see (through their deals), with money still owed. */
 export function DocumentsPage() {
-  const nav = useNavigate();
   const lp = useListParams({ sort: '-createdAt' });
   const view = VIEWS[lp.get('view')] ? lp.get('view') : 'all';
   const params = { ...lp.params, view: undefined, ...VIEWS[view].params };
@@ -72,7 +70,7 @@ export function DocumentsPage() {
       </Toolbar>
       {view === 'recurring' ? <RecurringList /> : <>
       <DataTable columns={cols} rows={q.data?.data ?? []} loading={q.isLoading} error={q.error ? errorMessage(q.error) : null} onRetry={() => q.refetch()}
-        sort={lp.sort} onSort={(s) => lp.set({ sort: s })} onRowClick={(r) => nav(`/documents/${r.id}`)}
+        sort={lp.sort} onSort={(s) => lp.set({ sort: s })} href={(r) => `/documents/${r.id}`}
         empty={<EmptyState icon={<FileText className="size-5" />} title={view === 'all' ? 'No quotes or invoices yet' : `Nothing ${VIEWS[view].label.toLowerCase()}`}
           description={view === 'all' ? 'Open a deal and use “Quote” or “Invoice” in its Quotes & invoices card.' : undefined} />} />
       {q.data && q.data.total > q.data.pageSize && <Pagination page={q.data.page} pageSize={q.data.pageSize} total={q.data.total} onPage={(p) => lp.set({ page: String(p) })} />}

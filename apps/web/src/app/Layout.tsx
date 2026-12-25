@@ -206,7 +206,7 @@ function TopBar({ onSearch }: { onSearch: () => void }) {
           { label: 'Video call', icon: <Video className="size-4" />, onSelect: async () => { try { nav(`/calls/${(await startCall({})).id}`); } catch (e) { toast.error(errorMessage(e)); } } },
         ]} />
       <Notifications />
-      <Menu trigger={<button type="button" className="rounded-full" aria-label="Account menu"><Avatar name={me?.user.name} /></button>}
+      <Menu trigger={<button type="button" className="rounded-full"><Avatar name={me?.user.name} /><span className="sr-only">Account menu</span></button>}
         items={[
           { label: <div><div className="font-medium">{me?.user.name}</div><div className="text-xs text-muted">{me?.role.name}</div></div>, onSelect: () => {}, disabled: true },
           { label: 'Your account', icon: <UserCog className="size-4" />, onSelect: () => nav('/settings/account') },

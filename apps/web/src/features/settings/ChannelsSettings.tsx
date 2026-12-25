@@ -90,7 +90,7 @@ function WebchatDetails({ c, save, busy }: { c: Channel; save: (b: Record<string
     <div className="space-y-4">
       <Field label="Add this to your website, just before </body>">
         <div className="flex items-start gap-2">
-          <code className="block min-w-0 flex-1 overflow-x-auto whitespace-pre rounded-md bg-[var(--surface-2)] px-3 py-2 text-xs">{snippet}</code>
+          <code tabIndex={0} className="block min-w-0 flex-1 overflow-x-auto whitespace-pre rounded-md bg-[var(--surface-2)] px-3 py-2 text-xs">{snippet}</code>
           <Button size="sm" icon={<Copy className="size-3.5" />} onClick={copy}>Copy</Button>
         </div>
       </Field>

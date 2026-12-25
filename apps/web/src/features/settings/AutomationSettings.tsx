@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Bot, Plus, Trash2 } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api.ts';
+import { plural } from '../../lib/format.ts';
 import { useAction, useFields, useMeta, usePipelines } from '../../lib/hooks.ts';
 import type { Pipeline, Stage } from '../../lib/types.ts';
 import { Badge, Button, Card, Checkbox, Field, IconButton, Input, Segmented, Select, Textarea } from '../../components/ui/primitives.tsx';
@@ -34,7 +35,7 @@ function useDescribe() {
   return (r: Rule) => {
     const c = r.config;
     switch (r.action) {
-      case 'create_activity': return `create a ${c.kind ?? 'task'} “${c.subject}” for ${user(c.assignTo)}, due in ${Number(c.dueInDays ?? 0) ? `${c.dueInDays} day(s)` : 'the same day'}`;
+      case 'create_activity': return `create a ${c.kind ?? 'task'} “${c.subject}” for ${user(c.assignTo)}, due in ${Number(c.dueInDays ?? 0) ? plural(Number(c.dueInDays), 'day') : 'the same day'}`;
       case 'notify': return `notify ${user(c.userId)}: “${c.title || c.message}”`;
       case 'add_note': return `add the note “${String(c.text).slice(0, 60)}”`;
       case 'update_field': return `set ${c.field} to “${c.value}”`;
@@ -83,7 +84,7 @@ export function AutomationSettings() {
                       <button type="button" className="min-w-0 flex-1 text-left text-sm" onClick={() => setEditing(r)}>
                         {r.trigger === 'field_changed' && <span className="font-medium">{fieldLabel(r.triggerField)} changes{r.stageId ? ` (in ${pipeline?.stages.find((s) => s.id === r.stageId)?.name})` : ''}: </span>}
                         <span className="font-medium capitalize">{delayText(r.delayMinutes)}{r.businessHours && r.delayMinutes ? ' (working hours)' : ''}</span>{r.conditions.length > 0 && <span className="text-muted"> (if {r.conditions.map((c) => `${c.field} ${c.op} ${c.value ?? ''}`).join(' and ')})</span>} → {describe(r)}
-                        <div className="text-xs text-muted">{r.successCount} runs{r.failedCount ? ` · ${r.failedCount} failed` : ''}</div>
+                        <div className="text-xs text-muted">{plural(r.successCount, 'run')}{r.failedCount ? ` · ${r.failedCount} failed` : ''}</div>
                       </button>
                       {!r.isEnabled && <Badge>Off</Badge>}
                       <Switch checked={r.isEnabled} onChange={() => toggle(r)} label={`Rule ${i + 1} on`} hideLabel />

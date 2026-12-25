@@ -109,7 +109,7 @@ export function DealsPage() {
         <>
           <BulkBar entityPath="deals" selected={selected} clear={() => setSelected(new Set())} canDelete={can('deal', 'delete')} canEdit={can('deal', 'edit')} />
           <DataTable columns={colChoice.visible} rows={list.data?.data ?? []} loading={list.isLoading} error={list.error ? errorMessage(list.error) : null} onRetry={() => list.refetch()}
-            sort={lp.sort} onSort={(s) => lp.set({ sort: s })} onRowClick={(r) => nav(`/deals/${r.id}`)} selected={selected} onSelect={setSelected}
+            sort={lp.sort} onSort={(s) => lp.set({ sort: s })} href={(r) => `/deals/${r.id}`} selected={selected} onSelect={setSelected}
             empty={<EmptyState icon={<Handshake className="size-5" />} title="No deals found" description="Try clearing filters, or create a new deal." />}
             footer={<Pagination page={lp.page} pageSize={lp.pageSize} total={list.data?.total ?? 0} onPage={(p) => lp.set({ page: p }, false)} onPageSize={(n) => lp.set({ pageSize: n })} />} />
         </>

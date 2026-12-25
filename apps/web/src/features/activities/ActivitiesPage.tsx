@@ -78,7 +78,7 @@ export function ActivitiesPage() {
                       {done ? <CheckCircle2 className="size-[18px]" /> : <Circle className="size-[18px]" />}
                     </button>
                     <div className="min-w-0 flex-1">
-                      <div className={cn('flex flex-wrap items-center gap-1.5 text-sm font-medium', done && 'text-muted line-through')}>
+                      <div className={cn('flex flex-wrap items-center gap-1.5 text-sm font-medium wrap-anywhere', done && 'text-muted line-through')}>
                         <Icon className="size-3.5 text-muted" />{a.subject}{a.priority === 'high' && !done && <Badge tone="red">High</Badge>}
                       </div>
                       <div className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-muted">

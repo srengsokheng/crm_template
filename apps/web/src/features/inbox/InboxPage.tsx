@@ -216,11 +216,12 @@ function Thread({ id }: { id: number }) {
   return (
     <>
       <header className="flex flex-wrap items-center gap-2 border-b border-base px-3 py-2.5 md:px-4">
+        <h1 className="sr-only md:hidden">Inbox</h1>
         <IconButton label="Back to conversations" className="md:hidden" onClick={() => nav('/inbox')}><ArrowLeft className="size-4" /></IconButton>
         <div className="min-w-[10rem] flex-1">
           <h2 className="truncate text-[15px] font-semibold">{d.title}</h2>
           <p className="flex items-center gap-1.5 truncate text-xs text-muted">
-            <ChannelIcon kind={d.channelKind} />{d.channelName}
+            <ChannelIcon kind={d.channelKind} /><span className="truncate">{d.channelName}</span>
             {d.kind === 'group' && <Badge>Group</Badge>}
             {d.profile.username && <span>@{d.profile.username}</span>}
             {d.profile.email && <span className="truncate">{d.profile.email}</span>}
@@ -266,7 +267,7 @@ function Thread({ id }: { id: number }) {
           }}>Create contact</Button>
         )}
       </div>
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-3 py-4 md:px-6" aria-live="polite"
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-3 py-4 md:px-6" aria-live="polite" role="log" aria-label="Messages" tabIndex={0}
         onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
         {hasOlder && (
           <div className="mb-3 flex justify-center">

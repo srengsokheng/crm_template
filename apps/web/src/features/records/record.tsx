@@ -53,8 +53,14 @@ export function RecordError({ error, back }: { error: unknown; back: string }) {
         action={<div className="flex justify-center gap-2"><Button onClick={() => nav(back)}>Back to list</Button>{target && <Button variant="primary" onClick={() => nav(`${back}/${target}`, { replace: true })}>Open the merged record</Button>}</div>} /></Card>
     );
   }
-  const msg = error instanceof ApiError && error.status === 404 ? 'This record was not found. It may have been deleted.' : errorMessage(error);
-  return <Card><ErrorState message={msg} /><div className="flex justify-center pb-6"><Button onClick={() => nav(back)}>Back to list</Button></div></Card>;
+  const gone = error instanceof ApiError && error.status === 404;
+  return (
+    <Card>
+      <h1 className="pt-6 text-center text-lg font-semibold">{gone ? 'Record not found' : 'This page could not be loaded'}</h1>
+      <ErrorState message={gone ? 'It may have been deleted, or you may not have access to it.' : errorMessage(error)} />
+      <div className="flex justify-center pb-6"><Button onClick={() => nav(back)}>Back to list</Button></div>
+    </Card>
+  );
 }
 
 /** Editable row whose draft starts from a given value. */
@@ -86,7 +92,7 @@ export function EditRow<T>({ label, value, display, renderEditor, onSave, canEdi
         </div>
       ) : (
         <div className="flex min-w-0 items-start justify-between gap-2">
-          <div className="min-w-0 break-words pt-0.5">{display === '—' ? <span className="text-muted">—</span> : display}{hint && <div className="text-xs text-muted">{hint}</div>}</div>
+          <div className="min-w-0 wrap-anywhere pt-0.5">{display === '—' ? <span className="text-muted">—</span> : display}{hint && <div className="text-xs text-muted">{hint}</div>}</div>
           {canEdit && locked && (
             <span className="inline-flex size-7 shrink-0 items-center justify-center text-muted" title="Read-only for your role" aria-label={`${label} is read-only for your role`} role="img">
               <Lock className="size-3.5" />

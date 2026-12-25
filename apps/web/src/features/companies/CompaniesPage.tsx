@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Building2, CopyCheck, Plus, Upload } from 'lucide-react';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
-import { relative } from '../../lib/format.ts';
+import { plural, relative } from '../../lib/format.ts';
 import { useCan, useDict, useDictLabel } from '../../lib/hooks.ts';
 import type { ListResponse } from '../../lib/types.ts';
 import { Button, EmptyState, PageHeader } from '../../components/ui/primitives.tsx';
@@ -29,10 +29,10 @@ export function CompaniesPage() {
     { key: 'name', header: 'Company', sortKey: 'name', cell: (r) => (
       <div className="flex items-center gap-2.5"><span className="flex size-7 items-center justify-center rounded-md bg-[var(--surface-2)] text-muted"><Building2 className="size-4" /></span>
         <div className="min-w-0"><div className="truncate font-medium">{r.name}</div>{r.website && <div className="truncate text-xs text-muted">{r.website.replace(/^https?:\/\//, '')}</div>}</div></div>) },
-    { key: 'type', header: 'Type', cell: (r) => label(r.typeId) },
+    { key: 'type', header: 'Type', onPhone: (r) => r.typeId && label(r.typeId), cell: (r) => label(r.typeId) },
     { key: 'industry', header: 'Industry', hideOnMobile: true, cell: (r) => label(r.industryId) },
     { key: 'contacts', header: 'Contacts', align: 'right', hideOnMobile: true, cell: (r) => r.contactsCount },
-    { key: 'deals', header: 'Open deals', align: 'right', cell: (r) => r.openDealsCount },
+    { key: 'deals', header: 'Open deals', align: 'right', onPhone: (r) => r.openDealsCount > 0 && plural(r.openDealsCount, 'open deal'), cell: (r) => r.openDealsCount },
     { key: 'owner', header: 'Owner', sortKey: 'owner', hideOnMobile: true, cell: (r) => r.ownerName ?? '—' },
     { key: 'created', header: 'Added', sortKey: 'createdAt', hideOnMobile: true, cell: (r) => <span className="text-muted">{relative(r.createdAt)}</span> },
   ];
@@ -55,7 +55,7 @@ export function CompaniesPage() {
       </Toolbar>
       <BulkBar entityPath="companies" selected={selected} clear={() => setSelected(new Set())} canDelete={can('company', 'delete')} canEdit={can('company', 'edit')} />
       <DataTable columns={colChoice.visible} rows={q.data?.data ?? []} loading={q.isLoading} error={q.error ? errorMessage(q.error) : null} onRetry={() => q.refetch()}
-        sort={lp.sort} onSort={(s) => lp.set({ sort: s })} onRowClick={(r) => nav(`/companies/${r.id}`)} selected={selected} onSelect={setSelected}
+        sort={lp.sort} onSort={(s) => lp.set({ sort: s })} href={(r) => `/companies/${r.id}`} selected={selected} onSelect={setSelected}
         empty={<EmptyState icon={<Building2 className="size-5" />} title={lp.get('q') ? 'No companies match your search' : 'No companies yet'}
           action={!lp.get('q') && can('company', 'create') ? <Button variant="primary" onClick={() => create.open('company')}>Add a company</Button> : undefined} />}
         footer={<Pagination page={lp.page} pageSize={lp.pageSize} total={q.data?.total ?? 0} onPage={(p) => lp.set({ page: p }, false)} onPageSize={(n) => lp.set({ pageSize: n })} />} />

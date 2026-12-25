@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Package, Plus, Upload } from 'lucide-react';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
-import { money } from '../../lib/format.ts';
+import { money, plural } from '../../lib/format.ts';
 import { useAction, useCan, useMe, useMeta } from '../../lib/hooks.ts';
 import type { ListResponse } from '../../lib/types.ts';
 import { Badge, Button, Checkbox, EmptyState, Field, Input, PageHeader, Select, Textarea } from '../../components/ui/primitives.tsx';
@@ -23,8 +23,8 @@ export function ProductsPage() {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const q = useQuery({ queryKey: ['products', lp.params], queryFn: () => api.get<ListResponse<Product>>(`/products${qsOf(lp.params)}`), placeholderData: keepPreviousData });
   const cols: Column<Product>[] = [
-    { key: 'name', header: 'Product', sortKey: 'name', cell: (r) => <div><div className="font-medium">{r.name}</div>{r.sku && <div className="text-xs text-muted">SKU {r.sku}</div>}</div> },
-    { key: 'category', header: 'Category', sortKey: 'category', cell: (r) => r.categoryName ?? <span className="text-muted">—</span> },
+    { key: 'name', header: 'Product', sortKey: 'name', cell: (r) => <div className="wrap-anywhere"><div className="font-medium">{r.name}</div>{r.sku && <div className="text-xs text-muted">SKU {r.sku}</div>}</div> },
+    { key: 'category', header: 'Category', sortKey: 'category', onPhone: (r) => r.categoryName, cell: (r) => r.categoryName ?? <span className="text-muted">—</span> },
     { key: 'price', header: 'Price', sortKey: 'unitPrice', align: 'right', cell: (r) => <span>{money(r.unitPrice, r.currency)} <span className="text-xs text-muted">/ {r.unit}</span></span> },
     { key: 'tax', header: 'Tax', align: 'right', hideOnMobile: true, cell: (r) => r.taxRate ? `${Number(r.taxRate)}%${r.taxIncluded ? ' incl.' : ''}` : <span className="text-muted">—</span> },
     { key: 'status', header: 'Status', cell: (r) => r.isActive ? <Badge tone="green">Active</Badge> : <Badge>Archived</Badge> },
@@ -81,7 +81,7 @@ function ProductForm({ product, onClose }: { product: Product | null; onClose: (
         <Checkbox checked={v.taxIncluded} onChange={(x) => f.set('taxIncluded', x)} label="Price includes tax" />
         <Field label="Description" htmlFor="p-desc"><Textarea id="p-desc" value={v.description ?? ''} onChange={(e) => f.set('description', e.target.value)} /></Field>
         {product && <Checkbox checked={v.isActive} onChange={(x) => f.set('isActive', x)} label="Active (available for new deals)" />}
-        {full.data && <p className="text-xs text-muted">Used in {full.data.usage.deals} deal(s) · {money(full.data.usage.wonRevenue, v.currency)} won revenue</p>}
+        {full.data && <p className="text-xs text-muted">Used in {plural(full.data.usage.deals, 'deal')} · {money(full.data.usage.wonRevenue, v.currency)} won revenue</p>}
         <button type="submit" className="hidden" />
       </form>
     </Drawer>

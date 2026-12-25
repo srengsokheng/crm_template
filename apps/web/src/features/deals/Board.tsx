@@ -125,7 +125,7 @@ function Column({ stage, count, sum, children, onQuickAdd }: { stage: Stage; cou
       <header className="sticky top-0 px-3 pb-2 pt-3">
         <div className={cn('mb-2 h-1 rounded-full', STAGE_SOLID[stage.color] ?? 'bg-slate-400')} />
         <div className="flex items-center justify-between gap-2">
-          <h3 className="truncate text-[13px] font-semibold">{stage.name}</h3>
+          <h2 className="truncate text-[13px] font-semibold">{stage.name}</h2>
           <span className="rounded-full bg-[var(--surface)] px-1.5 text-xs font-medium text-muted">{count}</span>
         </div>
         <div className="mt-0.5 text-xs text-muted tabular">{sum}{stage.probability != null && <span> · {stage.probability}%</span>}</div>
@@ -189,8 +189,8 @@ function CardBody({ card, overlay, handle }: { card: BoardCard; overlay?: boolea
       </div>
       <div className="mt-2 flex items-center gap-1 text-xs">
         {due ? (
-          <span className={cn('inline-flex items-center gap-1 truncate', due.tone === 'overdue' ? 'text-rose-600' : due.tone === 'today' ? 'text-amber-600' : 'text-muted')}>
-            <Clock className="size-3 shrink-0" />{card.nextActivity!.subject} · {due.text}
+          <span className={cn('flex min-w-0 items-center gap-1', due.tone === 'overdue' ? 'text-rose-600' : due.tone === 'today' ? 'text-amber-600' : 'text-muted')}>
+            <Clock className="size-3" /><span className="truncate" title={card.nextActivity!.subject}>{card.nextActivity!.subject}</span><span className="shrink-0">· {due.text}</span>
           </span>
         ) : <span className="inline-flex items-center gap-1 text-amber-600"><AlertTriangle className="size-3" />No next step</span>}
       </div>

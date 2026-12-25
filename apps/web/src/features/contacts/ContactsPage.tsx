@@ -27,7 +27,7 @@ export function ContactsPage() {
     { key: 'name', header: 'Name', sortKey: 'name', cell: (r) => (
       <div className="flex items-center gap-2.5"><Avatar name={personName(r.firstName, r.lastName)} size="sm" />
         <div className="min-w-0"><div className="truncate font-medium">{personName(r.firstName, r.lastName)}</div>{r.jobTitle && <div className="truncate text-xs text-muted">{r.jobTitle}</div>}</div></div>) },
-    { key: 'company', header: 'Company', sortKey: 'company', cell: (r) => r.companyName ?? <span className="text-muted">—</span> },
+    { key: 'company', header: 'Company', sortKey: 'company', onPhone: (r) => r.companyName, cell: (r) => r.companyName ?? <span className="text-muted">—</span> },
     { key: 'email', header: 'Email', hideOnMobile: true, cell: (r) => r.email ? <a href={`mailto:${r.email}`} onClick={(e) => e.stopPropagation()} className="text-brand-600 hover:underline">{r.email}</a> : <span className="text-muted">—</span> },
     { key: 'phone', header: 'Phone', hideOnMobile: true, cell: (r) => r.phone ?? <span className="text-muted">—</span> },
     { key: 'owner', header: 'Owner', sortKey: 'owner', hideOnMobile: true, cell: (r) => r.ownerName ?? '—' },
@@ -51,7 +51,7 @@ export function ContactsPage() {
       </Toolbar>
       <BulkBar entityPath="contacts" selected={selected} clear={() => setSelected(new Set())} canDelete={can('contact', 'delete')} canEdit={can('contact', 'edit')} />
       <DataTable columns={colChoice.visible} rows={q.data?.data ?? []} loading={q.isLoading} error={q.error ? errorMessage(q.error) : null} onRetry={() => q.refetch()}
-        sort={lp.sort} onSort={(s) => lp.set({ sort: s })} onRowClick={(r) => nav(`/contacts/${r.id}`)} selected={selected} onSelect={setSelected}
+        sort={lp.sort} onSort={(s) => lp.set({ sort: s })} href={(r) => `/contacts/${r.id}`} selected={selected} onSelect={setSelected}
         empty={<EmptyState icon={<Users className="size-5" />} title={lp.get('q') ? 'No contacts match your search' : 'No contacts yet'}
           description={lp.get('q') ? 'Try a different name, email or phone.' : 'Add the people you sell to, or convert a lead.'}
           action={!lp.get('q') && can('contact', 'create') ? <Button variant="primary" onClick={() => create.open('contact')}>Add a contact</Button> : undefined} />}
