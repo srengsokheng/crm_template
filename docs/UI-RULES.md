@@ -111,6 +111,8 @@ one-off in the feature.
 - Every control has an accessible name (label, `aria-label` on icon buttons, `alt` on images; `alt=""` for decoration).
 - Visible focus on everything interactive (the default ring — don't remove outlines). Full keyboard use: Tab order
   follows the layout, Esc closes dialogs and popovers, focus returns to the trigger.
+- Motion: `styles.css` switches animations and transitions off for people who asked their device for less motion; nothing may
+  depend on one being seen.
 - Text contrast ≥ 4.5:1 (3:1 for large text and UI borders) in both themes; never convey meaning by colour alone
   (badges have text, errors have words).
 - Content that updates by itself (inbox, toasts, upload results) is in an `aria-live` region.
