@@ -254,7 +254,8 @@ DataTable, KanbanBoard, StageBar, EmptyState, Skeleton, Timeline, FilterChips, C
 - Destructive actions: confirm dialog **or** undo toast (prefer undo for single items).
 - Every list and board has: loading skeleton, empty state with a single CTA, error state with retry.
 - Forms validate on blur and on submit; server errors map to fields.
-- Keyboard: `⌘K` search, `N` new record in context, `E` edit, `Esc` close drawer, `/` focus search.
+- Keyboard: `⌘K`/`Ctrl K` quick search (records and pages), arrows and Enter in every search list, `Esc` closes. Single-letter
+  shortcuts (`N`, `E`, `/`) were planned and not built.
 - Accessibility: WCAG 2.1 AA contrast, focus rings, ARIA for Kanban drag (keyboard move with
   arrow keys), labelled icons.
 
@@ -263,7 +264,7 @@ DataTable, KanbanBoard, StageBar, EmptyState, Skeleton, Timeline, FilterChips, C
 | Problem | Fix |
 |---|---|
 | P1 | Single labelled sidebar; CRM only |
-| P2 | No upsell; onboarding = one dismissible checklist on Home, never over content |
+| P2 | No upsell; nothing ever covers the work; empty screens say what belongs there and offer the first step (a checklist on Home is not built yet) |
 | P3 | Solid backgrounds, AA contrast, dark mode via tokens |
 | P4 | Max 3 tabs per record; composer with 3 tabs; related records in the left column |
 | P5 | Field management only in Settings → Fields (admin) |

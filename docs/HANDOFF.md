@@ -61,7 +61,10 @@ The research behind every decision is in this folder:
 - Roles (Admin, Manager, Sales rep, Viewer + custom) with own/team/all scopes per entity×action; teams; private records;
   workspace isolation.
 - Automation: rules per pipeline stage or on create, delays, conditions, actions (create activity, notify, add note,
-  update field, assign owner fixed/round-robin, move stage), run log, loop guard.
+  update field, assign owner fixed/round-robin, move stage), run log, loop guard. Conditions and new values are chosen from
+  the field's own choices, dates and people, and compared as numbers, dates or lists, not as text; a value that doesn't fit
+  the field is refused when the rule is saved. Rules saved before this with a typed code or name should be opened once and
+  the value chosen again.
 - Dashboard (KPIs, pipeline by stage, won vs lost, my day, recent activity) and 8 reports with CSV export.
 - Recycle bin: 30-day soft delete, restore keeps the same id; hourly purge job.
 - Responsive layouts (sidebar / tablet rail / phone bottom tabs), dark mode, command palette (Ctrl/⌘-K).
@@ -386,6 +389,12 @@ The research behind every decision is in this folder:
   buttons; brand links lightened in dark mode), the search button's name, and the deal/lead board: cards are no longer
   a focusable wrapper around links (a "Move …" grip button is the keyboard handle) and the arrow keys jump between
   stage columns and the Won/Lost zones (before, keyboard moving only nudged the card 25px and never reached a column).
+
+- **Every page checked** (`e2e/every-page.spec.ts`): each page, also those customers open from a link, is opened in an empty
+  workspace and with difficult data (long Khmer names, words without a break, very large amounts) at 360 and 834 px; it may
+  not scroll sideways, fail, call the API in vain or miss its heading. On phones, list rows show their other columns under
+  the name. Quick search and the pickers are keyboard-operated comboboxes; quick search lists the person's own menu. Every
+  page names its browser tab. A session that ended goes to sign-in and back to the same page; a lost connection says so.
 
 - **Gaps closed after a user-flow audit** (every API route checked against the UI, journeys walked to their end):
   **Your account** (Settings → Your account, also in the avatar menu): change your name; change your password with
