@@ -31,6 +31,26 @@ lets anyone create a workspace on your server; `closed` turns sign-up off entire
 
 Then, in the app: **Settings → Workspace** (name, currency, time zone) → **Send a test email to me** to check SMTP.
 
+## Check after a deployment
+
+After the first install, every upgrade and every restore, on the server in the CRM's folder:
+
+```bash
+bash deploy/smoke.sh
+```
+
+It waits until the CRM has started, then looks at everything a computer can check: HTTPS and its certificate, the pages,
+that strangers see nothing, that all parts run and nothing but the web server is reachable, that the version in this
+folder is the one that runs, the database, background work, disk, backups and settings. `✘` is broken and says what to do,
+`!` is something to look at. It only reads, so you can run it at any time. At the end it lists the few things only a
+person can check (sign in, a test email, a message on each channel).
+
+From another computer it checks what the internet sees, for example that the firewall is right:
+
+```bash
+bash deploy/smoke.sh https://your-domain
+```
+
 ## Backups
 
 **By itself:** the `backup` service makes a backup a few minutes after the first start and then every night, in
@@ -191,8 +211,15 @@ docker compose -f docker-compose.prod.yml run --rm --no-deps backup backup
 docker compose -f docker-compose.prod.yml up -d --build
 ```
 
-Migrations run on start (they only add; none are edited after release). **If something goes wrong**, put back the backup
-you just made, and then go back to the version you noted, in this order:
+```bash
+bash deploy/smoke.sh
+```
+
+The CRM is away for a short time while it restarts; do it when few people work. Migrations run on start, each one
+completely or not at all; when one fails, the CRM doesn't start and the log says why. None are edited after release.
+
+**If something goes wrong**, put back the backup you just made, and then go back to the version you noted, in this order
+(there are no “down” migrations: the backup is the way back, because only it also has the data as it was):
 
 ```bash
 docker compose -f docker-compose.prod.yml stop app

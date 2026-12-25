@@ -80,3 +80,7 @@ jobs:
             -v "$PWD":/repo:ro acme-crm-backup bash /repo/deploy/backup.test.sh
       - name: Lose the data and restore it
         run: IMAGE=acme-crm bash deploy/restore.test.sh
+      - name: Check the production setup, whole and broken
+        run: |
+          docker rm -f app
+          IMAGE=acme-crm bash deploy/smoke.test.sh
