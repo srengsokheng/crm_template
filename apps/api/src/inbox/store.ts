@@ -87,7 +87,7 @@ export async function recordInbound(db: Db, m: Inbound): Promise<{ conversationI
       INSERT INTO notifications (workspace_id, user_id, kind, title, body, entity_type, entity_id)
       SELECT ${ws}, ${c.assignee_id}, 'message', ${`New message from ${m.senderName || m.title}`}, ${preview(m.body)}, 'conversation', ${c.id}
       WHERE NOT EXISTS (SELECT 1 FROM notifications WHERE user_id = ${c.assignee_id} AND entity_type = 'conversation'
-                        AND entity_id = ${c.id} AND read_at IS NULL)`, db);
+                        AND entity_id = ${c.id} AND kind <> 'comment' AND read_at IS NULL)`, db);
   }
   if (m.kind === 'direct' && (m.channel.kind === 'telegram_bot' || m.channel.kind === 'whatsapp')) await optOutReply(db, m.channel, c.id, msg, m.body);
   await notifyInbox(db, c.id);

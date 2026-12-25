@@ -297,3 +297,33 @@ describe('Telegram message order: personal account', () => {
     }
   });
 });
+
+describe('comments between colleagues', () => {
+  const texts = (d: { messages: { comment?: boolean; body: string }[] }) => d.messages.map((m) => `${m.comment ? '#' : ''}${m.body}`);
+
+  it('stay right after the reply they were written after once it is sent, and where they were when it is sent again later', async () => {
+    const { c, channelId, deliver } = await connectBot();
+    const chat = 7701;
+    allOk([await deliver(write(chat, 'Do you deliver?'))]);
+    const { id } = await conversation(c, channelId, chat);
+    const reply = async (body: string) => expect((await c.post(`/inbox/conversations/${id}/messages`, { body })).status).toBe(201);
+    const comment = async (body: string) => expect((await c.post(`/inbox/conversations/${id}/comments`, { body })).status).toBe(201);
+    // Written before the replies are really sent, which gives them their number.
+    await comment('ask Rita'); await reply('Yes'); await comment('free above $50'); await reply('Free above $50'); await comment('done'); await comment('really');
+    const written = ['Do you deliver?', '#ask Rita', 'Yes', '#free above $50', 'Free above $50', '#done', '#really'];
+    expect(texts(await conversation(c, channelId, chat))).toEqual(written);
+    await drainJobs();
+    expect(texts(await conversation(c, channelId, chat))).toEqual(written);
+    allOk([await deliver(write(chat, 'Great'))]);
+
+    tg.refuse.add('See you');
+    await reply('See you'); await drainJobs();
+    await comment('he blocked us, call him');
+    allOk([await deliver(write(chat, 'Sorry, unblocked'))]);
+    tg.refuse.clear();
+    const failed = (await conversation(c, channelId, chat)).messages.find((m: { status?: string }) => m.status === 'failed');
+    expect((await c.post(`/inbox/conversations/${id}/messages/${failed.id}/retry`, {})).status).toBe(200);
+    await drainJobs(); await comment('sent again');
+    expect(texts(await conversation(c, channelId, chat)).slice(written.length)).toEqual(['Great', '#he blocked us, call him', 'Sorry, unblocked', 'See you', '#sent again']);
+  });
+});

@@ -43,6 +43,7 @@ into `main`.
 | ~~P2~~ | ~~**User-flow diagrams**~~ — done: `docs/flows/README.md` (lead → deal, quote → invoice → paid, import, merge, booking; Mermaid) |
 | ~~P2~~ | ~~Profile extras~~ — done: Settings → Your account has a time zone for your emails (reminders, digest; empty = the workspace's) and “Where you’re signed in” with sign-out of other devices |
 | ~~P1~~ | ~~**One customer history**~~ — done: contact, company and lead pages show chats from every channel (one entry per day, opens in place), video calls, who handled a chat, deal stages, quotes, invoices and payments, tasks and who finished them; see “Customer timeline” in `docs/HANDOFF.md` |
+| ~~P1~~ | ~~**Team comments in chats**~~ — done: Reply / Comment switch in the Inbox, ask a colleague (notified), comments between the messages and in the customer's history; customers never see them; see “Team comments in chats” in `docs/HANDOFF.md` |
 
 ## How to verify UI work
 

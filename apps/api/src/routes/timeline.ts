@@ -7,15 +7,16 @@ import { badRequest } from '../lib/errors.ts';
 import { ctxOf } from '../lib/http.ts';
 import { conversationScopeWhere, pipelineAllowed, scopeWhere } from '../lib/permissions.ts';
 import { camelAll } from '../lib/records.ts';
+import { notifiedNames } from './chatComments.ts';
 import { activitySelect, activityViewWhere, loadRecordForView, redactEvents, TABLE } from './activities.ts';
 
 type Row = Record<string, unknown> & { id: number; feed_us: number };
 /** What the history is made of. The number orders entries of the same instant and is part of the paging cursor. */
-const SOURCES = { note: 1, activity: 2, event: 3, chat: 4, call: 5 } as const;
+const SOURCES = { note: 1, activity: 2, event: 3, chat: 4, call: 5, comment: 6 } as const;
 type Source = keyof typeof SOURCES;
 /** The filters above the history, and the sources each one shows. */
 const FILTERS: Record<string, readonly Source[]> = {
-  all: ['note', 'activity', 'event', 'chat', 'call'], chat: ['chat'], note: ['note'], activity: ['activity', 'call'], event: ['event'],
+  all: ['note', 'activity', 'event', 'chat', 'call', 'comment'], chat: ['chat', 'comment'], note: ['note', 'comment'], activity: ['activity', 'call'], event: ['event'],
 };
 
 /** All that people who may not open a related deal or lead learn about it (without any detail). */
@@ -72,7 +73,7 @@ async function customerConversations(ctx: Ctx, type: RecordType, id: number, rel
 export async function timelineRoutes(app: FastifyInstance) {
   /**
    * The record's history, newest first, paged with "Load more": notes, finished activities, changes, Inbox chats (one
-   * entry per conversation and day) and video calls, merged into one stream. Query: kind=all|chat|note|activity|event,
+   * entry per conversation and day), the team's comments in them and video calls, merged into one stream. Query: kind=all|chat|note|activity|event,
    * limit (default 30, max 100), before (cursor from nextCursor). The cursor is (microseconds, source, id) so the
    * sources interleave exactly; a chat day's id is its conversation. "upcoming" (open activities) comes with the first
    * page only. The messages of a chat day: GET /inbox/conversations/:id/messages?day=.
@@ -83,7 +84,7 @@ export async function timelineRoutes(app: FastifyInstance) {
     const limit = Math.min(Math.max(Number(req.query.limit) || 30, 1), 100);
     let cursor: { us: number; src: number; id: number } | null = null;
     if (req.query.before) {
-      const m = /^(-?\d{1,17})\|([1-5])\|(\d{1,15})$/.exec(Buffer.from(String(req.query.before), 'base64url').toString('utf8'));
+      const m = /^(-?\d{1,17})\|([1-6])\|(\d{1,15})$/.exec(Buffer.from(String(req.query.before), 'base64url').toString('utf8'));
       if (!m) throw badRequest('Invalid cursor');
       cursor = { us: Number(m[1]), src: Number(m[2]), id: Number(m[3]) };
     }
@@ -92,7 +93,7 @@ export async function timelineRoutes(app: FastifyInstance) {
     const id = Number(req.params.id);
     await loadRecordForView(pool, ctx, type, id);
     const related = await relatedRecords(ctx, type, id);
-    const chats = show.some((s) => s !== 'note') ? await customerConversations(ctx, type, id, related) : [];
+    const chats = await customerConversations(ctx, type, id, related);
     const matchAny = (records: Related[]) => (alias: string) => sql`(${raw(alias)}.entity_type, ${raw(alias)}.entity_id)
       IN (SELECT * FROM unnest(${records.map((r) => r.type)}::text[], ${records.map((r) => r.id)}::bigint[]))`;
     const relMatch = matchAny(related), openMatch = matchAny(related.filter((r) => r.open));
@@ -147,6 +148,11 @@ export async function timelineRoutes(app: FastifyInstance) {
         WHERE c.workspace_id = ${ctx.workspaceId} AND c.conversation_id = ANY(${chats}) AND c.activity_id IS NULL AND c.status = 'ended' AND c.started_at IS NOT NULL
           ${after(us('c.started_at'), 'call', 'c.id')}
         ORDER BY c.started_at DESC, c.id DESC LIMIT ${limit + 1}`),
+      // What colleagues wrote to each other inside those chats.
+      comment: async () => !chats.length ? [] : q(sql`SELECT cc.id, ${us('cc.created_at')} AS feed_us, cc.conversation_id, cc.body, cc.created_at, u.name AS author_name, ${notifiedNames}, cv.title, ch.kind AS channel_kind
+        FROM conversation_comments cc JOIN conversations cv ON cv.id = cc.conversation_id JOIN channels ch ON ch.id = cv.channel_id LEFT JOIN users u ON u.id = cc.author_id
+        WHERE cc.workspace_id = ${ctx.workspaceId} AND cc.conversation_id = ANY(${chats}) AND cc.deleted_at IS NULL ${after(us('cc.created_at'), 'comment', 'cc.id')}
+        ORDER BY cc.created_at DESC, cc.id DESC LIMIT ${limit + 1}`),
     };
     const [upcoming, ...found] = await Promise.all([
       cursor ? [] : q(sql`SELECT ${activitySelect(ctx, true)} FROM activities a LEFT JOIN users u ON u.id = a.assignee_id
@@ -168,7 +174,7 @@ export async function timelineRoutes(app: FastifyInstance) {
       }
       if (t === 'chat') return [{ type: t, at: data.lastAt, data: { ...data, conversationId: data.id, lastBody: [...String(data.lastBody)].slice(0, 300).join('') } }];
       if (t === 'call') return [{ type: t, at: data.startedAt, data: { ...data, minutes: callMinutes(r as unknown as Parameters<typeof callMinutes>[0]) } }];
-      return [{ type: t, at: t === 'note' ? data.createdAt : data.completedAt ?? data.updatedAt, data }];
+      return [{ type: t, at: t === 'note' || t === 'comment' ? data.createdAt : data.completedAt ?? data.updatedAt, data }];
     });
     return { ...(cursor ? {} : { upcoming: camelAll(upcoming as Record<string, unknown>[]) }), items, nextCursor };
   });

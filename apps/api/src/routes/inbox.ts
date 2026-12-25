@@ -21,6 +21,7 @@ import { showTelegramTyping } from '../inbox/telegram.ts';
 import { listTemplates, renderTemplate, showMetaTyping } from '../inbox/meta.ts';
 import { showTgUserTyping } from '../inbox/telegramUser.ts';
 import { preview, type ChannelRow } from '../inbox/store.ts';
+import { notifiedNames } from './chatComments.ts';
 import { createContact } from './parties.ts';
 import { readerTimeZone } from './timeline.ts';
 
@@ -28,7 +29,7 @@ type IdParams = { Params: { id: string } };
 
 interface ConvRow { id: number; workspace_id: number; channel_id: number; kind: 'direct' | 'group'; assignee_id: number | null; contact_id: number | null; lead_id: number | null; status: string; title: string; profile: Record<string, string | undefined>; channel_status: string; channel_kind: string }
 
-async function loadConversation(db: Db, ctx: Ctx, id: number, action: 'view' | 'edit', lock = false): Promise<ConvRow> {
+export async function loadConversation(db: Db, ctx: Ctx, id: number, action: 'view' | 'edit', lock = false): Promise<ConvRow> {
   const c = await q1<ConvRow>(sql`SELECT cv.*, ch.status AS channel_status, ch.kind AS channel_kind
     FROM conversations cv JOIN channels ch ON ch.id = cv.channel_id
     WHERE cv.id = ${id} AND cv.workspace_id = ${ctx.workspaceId} ${lock ? sql`FOR UPDATE OF cv` : sql``}`, db);
@@ -49,24 +50,49 @@ const linkedJoins = sql`
 const THREAD_PAGE = 50;
 const isDay = (v: string) => { const d = new Date(`${v}T00:00:00Z`); return /^\d{4}-/.test(v) && !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v; };
 /**
- * Up to THREAD_PAGE + 1 messages before the message `beforeId` (or the latest), oldest first; the extra one means there
- * are older. In the order they were sent: ids only say when a message was stored (see migration 0046). With `onDay`,
- * only the messages of that day.
+ * Up to THREAD_PAGE messages of one day before the message `beforeId` (or the day's latest), oldest first. In the order
+ * they were sent: ids only say when a message was stored (see migration 0046).
  */
-async function threadMessages(conversationId: number, beforeId: number | null, onDay: Fragment = sql``) {
-  const rows = await q(sql`
-    SELECT m.id, m.direction, m.sender_name, m.author_id, a.name AS author_name, m.body, m.status, m.error, m.created_at, m.sent_at, m.template IS NOT NULL AS is_template, m.outside,
-      ${messageFilesJson}
-    FROM messages m LEFT JOIN users a ON a.id = m.author_id
+async function dayMessages(conversationId: number, beforeId: number | null, onDay: Fragment) {
+  const rows = await q(sql`SELECT ${messageColumns} FROM messages m LEFT JOIN users a ON a.id = m.author_id
     WHERE m.conversation_id = ${conversationId}
       ${beforeId ? sql`AND (m.position, m.id) < (SELECT b.position, b.id FROM messages b WHERE b.id = ${beforeId} AND b.conversation_id = ${conversationId})` : sql``} ${onDay}
     ORDER BY m.position DESC, m.id DESC LIMIT ${THREAD_PAGE + 1}`);
-  return rows.reverse();
+  return { messages: camelAll(rows.slice(0, THREAD_PAGE).reverse()), hasOlder: rows.length > THREAD_PAGE };
 }
+
+type Before = { message: number } | { comment: number } | null;
+/**
+ * A page of a thread: messages with the team's comments between them, each after the message it was written after.
+ * Up to THREAD_PAGE + 1 entries before a message or comment (or the latest), oldest first. Comments have `comment: true`.
+ */
+async function threadPage(ctx: Ctx, conversationId: number, before: Before) {
+  // Where an entry stands: a message (position, id, 0), a comment (after_position, after_id, its id).
+  const from = !before ? null : 'message' in before ? sql`(SELECT b.position, b.id, 0::bigint FROM messages b WHERE b.id = ${before.message} AND b.conversation_id = ${conversationId})`
+    : sql`(SELECT b.after_position, b.after_id, b.id FROM conversation_comments b WHERE b.id = ${before.comment} AND b.conversation_id = ${conversationId})`;
+  const [messages, comments] = await Promise.all([
+    q<ThreadRow>(sql`SELECT ${messageColumns}, m.position AS p1, m.id AS p2, 0 AS p3 FROM messages m LEFT JOIN users a ON a.id = m.author_id
+      WHERE m.conversation_id = ${conversationId} ${from ? sql`AND (m.position, m.id, 0::bigint) < ${from}` : sql``}
+      ORDER BY m.position DESC, m.id DESC LIMIT ${THREAD_PAGE + 1}`),
+    q<ThreadRow>(sql`SELECT true AS comment, cc.id, cc.body, a.name AS author_name, ${notifiedNames}, cc.created_at, (${ctx.isAdmin} OR cc.author_id IS NOT DISTINCT FROM ${ctx.userId}::bigint) AS can_delete,
+        cc.after_position AS p1, cc.after_id AS p2, cc.id AS p3 FROM conversation_comments cc LEFT JOIN users a ON a.id = cc.author_id
+      WHERE cc.conversation_id = ${conversationId} AND cc.deleted_at IS NULL ${from ? sql`AND (cc.after_position, cc.after_id, cc.id) < ${from}` : sql``}
+      ORDER BY cc.after_position DESC, cc.after_id DESC, cc.id DESC LIMIT ${THREAD_PAGE + 1}`),
+  ]);
+  const rows = [...messages, ...comments].sort((a, b) => b.p1 - a.p1 || b.p2 - a.p2 || b.p3 - a.p3);
+  return {
+    messages: camelAll(rows.slice(0, THREAD_PAGE).reverse().map(({ p1: _1, p2: _2, p3: _3, ...r }) => { void _1; void _2; void _3; return r; })),
+    hasOlder: rows.length > THREAD_PAGE,
+  };
+}
+type ThreadRow = Record<string, unknown> & { p1: number; p2: number; p3: number };
 
 /** A message's files as JSON (alias m = messages). */
 export const messageFilesJson = sql`(SELECT coalesce(json_agg(json_build_object('id', f.id, 'fileName', f.file_name, 'contentType', f.content_type,
     'sizeBytes', f.size_bytes, 'status', f.status) ORDER BY f.id), '[]'::json) FROM message_files f WHERE f.message_id = m.id) AS files`;
+/** What the Inbox shows of a message (aliases m = messages, a = its author). */
+const messageColumns = sql`m.id, m.direction, m.sender_name, m.author_id, a.name AS author_name, m.body, m.status, m.error, m.created_at, m.sent_at, m.template IS NOT NULL AS is_template, m.outside,
+  ${messageFilesJson}`;
 
 /** After a reply (text or file): take an unassigned conversation, reopen it, mark it read, queue Telegram delivery. */
 async function afterReply(db: Db, ctx: Ctx, c: ConvRow, messageId: number, previewText: string, needsSending: boolean) {
@@ -140,7 +166,8 @@ export async function inboxRoutes(app: FastifyInstance) {
         ${f.leadId ? sql`AND cv.lead_id = ${f.leadId}` : sql``}
         AND ${feedWhere(feed, 'cv.last_message_at', 'cv.id')}
         ${term ? sql`AND (cv.title ILIKE ${term} OR cv.profile->>'username' ILIKE ${term} OR cv.profile->>'email' ILIKE ${term}
-                       OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = cv.id AND m.body ILIKE ${term}))` : sql``}
+                       OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = cv.id AND m.body ILIKE ${term})
+                       OR EXISTS (SELECT 1 FROM conversation_comments cc WHERE cc.conversation_id = cv.id AND cc.deleted_at IS NULL AND cc.body ILIKE ${term}))` : sql``}
       ORDER BY cv.last_message_at DESC, cv.id DESC LIMIT ${feed.limit + 1}`);
     const page = feedResult(rows, feed);
     return { data: camelAll(page.data as Record<string, unknown>[]), nextCursor: page.nextCursor };
@@ -162,34 +189,35 @@ export async function inboxRoutes(app: FastifyInstance) {
     const row = await q1(sql`
       SELECT cv.id, cv.channel_id, ch.kind AS channel_kind, ch.name AS channel_name, ch.status AS channel_status, ch.config->>'username' AS bot_username,
         cv.kind, cv.title, cv.profile, cv.status, cv.unread, cv.assignee_id, u.name AS assignee_name, cv.contact_id, cv.lead_id,
-        cv.created_at, ${linkedColumns(ctx)}
+        cv.created_at, ${linkedColumns(ctx)},
+        EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = ${ctx.userId} AND n.entity_type = 'conversation' AND n.entity_id = cv.id AND n.read_at IS NULL) AS has_notice
       FROM conversations cv JOIN channels ch ON ch.id = cv.channel_id LEFT JOIN users u ON u.id = cv.assignee_id ${linkedJoins}
       WHERE cv.id = ${c.id}`);
-    // The latest messages, oldest first; earlier ones come from GET …/messages?beforeId= ("Load older messages").
-    const messages = await threadMessages(c.id, null);
     return {
       ...camel(row!),
       canEdit: canOnConversation(ctx, 'edit', c),
       canReply: canOnConversation(ctx, 'edit', c) && c.channel_status === 'active',
-      messages: camelAll(messages.slice(-THREAD_PAGE)),
-      hasOlder: messages.length > THREAD_PAGE,
+      // The latest entries, oldest first; earlier ones come from GET …/messages ("Load older messages").
+      ...await threadPage(ctx, c.id, null),
     };
   });
 
   /**
-   * Earlier messages of a thread ("Load older messages"): the THREAD_PAGE messages before `beforeId`, oldest first.
-   * With `day` (YYYY-MM-DD, as in the customer's timeline) only that day's, and without `beforeId` its latest.
+   * Earlier entries of a thread ("Load older messages"): the THREAD_PAGE before the message `beforeId` or the comment
+   * `beforeComment`, oldest first. With `day` (YYYY-MM-DD, as in the customer's timeline, which lists comments itself)
+   * only that day's messages, and without `beforeId` its latest.
    */
-  app.get<IdParams & { Querystring: { beforeId?: string; day?: string } }>('/inbox/conversations/:id/messages', async (req) => {
+  app.get<IdParams & { Querystring: { beforeId?: string; beforeComment?: string; day?: string } }>('/inbox/conversations/:id/messages', async (req) => {
     const ctx = ctxOf(req);
     requireAny(ctx, 'conversation', 'view');
     const c = await loadConversation(pool, ctx, Number(req.params.id), 'view');
     const { day } = req.query;
     if (day !== undefined && !isDay(day)) throw badRequest('day must be a date (YYYY-MM-DD)');
-    const beforeId = req.query.beforeId === undefined && day ? null : Number(req.query.beforeId);
-    if (beforeId !== null && (!Number.isInteger(beforeId) || beforeId <= 0)) throw badRequest('beforeId is required');
-    const rows = await threadMessages(c.id, beforeId, day ? sql`AND (m.sent_at AT TIME ZONE ${readerTimeZone(ctx)})::date = ${day}::date` : sql``);
-    return { messages: camelAll(rows.slice(-THREAD_PAGE)), hasOlder: rows.length > THREAD_PAGE };
+    const { beforeId, beforeComment } = req.query;
+    const before = beforeId ?? (day ? undefined : beforeComment);
+    if (before === undefined ? !day : !/^[1-9]\d{0,14}$/.test(before)) throw badRequest('beforeId or beforeComment is required');
+    if (day) return dayMessages(c.id, before === undefined ? null : Number(before), sql`AND (m.sent_at AT TIME ZONE ${readerTimeZone(ctx)})::date = ${day}::date`);
+    return threadPage(ctx, c.id, beforeId !== undefined ? { message: Number(before) } : { comment: Number(before) });
   });
 
   app.post<IdParams>('/inbox/conversations/:id/read', async (req) => {

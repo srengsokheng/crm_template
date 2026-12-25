@@ -18,7 +18,7 @@ import { UserSelect } from './form.tsx';
 export const ACTIVITY_ICON = { task: CheckSquare, call: Phone, meeting: Users, email: Mail, deadline: Flag } as const;
 const KINDS = ['task', 'call', 'meeting', 'email', 'deadline'] as const;
 
-interface TimelineItem { type: 'note' | 'activity' | 'event' | 'chat' | 'call'; at: string; data: Record<string, any> }
+interface TimelineItem { type: 'note' | 'activity' | 'event' | 'chat' | 'call' | 'comment'; at: string; data: Record<string, any> }
 interface TimelineData { upcoming?: Activity[]; items: TimelineItem[]; nextCursor: string | null }
 
 /** The filters, and what each says when it is empty. */
@@ -320,6 +320,17 @@ function FeedItem({ it, recordType, recordId, onChange }: { it: TimelineItem; re
           <div><span className="font-medium">Video call, {d.minutes} min</span> <span className="text-xs text-muted">· {relative(d.startedAt)} · from <Link className={IN_TEXT} to={`/inbox/${d.conversationId}`}>{CHANNEL_LABELS[d.channelKind as ChannelKind] ?? 'the Inbox'}</Link></span></div>
           {d.people.length > 0 && <p className="mt-0.5 break-words text-[13px] text-muted">With {d.people.join(', ')}</p>}
           {d.createdByName && <div className="text-xs text-muted">Started by {d.createdByName}</div>}
+        </div>
+      </li>
+    );
+  }
+  if (it.type === 'comment') {
+    return (
+      <li className="flex gap-3 border-b border-base py-3 last:border-0">
+        <Avatar name={d.authorName ?? '?'} />
+        <div className="min-w-0 flex-1">
+          <div className="text-xs text-muted"><span className="font-medium text-[var(--text)]">{d.authorName ?? 'A former colleague'}</span> · {relative(d.createdAt)} · comment in <Link className={IN_TEXT} to={`/inbox/${d.conversationId}`}>{CHANNEL_LABELS[d.channelKind as ChannelKind] ?? 'the Inbox'}</Link>{d.notifiedNames.length > 0 && ` · asked ${d.notifiedNames.join(', ')}`}</div>
+          <p className="mt-1 whitespace-pre-wrap break-words rounded-lg border border-dashed border-amber-400 bg-amber-50 px-3 py-2 text-sm dark:border-amber-500/50 dark:bg-amber-500/10">{d.body}</p>
         </div>
       </li>
     );

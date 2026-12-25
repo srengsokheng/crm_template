@@ -15,9 +15,12 @@ import { canOnConversation } from '../lib/permissions.ts';
 
 const CHANNEL = 'inbox';
 
-/** Tell listeners a conversation changed (call inside the transaction that changed it). */
-export async function notifyInbox(db: Db, conversationId: number): Promise<void> {
-  await q(sql`SELECT pg_notify(${CHANNEL}, json_build_object('w', workspace_id, 'c', id, 'a', assignee_id)::text)
+/**
+ * Tell listeners a conversation changed (call inside the transaction that changed it). `teamOnly`: something customers
+ * don't see (a comment), so a website visitor's stream isn't told either.
+ */
+export async function notifyInbox(db: Db, conversationId: number, teamOnly = false): Promise<void> {
+  await q(sql`SELECT pg_notify(${CHANNEL}, json_build_object('w', workspace_id, 'c', id, 'a', assignee_id, 'i', ${teamOnly}::boolean)::text)
     FROM conversations WHERE id = ${conversationId}`, db);
 }
 
@@ -40,7 +43,7 @@ const visitors = new Set<VisitorSub>();
 let client: pg.PoolClient | null = null;
 let starting: Promise<void> | null = null;
 
-interface Payload { t?: 'typing'; w: number; c: number; a: number | null; s?: 'customer' | 'team'; n?: string; u?: number | null }
+interface Payload { t?: 'typing'; w: number; c: number; a: number | null; s?: 'customer' | 'team'; n?: string; u?: number | null; i?: boolean }
 
 export function dispatch(payload: string | undefined) {
   let e: Payload;
@@ -57,7 +60,7 @@ export function dispatch(payload: string | undefined) {
   for (const s of subs) {
     if (s.ctx.workspaceId === e.w && canOnConversation(s.ctx, 'view', { assignee_id: e.a })) s.send({ event: 'conversation', conversationId: e.c });
   }
-  for (const v of visitors) if (v.conversationId === e.c) v.send('messages');
+  if (!e.i) for (const v of visitors) if (v.conversationId === e.c) v.send('messages');
 }
 
 /** Opens the LISTEN connection once per process (reopened on the next subscription if it drops). */
