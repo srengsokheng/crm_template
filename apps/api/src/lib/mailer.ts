@@ -197,6 +197,34 @@ export function passwordChangedMail(o: { to: string; name: string; url: string }
   };
 }
 
+/** Security notice: two-step sign-in was turned on or off (by the person, or by an admin for them). */
+export function twoStepMail(o: { to: string; name: string; on: boolean; by?: string; url: string }): Mail {
+  const what = o.on ? 'turned on' : 'turned off';
+  return {
+    to: o.to, subject: `Two-step sign-in was ${what} for your Acme CRM account`,
+    ...layout({
+      heading: `Two-step sign-in was ${what}`,
+      lines: [`Hi ${o.name},`, o.on ? 'From now on, signing in needs a code from your authenticator app after your password. Keep your recovery codes in a safe place: they let you in if you lose your phone.'
+        : `${o.by ? `${o.by} turned it off for you. ` : ''}Your password alone is enough to sign in now. You can turn it on again in Settings → Your account.`],
+      button: { label: 'Open your account settings', url: o.url },
+      footer: 'If you didn’t expect this, change your password now and tell your workspace admin.',
+    }),
+  };
+}
+
+/** Security notice: someone keeps typing wrong passwords (lib/signInLimit.ts). */
+export function wrongPasswordsMail(o: { to: string; name: string; tries: number; url: string }): Mail {
+  return {
+    to: o.to, subject: 'Someone is trying to sign in to your Acme CRM account',
+    ...layout({
+      heading: 'Too many wrong passwords',
+      lines: [`Hi ${o.name},`, `Someone typed a wrong password for this account ${o.tries} times. Signing in is paused for a few minutes on browsers you haven't used before. Nobody got in.`],
+      button: { label: 'Reset your password', url: o.url },
+      footer: 'If it was you and you forgot your password, choose a new one with the button above: you can sign in right away. If it wasn’t you, make sure your password is long and not used anywhere else.',
+    }),
+  };
+}
+
 /** Sent to the NEW address: confirm it to switch the sign-in email. */
 export function emailChangeMail(o: { to: string; name: string; url: string }): Mail {
   return {

@@ -802,6 +802,23 @@ and expects each to be noticed. A new setting that can be wrong on a server belo
   time for 30 days; details can hold customers' data and stay in the log. `lib/safeUrl.ts` keeps tokens and searches out
   of the log: don't log addresses, bodies or email addresses in another way.
 
+**Wrong passwords** (`lib/signInLimit.ts`, migration 0053): on top of 10 sign-ins a minute per address, 10 wrong passwords
+for one account in 15 minutes pause it until the 15 minutes are over, whatever address they come from. Addresses without an
+account behave the same. A browser the person signed in with before (cookie `crm_browser`, 180 days) has its own count, so a
+stranger can't keep them out; the reset link lets them in at once; open sessions go on. The owner gets one email a day about
+it. Every place that asks for a password goes through `tryPassword()`: sign-in, joining by invitation, changing the password
+or the email. Use it for new ones too.
+
+**Two-step sign-in** (`lib/twoStep.ts`, `lib/totp.ts`, migration 0054): everyone can turn it on for themselves under Settings →
+Your account: after the password, a 6-digit code from an authenticator app (RFC 6238), or one of ten recovery codes that work
+once. The password is checked first; only then the answer is `TWO_STEP_NEEDED` and the page sends both again, so there is no
+half-signed-in session. Any new way to get a session must call `requireSecondStep()` after the password. Each code works once;
+after 10 wrong codes in a day the account waits, or resets the password. "Don't ask again on this browser" lasts 30 days
+(`known_browsers.trusted_until`) and ends when the password changes or the person signs out everywhere else. A password reset
+doesn't turn it off. An admin can turn it off for someone who lost everything, but only when this is their only workspace:
+otherwise one workspace's admin could weaken the way into another. For the rest there is `apps/api/src/twoStepOff.ts` on the
+server (`docs/DEPLOY.md`). The secrets are encrypted with `SECRETS_KEY`; if that key is lost, recovery codes still work.
+
 **Who may see what** (rules that are easy to break; most are checked by `apps/api/test/access-matrix.test.ts`):
 - That test finds every route by itself and calls it signed out, without the CSRF header, as another workspace's admin, with
   nonsense, as someone without any permission, as someone who sees only their own records, and as a viewer. A new route is
