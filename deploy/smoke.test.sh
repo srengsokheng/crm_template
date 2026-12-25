@@ -38,6 +38,7 @@ for i in $(seq 1 30); do
   if dc up -d caddy >"$W/quiet" 2>&1; then break; fi
   if ! grep -qE 'address already in use|port is already allocated' "$W/quiet" || [ "$i" = 30 ]; then cat "$W/quiet"; exit 1; fi
   echo "Port 80 or 443 is taken, waiting:"; { sudo -n ss -Htanp '( sport = :80 or sport = :443 )' || ss -Htan '( sport = :80 or sport = :443 )'; } 2>/dev/null || true
+  dc rm -sf caddy >/dev/null 2>&1   # started again, some versions of Docker leave it without ports
   sleep 2
 done
 for _ in $(seq 1 60); do dc cp caddy:/data/caddy/pki/authorities/local/root.crt "$W/ca.crt" >/dev/null 2>&1 && break; sleep 1; done
@@ -77,6 +78,9 @@ docker run -d --rm --name $COMPOSE_PROJECT_NAME-other -p 443:443 --entrypoint sl
 if dc up -d --force-recreate --no-deps caddy >"$W/quiet" 2>&1; then echo 'The port should have been taken'; exit 1; fi
 expect 1 'Does another web server (nginx, Apache) use port 80 or 443?'
 docker rm -f $COMPOSE_PROJECT_NAME-other >/dev/null
+printf 'services:\n  caddy:\n    ports: !reset []\n' >closed.yml
+quiet docker compose -f docker-compose.prod.yml -f closed.yml up -d --force-recreate --no-deps caddy
+expect 1 "“caddy” runs, but Docker didn't open port 80 for it"
 if (cd "$W" && mv .env env && AT='' bash deploy/smoke.sh >"$W/said"); then echo 'Without .env it should stop'; exit 1; fi
 grep -q 'There is no .env here' "$W/said"; mv env .env
 echo 'All good'
