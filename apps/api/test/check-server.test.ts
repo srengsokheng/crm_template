@@ -1,3 +1,4 @@
+import { setTimeout } from 'node:timers/promises';
 /** What deploy/smoke.sh is told by the CRM itself after a deployment; the script is tested by deploy/smoke.test.sh. */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { checkServer } from '../src/checkServer.ts';
@@ -41,6 +42,15 @@ describe('the check after a deployment', () => {
     await pool.query(`INSERT INTO server_heartbeats VALUES ('worker', now() - interval '1 hour')`);
     expect(await said('bad')).toContain('Background work has stopped');
     expect(await said('ok')).not.toContain('Background work runs');
+  });
+
+  it('gives background work a moment to show itself after a start', async () => {
+    const worker = async () => (await checkServer(new Date(), 5000)).map(([, text]) => text).filter((t) => t.startsWith('Background work'));
+    for (const old of ['DELETE FROM server_heartbeats', `UPDATE server_heartbeats SET at = now() - interval '1 hour'`]) { // a new server, one that was off
+      await pool.query(old);
+      const [found] = await Promise.all([worker(), setTimeout(700).then(() => pool.query(`INSERT INTO server_heartbeats VALUES ('worker', now()) ON CONFLICT (key) DO UPDATE SET at = now()`))]);
+      expect(found).toEqual(['Background work runs']);
+    }
   });
 
   it('tells how the backups are', async () => {

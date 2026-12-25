@@ -4,6 +4,7 @@
  */
 import { constants } from 'node:fs';
 import { access, readdir } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { config } from './config.ts';
 import { q, q1, sql } from './db/index.ts';
@@ -14,7 +15,8 @@ import { serverState } from './lib/monitor.ts';
 
 export type Finding = ['ok' | 'warn' | 'bad', string];
 
-export async function checkServer(now = new Date()): Promise<Finding[]> {
+/** With `patience` (in ms) background work gets that long to show itself: right after a start it needs a second or two. */
+export async function checkServer(now = new Date(), patience = 0): Promise<Finding[]> {
   const out: Finding[] = [];
   const say = (level: Finding[0], text: string) => { out.push([level, text.replace(/\s+/g, ' ')]); };
 
@@ -25,7 +27,11 @@ export async function checkServer(now = new Date()): Promise<Finding[]> {
   else if (missing.length) say('bad', `The database lacks ${missing.length} migrations of this version, first ${missing.sort()[0]}. The log says why.`);
   else say('ok', `Database up to date (${applied.at(-1)})`);
 
-  const s = await serverState(now);
+  let s = await serverState(now);
+  for (const end = Date.now() + patience; (!s.workerAt || s.problems.some((p) => p.key === 'worker')) && Date.now() < end;) {
+    await sleep(500);
+    s = await serverState(now);
+  }
   if (!s.workerAt) say('bad', 'Background work has not started: no reminders, emails or automation');
   for (const p of s.problems) say(p.key === 'worker' || p.key === 'disk' ? 'bad' : 'warn', `${p.title}. ${p.text}`);
   if (s.workerAt && !s.problems.some((p) => p.key === 'worker')) say('ok', 'Background work runs');
@@ -60,6 +66,6 @@ export async function checkServer(now = new Date()): Promise<Finding[]> {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   try {
-    for (const [level, text] of await checkServer()) console.log(`${level}\t${text}`);
+    for (const [level, text] of await checkServer(new Date(), 15_000)) console.log(`${level}\t${text}`);
   } finally { await pool.end(); }
 }
