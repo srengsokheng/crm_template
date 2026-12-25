@@ -63,7 +63,8 @@ describe('the background worker', () => {
     const again = startWorker(quiet().log, []); await again(); // back to normal for the other tests
   });
 
-  it('makes the process start again when one step hangs for 20 minutes', async () => {
+  it('makes the process start again when one step hangs for 20 minutes, even when the database doesn’t answer', () => {
+    const never = vi.spyOn(pool, 'query').mockImplementation(() => new Promise(() => {}));
     vi.useFakeTimers({ toFake: ['setInterval', 'setTimeout', 'Date'] });
     const fatal: string[] = []; let exits = 0;
     const stop = startMonitor({ info: () => {}, error: () => {}, fatal: (m) => { fatal.push(m); } }, () => { exits++; });
@@ -74,7 +75,8 @@ describe('the background worker', () => {
       vi.advanceTimersByTime(7 * MIN);
       expect(exits).toBe(1);
       expect(fatal[0]).toContain('stuck at "jobs"');
-    } finally { stop(); vi.useRealTimers(); }
+      expect(never).toHaveBeenCalled();
+    } finally { stop(); vi.useRealTimers(); never.mockRestore(); }
   });
 
   it('counts as alive when it showed itself in the last 10 minutes, or the server has just started', async () => {

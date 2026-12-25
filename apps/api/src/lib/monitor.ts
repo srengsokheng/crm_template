@@ -33,7 +33,7 @@ let written = 0;
 export function beat(step: string): void {
   const now = Date.now();
   doing = { step, since: now };
-  if (now - written < 20_000) return;
+  if (Math.abs(now - written) < 20_000) return; // abs: the clock can be set back
   written = now;
   q(sql`INSERT INTO server_heartbeats (key, at) VALUES ('worker', now()) ON CONFLICT (key) DO UPDATE SET at = now()`).catch(() => { written = 0; });
 }
