@@ -777,7 +777,8 @@ without it production refuses to store them. Keep a copy of `.env` away from the
 the bots.
 
 **Backups** (`deploy/backup.sh`; for operators: “Backups” in `docs/DEPLOY.md`):
-- The `backup` service of `docker-compose.prod.yml` uses the `postgres:16` image, so `pg_dump` always fits the server.
+- The `backup` service of `docker-compose.prod.yml` uses `deploy/backup.Dockerfile` (`postgres:16`, so `pg_dump` fits the
+  server, plus rclone).
   Upgrading PostgreSQL means changing both. It looks every minute whether a backup is due (`due`): none since the last
   `BACKUP_TIME`, or the database or the folder doesn't know the newest one (after a restore, on a new server).
 - The dump and `rows.tsv` (per table: number of rows and a sum over their content) are taken from one snapshot. The dump
@@ -785,6 +786,10 @@ the bots.
 - Attachments never change once stored, so there is one copy in `files/`; those deleted in the CRM move to
   `files-deleted/<backup>` until no older backup needs them. Files the database still refers to are never moved there.
 - A restore loads into `crm_restoring` and then swaps the names; the old database stays as `crm_before_<date>`.
+- Optional copy in S3-compatible storage (`BACKUP_S3_*`): rclone encrypts everything with `BACKUP_PASSPHRASE` first. Only
+  the newest backup goes there, with the attachments in its `files.txt`; `info.txt` goes last and marks it complete. The
+  same rules delete old ones, judged by what is there, then attachments that no `files.txt` lists. It runs after the
+  backup and never makes it fail; `server_backups.copied_at`/`copy_error` (migration 0050) say how it went.
 - Each try is a row in `server_backups` (migration 0049). `lib/backups.ts` shows it (`GET /settings/backups`) and warns:
   worker, every 10 minutes, notification + email once a day while there is no good backup for 26 hours. The server is
   not a workspace, so only admins of the first workspace see and get this. Only with `NODE_ENV=production`.

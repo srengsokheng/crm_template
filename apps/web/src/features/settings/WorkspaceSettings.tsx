@@ -124,14 +124,15 @@ function FileStorage() {
   );
 }
 
-type BackupStatus = 'ok' | 'waiting' | 'failed' | 'late' | 'missing' | 'off';
+type BackupStatus = 'ok' | 'waiting' | 'failed' | 'late' | 'not_copied' | 'missing' | 'off';
 interface BackupInfo {
   shown: boolean; status: BackupStatus; error: string | null; coversFiles: boolean;
+  copy: { lastAt: string | null; error: string | null; late: boolean } | null;
   last: { name: string; finishedAt: string; dumpBytes: number; files: number; missingFiles: number; kept: number } | null;
 }
 const BACKUP_BADGE: Record<BackupStatus, { tone: 'green' | 'amber' | 'red' | 'slate'; label: string }> = {
   ok: { tone: 'green', label: 'Working' }, waiting: { tone: 'slate', label: 'Starting' }, failed: { tone: 'amber', label: 'Last try failed' },
-  late: { tone: 'red', label: 'Not working' }, missing: { tone: 'amber', label: 'Files missing' }, off: { tone: 'slate', label: 'Turned off' },
+  late: { tone: 'red', label: 'Not working' }, not_copied: { tone: 'red', label: 'Not copied' }, missing: { tone: 'amber', label: 'Files missing' }, off: { tone: 'slate', label: 'Turned off' },
 };
 
 /** How the server's daily backup goes. Only the server's first workspace sees it; it is made by deploy/backup.sh. */
@@ -153,7 +154,11 @@ function Backups() {
               It was restored once and every row compared. {number(b.last.kept)} {b.last.kept === 1 ? 'backup is' : 'backups are'} kept.</p>
           )}
           {!b.coversFiles && <p>Attachments are in S3 and not part of the backup. Turn on versioning for the bucket.</p>}
-          <p className="text-xs text-muted">Backups are on the server itself, so copy them to another place too: a broken disk takes both along. How to do that and how to restore: “Backups” in docs/DEPLOY.md.</p>
+          {b.copy && (b.copy.lastAt
+            ? <p>Last encrypted copy in the cloud storage: <span className="font-medium">{dateTime(b.copy.lastAt)}</span> ({relative(b.copy.lastAt)}).</p>
+            : <p>There is no copy in the cloud storage yet.</p>)}
+          {b.copy?.error && <p className={`break-words ${b.copy.late ? 'font-medium text-rose-700 dark:text-rose-300' : ''}`}>The newest backup could not be copied there: {b.copy.error}</p>}
+          <p className="text-xs text-muted">{b.copy ? 'Keep BACKUP_PASSPHRASE somewhere other than on the server: without it, nobody can open the copies.' : 'Backups are on the server itself, so copy them to another place too: a broken disk takes both along.'} How to do that and how to restore: “Backups” in docs/DEPLOY.md.</p>
         </div>
       )}
     </Card>

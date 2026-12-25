@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # Tests of backup.sh against a real PostgreSQL, in databases and folders of its own. From the repository's folder:
-#   docker run --rm --network <db's network> -e PGHOST=db -e PGUSER=crm -e PGPASSWORD=crm --tmpfs /small:size=200k \
-#     -v "$PWD":/repo:ro postgres:16 bash /repo/deploy/backup.test.sh
+#   docker build -t acme-crm-backup -f deploy/backup.Dockerfile deploy
+#   docker run --rm --init --network <db's network> -e PGHOST=db -e PGUSER=crm -e PGPASSWORD=crm --tmpfs /small:size=200k \
+#     -v "$PWD":/repo:ro acme-crm-backup bash /repo/deploy/backup.test.sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 export PGDATABASE=crm_script_test
 W=$(mktemp -d); export BACKUP_DIR=${W:?}/backups FILES_DIR=${W:?}/files BACKUP_SPARE_BYTES=1000000 SECRETS_KEY=one BACKUP_TIME=02:00 TZ=Asia/Phnom_Penh
-unset PGDATA FILES_STORAGE BACKUP_KEEP_DAYS
+unset PGDATA FILES_STORAGE BACKUP_KEEP_DAYS BACKUP_S3_BUCKET
 sql() { psql -XqAt -v ON_ERROR_STOP=1 "$@"; }
 script() { bash "$here/backup.sh" "$@"; }
 drop_all() { sql -d postgres -c "SELECT format('DROP DATABASE %I WITH (FORCE);', datname) FROM pg_database WHERE datname LIKE 'crm\_script\_test%'" | sql -d postgres; }
-trap 'drop_all; rm -rf "${W:?}"' EXIT
+trap 'drop_all; storage_off; rm -rf "${W:?}"' EXIT
 n=0; failed=0
 ok() { n=$((n + 1)); echo "ok   $1"; }
 bad() { n=$((n + 1)); failed=$((failed + 1)); echo "FAIL $1"; printf '%s\n' "$2" | sed 's/^/       /'; }
@@ -25,6 +26,11 @@ last_row() { sql -c "SELECT $1 FROM server_backups ORDER BY id DESC LIMIT 1"; }
 databases() { sql -d postgres -c "SELECT datname FROM pg_database WHERE datname LIKE 'crm\_script\_test%' ORDER BY 1" | tr '\n' ' '; }
 attach() { mkdir -p "$FILES_DIR/$(dirname "$1")"; printf '%s' "$2" > "$FILES_DIR/$1"
   sql -c "INSERT INTO attachments (workspace_id, entity_type, entity_id, file_name, content_type, size_bytes, sha256, storage_key) VALUES ($WS, 'deal', 1, 'x', 'text/plain', 1, '', '$1')"; }
+
+# A real S3 server for the copy, with its files in $W/s3.
+storage_on() { rclone serve s3 --dir-cache-time 1ms --addr 127.0.0.1:9000 --auth-key key,secret "$W/s3" > "$W/s3.log" 2>&1 & storage=$!
+  for _ in $(seq 1 50); do if (exec 3<>/dev/tcp/127.0.0.1/9000) 2>/dev/null; then return; fi; sleep 0.1; done; echo 'The S3 server did not start'; cat "$W/s3.log"; exit 1; }
+storage_off() { if [ -n "${storage:-}" ]; then kill "$storage" 2>/dev/null || true; wait "$storage" 2>/dev/null || true; storage=''; fi; }
 
 drop_all; sql -d postgres -c "CREATE DATABASE $PGDATABASE"; mkdir -p "$FILES_DIR"
 is 'not due before the CRM has made its tables' "$(is_due)" no
@@ -107,6 +113,51 @@ is 'the database as it was is still there' "$(sql -d "$OLD" -c 'SELECT count(*) 
 is 'new rows get new numbers' "$(sql -c "INSERT INTO contacts (workspace_id, first_name) VALUES ($WS, 'New') RETURNING id > 5000")" t
 is 'a backup is due at once after a restore' "$(is_due)" due
 says 'warns when the secrets key is another one' 'SECRETS_KEY in .env is not the one' 1 env SECRETS_KEY=two bash "$here/backup.sh" restore "$A"
+
+# ── The encrypted copy in cloud storage ──
+says 'without cloud storage nothing is copied' 'No cloud storage is set up' 1 bash "$here/backup.sh" restore fetch
+is 'and it is not tried' "$(if script copy_due; then echo due; else echo no; fi)" no
+mkdir -p "$W/s3/bucket"; storage_on
+export BACKUP_S3_BUCKET=bucket BACKUP_S3_PREFIX=shop BACKUP_S3_ENDPOINT=http://127.0.0.1:9000 BACKUP_S3_ACCESS_KEY_ID=key BACKUP_S3_SECRET_ACCESS_KEY=secret BACKUP_PASSPHRASE=short
+cloud=$W/s3/bucket/shop; in_cloud() { find "$cloud" -mindepth 2 -maxdepth 2 -name 'info.txt*' -printf '%h\n' 2>/dev/null | xargs -r -n 1 basename | sort | tr '\n' ' '; }
+copy_row() { sql -c "SELECT ok || ' ' || (copied_at IS NOT NULL) || ' ' || coalesce(left(copy_error, $1), '-') FROM server_backups ORDER BY id DESC LIMIT 1"; }
+sleep 1; says 'a backup is fine even when it cannot be copied' 'The copy to the cloud storage FAILED: BACKUP_PASSPHRASE' 0 script backup
+is 'nothing leaves the server without a good passphrase' "$(find "$W/s3" -type f | wc -l)" 0
+is 'tells the CRM why' "$(copy_row 17)" 'true false BACKUP_PASSPHRASE'
+is 'waits an hour after a failure' "$(if script copy_due; then echo due; else echo no; fi)" no
+export BACKUP_PASSPHRASE='a long passphrase, with "signs" & $x'
+touch -d '61 minutes ago' "$BACKUP_DIR/.copy-failed"; is 'then tries again' "$(if script copy_due; then echo due; else echo no; fi)" due
+says 'copies the newest backup' 'is in the cloud storage too, encrypted' 0 script copy
+D=$(newest)
+is 'only that one, with the attachments it needs' "$(in_cloud)$(find "$cloud/files" -type f | wc -l)" "$D 3"
+is 'tells the CRM' "$(copy_row 9)" 'true true -'
+is 'not tried again' "$(if script copy_due; then echo due; else echo no; fi)" no
+is 'nothing in it can be read' "$(grep -rlaE 'first file|Angkor|PGDMP|contacts|sha256|Sok' "$W/s3" | wc -l)" 0
+sleep 1; attach "$WS/five" 'fifth file'; sql -c "DELETE FROM attachments WHERE storage_key = '$WS/three'"; rm "${FILES_DIR:?}/${WS:?}/three"
+storage_off; says 'storage that is off is no reason to fail either' 'cannot be reached: connection refused' 0 env RCLONE_RETRIES=1 RCLONE_LOW_LEVEL_RETRIES=1 bash "$here/backup.sh" backup
+storage_on; says 'another passphrase is noticed' 'made with another BACKUP_PASSPHRASE' 1 env BACKUP_PASSPHRASE='quite another passphrase' bash "$here/backup.sh" copy
+says 'a wrong key too' 'refuses the key' 1 env BACKUP_S3_SECRET_ACCESS_KEY=no bash "$here/backup.sh" copy
+says 'and a wrong bucket' 'has no bucket "other"' 1 env BACKUP_S3_BUCKET=other bash "$here/backup.sh" copy
+is 'before anything is mixed up' "$(in_cloud)" "$D "
+E=$(newest); mkdir -p "$cloud/2026-01-01_000000"; echo x > "$cloud/2026-01-01_000000/database.dump.bin"
+says 'copies the next one' 'is in the cloud storage too' 0 script copy
+is 'keeps what an older one needs, removes copies that broke off' "$(ls "$cloud" | tr '\n' ' ')$(find "$cloud/files" -type f | wc -l)" "$D $E files 4"
+mv "$BACKUP_DIR" "$W/lost"; rm -r "${FILES_DIR:?}/${WS:?}"
+says 'a new server: says where to get one' 'restore fetch' 0 script restore
+says 'gets the newest' "restore $E" 0 script restore fetch
+says 'the wrong passphrase gets nothing' 'must be the one it was made with' 1 env BACKUP_PASSPHRASE='quite another passphrase' bash "$here/backup.sh" restore fetch "$D"
+says 'or another one by its name' "restore $D" 0 script restore fetch "$D"
+says 'refuses a name that is not there' 'There is no backup' 1 script restore fetch 2020-01-01_000000
+is 'they are the same as they were' "$(cd "$W/lost" && sha256sum "$D"/* "$E"/*)" "$(cd "$BACKUP_DIR" && sha256sum "$D"/* "$E"/*)"
+says 'restores it' 'Attachments: 3 put back.' 0 script restore "$D" --yes
+is 'with its attachments' "$(cat "$FILES_DIR/$WS/"{one,two,three}; ls "$FILES_DIR/$WS" | wc -l)" 'first filesecond filethird file3'
+for d in $(seq 1 90); do name=$(date -u -d "$d days ago" +%F)_190000; cp -r "$cloud/$D" "$cloud/$name"; done; echo x > "$cloud/files/$WS/orphan.bin"
+mkdir "$W/bin"; printf '#!/bin/sh\nif [ "$1" = copy ]; then flock -n "$BACKUP_DIR/.lock" echo free || echo held; fi >> "%s/lock"\nexec %s "$@"\n' "$W" "$(command -v rclone)" > "$W/bin/rclone"; chmod +x "$W/bin/rclone"
+sleep 1; says 'copies the next one and cleans up' 'is in the cloud storage too, encrypted.' 0 env PATH="$W/bin:$PATH" bash "$here/backup.sh" backup
+is 'a restore need not wait for the copy' "$(sort -u "$W/lock")" free
+is 'old ones are deleted by the same rules' "$(n=$(in_cloud | wc -w); if [ "$n" -ge 20 ] && [ "$n" -le 26 ]; then echo yes; else in_cloud; fi)" yes
+is 'and attachments no backup needs' "$(ls "$cloud/files/$WS" | tr '\n' ' ')" 'five.bin one.bin three.bin two.bin '
+storage_off; unset BACKUP_S3_BUCKET
 
 # ── Deleting old ones: daily for 14 days, then the last of each week for 8 weeks; never the newest three ──
 rm -rf "${BACKUP_DIR:?}"/20* "${BACKUP_DIR:?}/files-deleted"

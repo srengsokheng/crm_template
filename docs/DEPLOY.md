@@ -43,17 +43,64 @@ admins of the first workspace get a notification and an email, every day until i
 
 1. **Keep `.env` somewhere else**, e.g. in your password manager. It is not in the backup on purpose: `SECRETS_KEY`
    opens the channel tokens (Telegram, Meta) in the database, so the two shouldn't lie together. Without it you only
-   have to connect the channels again; everything else can be restored.
-2. **Copy `backups/` to another place**: a broken disk or a deleted server takes the backups on it along. For example
-   every morning from a computer or NAS in the office (cron; the folder belongs to root and holds all customer data, so
-   keep the copy as safe as the server):
+   have to connect the channels again; everything else can be restored. (A copy in cloud storage does need its
+   `BACKUP_PASSPHRASE`, see below.)
+2. **Have a copy in another place**: a broken disk or a deleted server takes the backups on it along. Set up the copy in
+   cloud storage (below), or copy the `backups/` folder yourself.
+
+### A copy in cloud storage
+
+Any S3-compatible storage works (Cloudflare R2, Backblaze B2, Amazon S3, MinIO, …). Everything is encrypted on your
+server before it leaves; the storage company can't read it. The copy is made after each backup and tried again every
+hour when it fails; when the newest copy is more than a day old, the admins are warned like above.
+
+1. Create a **private** bucket, and an access key that may only read and write this bucket.
+2. Make a passphrase and **save it in your password manager. Without it nobody can open the copies, not even you:**
 
    ```bash
-   rsync -a --rsync-path="sudo rsync" you@your-server:crm_template/backups/ ./crm-backups/
+   openssl rand -hex 24
    ```
 
-   (Without `--delete`, so that a mistake on the server doesn't empty the copy too; delete old folders there now and
-   then.) Or set `BACKUP_DIR` to a folder on another disk or a mounted network drive.
+3. Fill these in in `.env`:
+
+   ```bash
+   BACKUP_PASSPHRASE=…
+   BACKUP_S3_ENDPOINT=https://…
+   BACKUP_S3_BUCKET=…
+   BACKUP_S3_ACCESS_KEY_ID=…
+   BACKUP_S3_SECRET_ACCESS_KEY=…
+   ```
+
+   `BACKUP_S3_REGION` (default `us-east-1`) is `auto` for R2 and the bucket's region for B2 and Amazon. For Amazon, leave
+   the endpoint out. Use another `BACKUP_S3_PREFIX` (default `crm`) for each server that shares a bucket.
+
+4. Start it, and look a few minutes later at Settings → Workspace → Backups, or at the log:
+
+   ```bash
+   docker compose -f docker-compose.prod.yml up -d --build
+   ```
+
+   ```bash
+   docker compose -f docker-compose.prod.yml logs --tail 20 backup
+   ```
+
+Only the newest backup is copied each time, and attachments once. Old copies are deleted by the same rules as on the
+server. Whoever breaks into the server can also delete the copies: turn on versioning or object lock for the bucket if
+your storage has it.
+
+### Copying the folder yourself
+
+For example every morning from a computer or NAS in the office (cron; the folder belongs to root, is **not encrypted**
+and holds all customer data, so keep the copy as safe as the server):
+
+```bash
+rsync -a --rsync-path="sudo rsync" you@your-server:crm_template/backups/ ./crm-backups/
+```
+
+(Without `--delete`, so that a mistake on the server doesn't empty the copy too; delete old folders there now and then.)
+Or set `BACKUP_DIR` to a folder on another disk or a mounted network drive.
+
+### Settings and daily use
 
 | Setting in `.env` | Default | |
 |---|---|---|
@@ -101,11 +148,16 @@ docker compose -f docker-compose.prod.yml up -d
 - Names are the time in UTC; the list also shows your `BACKUP_TIMEZONE`.
 - Only attachments got lost? `… run --rm restore files` puts back the missing ones, also while the CRM runs.
 
-**On a new server:** do steps 1–2 of “First install” with your old `.env`, copy the `backups` folder into
-`crm_template/`, and then:
+**On a new server:** do steps 1–2 of “First install” with your old `.env`, and start the database. Then either copy the
+`backups` folder into `crm_template/`, or get the newest backup from the cloud storage (second command; it prints the
+name). Put it back and start the CRM:
 
 ```bash
 docker compose -f docker-compose.prod.yml up -d db
+```
+
+```bash
+docker compose -f docker-compose.prod.yml run --rm restore fetch
 ```
 
 ```bash
@@ -195,11 +247,14 @@ tools (`pg_dump`) of your server's version. The database user must be allowed to
 PGHOST=… PGUSER=… PGPASSWORD=… PGDATABASE=crm FILES_DIR=/path/to/data/files BACKUP_DIR=/var/backups/crm bash deploy/backup.sh backup
 ```
 
+For the copy in cloud storage, also set `BACKUP_PASSPHRASE` and `BACKUP_S3_*` there and in the CRM's environment, and
+install [rclone](https://rclone.org/downloads/).
+
 ## Security checklist
 
 - [ ] `.env` is only on the server (`chmod 600 .env`), never in git.
 - [ ] `SIGNUP` is `first` or `closed` (default `first`).
 - [ ] The app's port 3000 is not published; only Caddy (80/443) is.
-- [ ] **Settings → Workspace → Backups** says “Working”, `backups/` is copied to another place every day, and a restore
+- [ ] **Settings → Workspace → Backups** says “Working”, there is a copy in another place (cloud storage or your own), and a restore
       has been tried once on another computer.
 - [ ] `.env` (with `SECRETS_KEY`) is saved somewhere other than the server and the backups.
