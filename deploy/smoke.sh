@@ -96,7 +96,8 @@ RUNNING=1
 for s in db app caddy backup; do
   id=$(dc ps -aq "$s" 2>/dev/null | head -n 1)
   state=$([ -n "$id" ] && docker inspect -f '{{.State.Status}} {{.RestartCount}}' "$id" 2>/dev/null || echo 'missing 0')
-  if [ "${state% *}" != running ]; then bad "“$s” does not run (${state% *}). Its log: docker compose -f docker-compose.prod.yml logs --tail 50 $s"; RUNNING=
+  if [ "$s ${state% *}" = 'caddy created' ]; then bad '“caddy” could not start. Does another web server (nginx, Apache) use port 80 or 443? See: sudo ss -ltnp'; RUNNING=
+  elif [ "${state% *}" != running ]; then bad "“$s” does not run (${state% *}). Its log: docker compose -f docker-compose.prod.yml logs --tail 50 $s"; RUNNING=
   elif [ "${state#* }" -gt 2 ]; then warn "“$s” had to be started again ${state#* } times. Its log says why"; fi
 done
 [ -n "$RUNNING" ] && ok 'All four parts run'

@@ -15,6 +15,7 @@ quiet() { "$@" >"$W/quiet" 2>&1 || { cat "$W/quiet"; return 1; }; }
 finish() {
   local status=$?
   if [ $status != 0 ]; then echo FAILED; dc ps -a || true; dc logs --tail 30 app caddy backup || true; fi
+  docker rm -f $COMPOSE_PROJECT_NAME-other >/dev/null 2>&1 || true
   dc --profile restore down -v --timeout 2 >/dev/null 2>&1 || true
   docker run --rm -v "${W:?}":/w --entrypoint rm postgres:16 -rf /w/backups || true   # made by root in the container
   cd /; rm -rf "${W:?}"
@@ -31,7 +32,14 @@ expect() {
 step() { echo "── $*"; }
 
 step 'A new install works, and says what is left to do'
-quiet dc build -q backup; quiet dc up -d db app caddy backup
+quiet dc build -q backup; quiet dc up -d db app backup
+# Something else on a CI machine can hold the ports for a moment: say what, and wait for it.
+for i in $(seq 1 30); do
+  if dc up -d caddy >"$W/quiet" 2>&1; then break; fi
+  if ! grep -qE 'address already in use|port is already allocated' "$W/quiet" || [ "$i" = 30 ]; then cat "$W/quiet"; exit 1; fi
+  echo "Port 80 or 443 is taken, waiting:"; { sudo -n ss -Htanp '( sport = :80 or sport = :443 )' || ss -Htan '( sport = :80 or sport = :443 )'; } 2>/dev/null || true
+  sleep 2
+done
 for _ in $(seq 1 60); do dc cp caddy:/data/caddy/pki/authorities/local/root.crt "$W/ca.crt" >/dev/null 2>&1 && break; sleep 1; done
 export CURL_CA_BUNDLE=$W/ca.crt   # for “localhost” Caddy makes its own certificate
 expect 0 'It works' 'its database and background work run' 'The pages open' 'The security headers are there' 'Nothing is shown without signing in' \
@@ -65,6 +73,10 @@ quiet dc stop --timeout 5 app
 expect 1 'the CRM behind it does not' '“app” does not run (exited)'
 quiet dc stop --timeout 5 caddy
 expect 1 "The CRM can't be reached: nothing answers there" '“caddy” does not run (exited)'
+docker run -d --rm --name $COMPOSE_PROJECT_NAME-other -p 443:443 --entrypoint sleep postgres:16 300 >/dev/null
+if dc up -d --force-recreate --no-deps caddy >"$W/quiet" 2>&1; then echo 'The port should have been taken'; exit 1; fi
+expect 1 'Does another web server (nginx, Apache) use port 80 or 443?'
+docker rm -f $COMPOSE_PROJECT_NAME-other >/dev/null
 if (cd "$W" && mv .env env && AT='' bash deploy/smoke.sh >"$W/said"); then echo 'Without .env it should stop'; exit 1; fi
 grep -q 'There is no .env here' "$W/said"; mv env .env
 echo 'All good'
