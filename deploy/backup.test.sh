@@ -132,7 +132,8 @@ D=$(newest)
 is 'only that one, with the attachments it needs' "$(in_cloud)$(find "$cloud/files" -type f | wc -l)" "$D 3"
 is 'tells the CRM' "$(copy_row 9)" 'true true -'
 is 'not tried again' "$(if script copy_due; then echo due; else echo no; fi)" no
-is 'nothing in it can be read' "$(grep -rlaE 'first file|Angkor|PGDMP|contacts|sha256|Sok' "$W/s3" | wc -l)" 0
+# Only long texts: three letters turn up in encrypted data by chance.
+is 'nothing in it can be read' "$(grep -rlaE 'first file|Angkor|PGDMP|contacts|sha256|Sok [0-9]{3}' "$W/s3" | wc -l)" 0
 sleep 1; attach "$WS/five" 'fifth file'; sql -c "DELETE FROM attachments WHERE storage_key = '$WS/three'"; rm "${FILES_DIR:?}/${WS:?}/three"
 storage_off; says 'storage that is off is no reason to fail either' 'cannot be reached: connection refused' 0 env RCLONE_RETRIES=1 RCLONE_LOW_LEVEL_RETRIES=1 bash "$here/backup.sh" backup
 storage_on; says 'another passphrase is noticed' 'made with another BACKUP_PASSPHRASE' 1 env BACKUP_PASSPHRASE='quite another passphrase' bash "$here/backup.sh" copy
