@@ -1,5 +1,5 @@
 /** What deploy/smoke.sh is told by the CRM itself after a deployment; the script is tested by deploy/smoke.test.sh. */
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { checkServer } from '../src/checkServer.ts';
 import { config } from '../src/config.ts';
 import { pool } from '../src/db/pool.ts';
@@ -10,6 +10,7 @@ const backup = (ok: boolean, hoursAgo = 1) => pool.query(`INSERT INTO server_bac
   [ok, ok ? '2026-01-02_0200' : null, ok ? null : 'No space left', hoursAgo * 60]);
 
 const before = structuredClone({ backups: config.backups, signup: config.signup, secretsKey: config.secretsKey, dir: config.files.dir });
+beforeAll(async () => { await signup(); }); // before sign-up closes below
 beforeEach(async () => {
   Object.assign(config, { backups: { expected: true, copied: false }, signup: 'first', secretsKey: 'x' });
   await pool.query(`DELETE FROM server_backups; DELETE FROM server_errors; DELETE FROM jobs; DELETE FROM server_heartbeats; INSERT INTO server_heartbeats VALUES ('worker', now())`);
@@ -22,7 +23,7 @@ afterAll(async () => {
 
 describe('the check after a deployment', () => {
   it('finds nothing broken on a server that works', async () => {
-    await signup(); await backup(true);
+    await backup(true);
     expect(await said('bad')).toBe('');
     const ok = await said('ok');
     for (const t of ['Database up to date', 'Background work runs', 'Attachments can be stored', 'Last backup 2026-01-02_0200', 'Sign-up is closed']) expect(ok).toContain(t);
