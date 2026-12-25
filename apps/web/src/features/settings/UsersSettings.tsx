@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Copy, MailCheck, MailX, Plus, Trash2, UserPlus } from 'lucide-react';
+import { Copy, MailCheck, MailX, Plus, UserPlus } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api.ts';
 import { useMe, useMeta } from '../../lib/hooks.ts';
-import { Avatar, Badge, Button, Card, Checkbox, Field, IconButton, Input, Select } from '../../components/ui/primitives.tsx';
-import { Dialog } from '../../components/ui/overlays.tsx';
+import { Avatar, Badge, Button, Card, Checkbox, Field, Input, Select } from '../../components/ui/primitives.tsx';
+import { DeleteButton, Dialog } from '../../components/ui/overlays.tsx';
 import { AdminOnly } from './SettingsLayout.tsx';
 
 interface Role { id: number; name: string; isAdmin: boolean }
@@ -74,7 +74,7 @@ export function UsersSettings() {
                   <button type="button" className="text-left" onClick={() => setTeam({ id: t.id, name: t.name, memberIds: t.memberIds })}>
                     <div className="font-medium">{t.name}</div><div className="text-xs text-muted">{t.memberIds.map((id) => meta?.users.find((u) => u.id === id)?.name).filter(Boolean).join(', ') || 'No members'}</div>
                   </button>
-                  <IconButton label={`Delete ${t.name}`} onClick={() => call(() => api.del(`/teams/${t.id}`), 'Team deleted')}><Trash2 className="size-4" /></IconButton>
+                  <DeleteButton size="md" label={`Delete ${t.name}`} title={`Delete the team ${t.name}?`} description="Its people stay, but those with “team” access no longer see each other’s records through it. This can’t be undone." onDelete={() => call(() => api.del(`/teams/${t.id}`), 'Team deleted')} />
                 </li>
               ))}
             </ul>

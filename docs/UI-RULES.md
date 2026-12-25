@@ -27,15 +27,16 @@ See them all, in every state, at **`/dev/components`** (sign in; not in the menu
 | Buttons | `Button` (`primary` / default / `ghost`), `IconButton` | `IconButton` requires `label` (becomes `aria-label` + tooltip). |
 | Inputs | `Input`, `Textarea`, `Select`, `Checkbox` inside `Field` | `Field` gives the label, hint, required mark and error. |
 | Choices | `RadioGroup` (pick one, with hints), `Switch` (takes effect at once), `Checkbox` (saved with the form) | From `components/ui/controls.tsx`. |
-| Switching views | `Tabs` (underline: what a page/card shows), `Segmented` (compact either/or in a toolbar) | Both are ARIA tabs with arrow-key movement; don't hand-build tab bars. |
-| Record lists (paged) | `DataTable` + `Pagination` + `useListParams` | Filters, sort and page live in the URL. |
+| Switching views | `Tabs` (underline: what a page/card shows), `Segmented` (compact either/or in a toolbar) | Both are ARIA tabs with arrow-key movement; don't hand-build tab bars. When a page's many options would take several lines on a phone, show a `FilterSelect` there instead (`DocumentsPage`). |
+| Record lists (paged) | `DataTable` + `Pagination` + `useListParams` | Filters, sort and page live in the URL. `href` makes the first column a real link. |
 | Feeds and secondary lists | `FeedList` + `useFeed` | Newest first, "Load more", never silently cut off. See §3. |
 | Cards / sections | `Card` (`title`, `actions`) | One card per topic; `padded={false}` for lists inside. |
-| States | `Skeleton`, `EmptyState`, `ErrorState`, `Spinner` | See §5. |
-| Dialogs | `Dialog`, `ConfirmDialog`, `Drawer` | Destructive actions always go through `ConfirmDialog`. |
-| Menus / popovers | `Menu`, `Popover` | |
-| Pickers | `EntityPicker`, `MultiEntityPicker`, `UserSelect` | Async search; never a `<select>` with every record. |
-| Page title row | `PageHeader` | Title, subtitle, actions. |
+| States | `Skeleton`, `EmptyState`, `ErrorState`, `Spinner` | See §5. `EmptyState main` when it is all the page shows (its title becomes the `h1`). |
+| A customer's page that can't open | `PublicProblem` | Khmer and English; a bad link and a lost connection read differently. |
+| Dialogs | `Dialog`, `ConfirmDialog`, `Drawer` | Destructive actions always go through `ConfirmDialog`; `DeleteButton` is the bin icon that asks first. |
+| Menus / popovers | `Menu`, `Popover` | `Popover` needs a `label` (what opened, for screen readers). |
+| Pickers | `EntityPicker`, `MultiEntityPicker`, `UserSelect` | Async search; never a `<select>` with every record. A new search box with results uses `useListKeys` (arrows, Enter, screen readers). |
+| Page title row | `PageHeader` | Title, subtitle, actions. Also names the browser tab; a page without it renders `PageTitle`. |
 | Notifications | `toast.success / toast.error` (sonner) | Success after every save; errors with the API message. |
 
 If a screen needs something that isn't here, add it to `components/ui/` (with its states) instead of styling a
@@ -54,11 +55,15 @@ one-off in the feature.
   while `nextCursor` is set and nothing when it isn't. Use offset paging only where a total is shown.
 - **API rule**: an endpoint returning a list either pages (`runList`) or takes a cursor (`feedQuery`). A bare
   `LIMIT n` is only allowed when the UI says so in words (e.g. "the 5 most recent").
-- Tables scroll horizontally **inside** their card, never the page. On phones hide secondary columns with
-  `hideOnMobile`; the first column always identifies the row and links to it.
+- On phones a row is its first column with the other columns on a line under it, so nothing is out of sight; leave the
+  unimportant ones out with `hideOnMobile`, or shorten one with `onPhone`. The first column always identifies the row and
+  links to it. Other wide tables scroll **inside** their card, never the page, and can be reached with Tab.
 - Row click opens the record; checkboxes for bulk actions stop propagation. Bulk actions appear only when rows are
   selected and show how many.
-- Long text truncates with `truncate` (and a `title` when the full value matters); never let it widen the layout.
+- Long text truncates with `truncate` (and a `title` when the full value matters); never let it widen the layout. Text people
+  type may have no place to break (Khmer, long words, links): use `wrap-anywhere` where it wraps, and `min-w-0` on its column.
+- Text and a date on one line: truncate only the text and give the date `shrink-0`.
+- A menu that scrolls sideways shows the current entry (`useCurrentInView`).
 
 ## 4. Forms
 
@@ -106,6 +111,9 @@ one-off in the feature.
 - Every control has an accessible name (label, `aria-label` on icon buttons, `alt` on images; `alt=""` for decoration).
 - Visible focus on everything interactive (the default ring — don't remove outlines). Full keyboard use: Tab order
   follows the layout, Esc closes dialogs and popovers, focus returns to the trigger.
+- Motion: `styles.css` switches animations and transitions off for people who asked their device for less motion; nothing may
+  depend on one being seen.
+- The theme is set by `public/theme.js` before the first paint (dark pages never start light) and changed by `app/theme.ts`.
 - Text contrast ≥ 4.5:1 (3:1 for large text and UI borders) in both themes; never convey meaning by colour alone
   (badges have text, errors have words).
 - Content that updates by itself (inbox, toasts, upload results) is in an `aria-live` region.
@@ -128,3 +136,5 @@ one-off in the feature.
 2. Screenshots at 390 / 834 / 1440 in light and dark; no horizontal scroll.
 3. Keyboard-only pass of the new flow; axe scan clean.
 4. A Playwright test for the flow and API tests for every permission rule.
+5. A new page is in `PAGES` (or `customerPages`) of `e2e/every-page.spec.ts`, which opens every page empty and with difficult
+   data on a small phone and a tablet.

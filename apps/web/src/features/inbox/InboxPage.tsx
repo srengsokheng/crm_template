@@ -20,6 +20,7 @@ import { EntityPicker, type PickerItem } from '../../components/ui/EntityPicker.
 
 import type { ChannelKind } from '@crm/shared';
 import { CHANNEL_LABELS, isMetaKind } from '@crm/shared';
+import { PageTitle } from '../../components/ui/PageTitle.tsx';
 interface ConversationItem {
   id: number; channelKind: ChannelKind; channelName: string; kind: 'direct' | 'group'; title: string; status: 'open' | 'closed';
   unread: number; lastMessageAt: string; lastMessagePreview: string; lastDirection: 'in' | 'out';
@@ -72,6 +73,7 @@ export function InboxPage() {
       <aside className={cn('flex w-full min-w-0 flex-col border-r border-base md:w-[300px] lg:w-[340px] md:shrink-0', activeId && 'max-md:hidden')} aria-label="Conversations">
         <ConversationList activeId={activeId} />
       </aside>
+      {!activeId && <PageTitle text="Inbox" />}
       <section className={cn('flex min-w-0 flex-1 flex-col', !activeId && 'max-md:hidden')} aria-label="Conversation">
         {activeId ? <Thread key={activeId} id={activeId} /> : (
           <div className="grid flex-1 place-items-center"><EmptyState icon={<MessageCircle className="size-5" />} title="Pick a conversation" description="Messages from all your connected channels arrive here." /></div>
@@ -216,11 +218,13 @@ function Thread({ id }: { id: number }) {
   return (
     <>
       <header className="flex flex-wrap items-center gap-2 border-b border-base px-3 py-2.5 md:px-4">
+        <PageTitle text={`${d.title} · Inbox`} />
+        <h1 className="sr-only md:hidden">Inbox</h1>
         <IconButton label="Back to conversations" className="md:hidden" onClick={() => nav('/inbox')}><ArrowLeft className="size-4" /></IconButton>
         <div className="min-w-[10rem] flex-1">
           <h2 className="truncate text-[15px] font-semibold">{d.title}</h2>
           <p className="flex items-center gap-1.5 truncate text-xs text-muted">
-            <ChannelIcon kind={d.channelKind} />{d.channelName}
+            <ChannelIcon kind={d.channelKind} /><span className="truncate">{d.channelName}</span>
             {d.kind === 'group' && <Badge>Group</Badge>}
             {d.profile.username && <span>@{d.profile.username}</span>}
             {d.profile.email && <span className="truncate">{d.profile.email}</span>}
@@ -266,7 +270,7 @@ function Thread({ id }: { id: number }) {
           }}>Create contact</Button>
         )}
       </div>
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-3 py-4 md:px-6" aria-live="polite"
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-3 py-4 md:px-6" aria-live="polite" role="log" aria-label="Messages" tabIndex={0}
         onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
         {hasOlder && (
           <div className="mb-3 flex justify-center">

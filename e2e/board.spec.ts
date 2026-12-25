@@ -66,3 +66,15 @@ test('kanban: move a deal with the keyboard only (grip button, Space, arrow, Spa
   // The card's title is a plain link to the deal, not inside another button.
   await expect(col('Qualified').getByRole('link', { name: 'Keyboard deal' })).toHaveAttribute('href', /\/deals\/\d+/);
 });
+
+test('kanban: a card always shows when the next step is due, however long its subject is', async ({ page }) => {
+  await signUp(page);
+  const subject = 'Call the purchasing department about the delivery dates of the second batch';
+  const deal = await api(page, 'POST', '/deals', { title: 'Long next step', amount: '500' });
+  await api(page, 'POST', '/activities', { kind: 'call', subject, dueAt: new Date(Date.now() + 10 * 86400_000).toISOString(), links: [{ entityType: 'deal', entityId: deal.id }] });
+  await page.goto('/deals');
+  const card = page.getByRole('article').filter({ hasText: 'Long next step' });
+  await expect(card).toContainText(subject);
+  await expect(card.getByText(/^· \w{3}, \w{3} \d+$/)).toBeInViewport({ ratio: 1 });
+  await expect(card.getByTitle(subject)).toBeVisible(); // the whole subject on hover
+});

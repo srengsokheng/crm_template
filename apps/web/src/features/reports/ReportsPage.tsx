@@ -4,7 +4,7 @@ import { BarChart3, Download } from 'lucide-react';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
 import { cn } from '../../lib/cn.ts';
 import { date, money } from '../../lib/format.ts';
-import { useCan, useMe, usePipelines } from '../../lib/hooks.ts';
+import { useCan, useCurrentInView, useMe, usePipelines } from '../../lib/hooks.ts';
 import { Card, EmptyState, ErrorState, Input, PageHeader, Select, Skeleton } from '../../components/ui/primitives.tsx';
 import { MissingRates } from '../settings/MissingRates.tsx';
 import { useListParams } from '../records/list.tsx';
@@ -73,13 +73,14 @@ export function ReportsPage() {
     return String(v);
   };
   const canExport = can('deal', 'export');
+  const menu = useCurrentInView<HTMLElement>(key);
   return (
     <div>
       <PageHeader title="Reports" subtitle="Understand your pipeline and team performance" />
       <div className="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
-        <nav aria-label="Reports" className="flex gap-1 overflow-x-auto md:flex-wrap md:overflow-visible lg:flex-col lg:flex-nowrap">
+        <nav ref={menu} aria-label="Reports" className="flex gap-1 overflow-x-auto md:flex-wrap md:overflow-visible lg:flex-col lg:flex-nowrap">
           {REPORTS.map((r) => (
-            <button key={r.key} type="button" onClick={() => lp.set({ report: r.key === 'won-deals' ? null : r.key })}
+            <button key={r.key} type="button" onClick={() => lp.set({ report: r.key === 'won-deals' ? null : r.key })} aria-current={r.key === key ? 'page' : undefined}
               className={cn('whitespace-nowrap rounded-md px-3 py-2 text-left text-[13px] font-medium', r.key === key ? 'bg-brand-50 text-brand-700 dark:bg-brand-600/20 dark:text-brand-100' : 'text-muted hover:bg-[var(--surface-2)] hover:text-[var(--text)]')}>
               {r.title}
             </button>

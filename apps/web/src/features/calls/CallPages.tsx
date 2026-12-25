@@ -6,6 +6,8 @@ import { api, errorMessage } from '../../lib/api.ts';
 import { useMe } from '../../lib/hooks.ts';
 import { Button, EmptyState, ErrorState, Field, Input, Skeleton } from '../../components/ui/primitives.tsx';
 import { CallRoom } from './CallRoom.tsx';
+import { PublicProblem } from '../../components/PublicProblem.tsx';
+import { PageTitle } from '../../components/ui/PageTitle.tsx';
 import type { Transport } from './useCallRoom.ts';
 import { ct, type CustomerLanguage } from '@crm/shared';
 
@@ -27,16 +29,17 @@ export function CallPage() {
   if (call.isError) return <ErrorState message={errorMessage(call.error)} onRetry={() => call.refetch()} />;
   const c = call.data!;
   if (c.status === 'ended') {
-    return <EmptyState title="This call has ended" description={c.minutes ? `It lasted ${c.minutes} minute${c.minutes === 1 ? '' : 's'}.` : 'Nobody joined it.'}
+    return <EmptyState main title="This call has ended" description={c.minutes ? `It lasted ${c.minutes} minute${c.minutes === 1 ? '' : 's'}.` : 'Nobody joined it.'}
       action={c.activityId ? <Link className="text-brand-600 hover:underline dark:text-brand-200" to="/activities">Go to activities</Link> : undefined} />;
   }
-  return (
+  return <>
+    <PageTitle text={c.title} />
     <CallRoom transport={transport} title={c.title} myName={me?.user.name ?? 'You'} guestUrl={c.guestUrl}
       canEnd={!!me && (me.role.isAdmin || c.createdBy === me.user.id)}
       onEnd={async () => {
         try { await api.post(`/calls/${id}/end`); qc.invalidateQueries({ queryKey: ['call', id] }); toast.success('Call ended for everyone'); } catch (e) { toast.error(errorMessage(e)); }
       }} />
-  );
+  </>;
 }
 
 /** The customer's page (/join/:token): no account needed, just a name. */
@@ -45,14 +48,16 @@ export function GuestCallPage() {
   const [name, setName] = useState('');
   const info = useQuery({ queryKey: ['guest-call', token], retry: false, queryFn: async () => {
     const r = await fetch(`/api/v1/public/calls/${encodeURIComponent(token)}`);
-    if (!r.ok) throw new Error(r.status === 404 ? `${ct('km', 'callBadLink')} ${ct('en', 'callBadLink')}` : `${ct('km', 'somethingWrong')} ${ct('en', 'somethingWrong')}`);
+    if (!r.ok) throw new Error(r.status === 404 ? 'bad' : 'error');
     return (await r.json()) as { title: string; status: 'open' | 'ended'; host: string; lang: CustomerLanguage };
   } });
+  const lang = info.data?.lang ?? 'en';
   const transport = useMemo<Transport>(() => {
     const post = async (path: string, body: unknown) => {
-      const r = await fetch(`/api/v1/public/calls/${encodeURIComponent(token)}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const failed = ct(lang, 'somethingWrong');
+      const r = await fetch(`/api/v1/public/calls/${encodeURIComponent(token)}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => { throw new Error(failed); });
       const data = r.status === 204 ? null : await r.json().catch(() => null);
-      if (!r.ok) throw Object.assign(new Error(data?.error?.message ?? 'Something went wrong'), { code: data?.error?.code });
+      if (!r.ok) throw Object.assign(new Error(data?.error?.message ?? failed), { code: data?.error?.code });
       return data;
     };
     return {
@@ -61,15 +66,16 @@ export function GuestCallPage() {
       signal: (b) => post('/signal', b),
       leave: (b) => post('/leave', b),
     };
-  }, [token, name]);
+  }, [token, name, lang]);
   return (
     <main className="mx-auto min-h-screen max-w-5xl px-4 py-6">
       {info.isLoading ? <Skeleton className="h-96" />
-        : info.isError ? <EmptyState title={`${ct('km', 'callCantOpen')} · ${ct('en', 'callCantOpen')}`} description={(info.error as Error).message} />
-        : info.data!.status === 'ended' ? <EmptyState title={ct(info.data!.lang, 'callEnded')} description={ct(info.data!.lang, 'callThanks', { host: info.data!.host })} />
+        : info.isError ? <PublicProblem error={info.error} bad="callBadLink" title="callCantOpen" />
+        : info.data!.status === 'ended' ? <EmptyState main title={ct(info.data!.lang, 'callEnded')} description={ct(info.data!.lang, 'callThanks', { host: info.data!.host })} />
         : (
           <>
             <p className="mb-2 text-sm text-muted" lang={info.data!.lang === 'en' ? 'en' : 'km'}>{ct(info.data!.lang, 'callWith', { host: info.data!.host })}</p>
+            <PageTitle text={info.data!.title} company={info.data!.host} />
             <CallRoom transport={transport} title={info.data!.title} myName={name.trim() || '…'} lang={info.data!.lang}
               extra={<Field label={ct(info.data!.lang, 'callYourName')} htmlFor="guest-name" required><Input id="guest-name" autoComplete="name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} /></Field>}
               joinLabel={name.trim() ? ct(info.data!.lang, 'callJoin') : ct(info.data!.lang, 'callEnterName')} />

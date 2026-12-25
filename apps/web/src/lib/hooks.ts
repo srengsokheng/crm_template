@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api, ApiError, errorMessage } from './api.ts';
@@ -81,6 +81,21 @@ export function useLocalStorage<T>(key: string, initial: T): [T, (v: T) => void]
   });
   const set = (nv: T) => { setV(nv); try { localStorage.setItem(key, JSON.stringify(nv)); } catch { /* ignore */ } };
   return [v, set];
+}
+
+/**
+ * For a menu that scrolls sideways on phones: put the returned ref on it, and the entry with `aria-current` is scrolled
+ * into view when `current` changes. Only the menu moves, never the page.
+ */
+export function useCurrentInView<T extends HTMLElement>(current: unknown) {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    const menu = ref.current; const item = menu?.querySelector<HTMLElement>('[aria-current]');
+    if (!menu || !item) return;
+    const m = menu.getBoundingClientRect(); const i = item.getBoundingClientRect();
+    menu.scrollLeft += i.left - m.left - (m.width - i.width) / 2;
+  }, [current]);
+  return ref;
 }
 
 /** True while the media query matches (e.g. '(min-width: 768px)'); updates on resize. */

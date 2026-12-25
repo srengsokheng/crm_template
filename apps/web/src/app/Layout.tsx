@@ -8,7 +8,7 @@ import { api, ApiError, errorMessage } from '../lib/api.ts';
 import { cn } from '../lib/cn.ts';
 import { relative } from '../lib/format.ts';
 import { useCan, useMe } from '../lib/hooks.ts';
-import { Avatar, Button, IconButton, Spinner } from '../components/ui/primitives.tsx';
+import { Avatar, Button, ErrorState, IconButton, Spinner } from '../components/ui/primitives.tsx';
 import { Menu, Popover } from '../components/ui/overlays.tsx';
 import { CommandPalette } from './CommandPalette.tsx';
 import { CreateProvider, useCreate } from './create.tsx';
@@ -135,7 +135,7 @@ function Notifications() {
     else if (n.entityType && n.entityId) nav(`/${n.entityType === 'company' ? 'companies' : n.entityType + 's'}/${n.entityId}`);
   };
   return (
-    <Popover align="end" className="w-[min(22rem,calc(100vw-1rem))] p-0" trigger={
+    <Popover label="Notifications" align="end" className="w-[min(22rem,calc(100vw-1rem))] p-0" trigger={
       <IconButton label={`Notifications${data?.unread ? ` (${data.unread} unread)` : ''}`} className="relative">
         <Bell className="size-[18px]" />
         {!!data?.unread && <span className="absolute right-1.5 top-1.5 flex min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-semibold text-white">{data.unread}</span>}
@@ -206,7 +206,7 @@ function TopBar({ onSearch }: { onSearch: () => void }) {
           { label: 'Video call', icon: <Video className="size-4" />, onSelect: async () => { try { nav(`/calls/${(await startCall({})).id}`); } catch (e) { toast.error(errorMessage(e)); } } },
         ]} />
       <Notifications />
-      <Menu trigger={<button type="button" className="rounded-full" aria-label="Account menu"><Avatar name={me?.user.name} /></button>}
+      <Menu trigger={<button type="button" className="rounded-full"><Avatar name={me?.user.name} /><span className="sr-only">Account menu</span></button>}
         items={[
           { label: <div><div className="font-medium">{me?.user.name}</div><div className="text-xs text-muted">{me?.role.name}</div></div>, onSelect: () => {}, disabled: true },
           { label: 'Your account', icon: <UserCog className="size-4" />, onSelect: () => nav('/settings/account') },
@@ -226,6 +226,7 @@ function TopBar({ onSearch }: { onSearch: () => void }) {
 
 export function AppLayout() {
   const me = useMe();
+  const here = useLocation();
   const [searchOpen, setSearchOpen] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -235,17 +236,17 @@ export function AppLayout() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   if (me.isLoading) return <div className="flex min-h-dvh items-center justify-center"><Spinner /></div>;
-  if (me.error instanceof ApiError && me.error.status === 401) return <Navigate to="/login" replace />;
-  if (me.error) return <div className="p-8 text-center text-sm text-rose-600">Could not load your account: {(me.error as Error).message}</div>;
+  if (me.error instanceof ApiError && me.error.status === 401) return <Navigate to="/login" replace state={{ from: here.pathname + here.search }} />;
+  if (me.error) return <main className="p-8"><h1 className="text-center text-lg font-semibold">The CRM can’t be reached right now</h1><ErrorState message={errorMessage(me.error)} onRetry={() => me.refetch()} /></main>;
   return (
     <CreateProvider>
-      <Shell onSearch={() => setSearchOpen(true)} />
-      <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} />
+      <Shell searchOpen={searchOpen} setSearchOpen={setSearchOpen} />
     </CreateProvider>
   );
 }
 
-function Shell({ onSearch }: { onSearch: () => void }) {
+function Shell({ searchOpen, setSearchOpen }: { searchOpen: boolean; setSearchOpen: (v: boolean) => void }) {
+  const onSearch = () => setSearchOpen(true);
   const can = useCan();
   useInboxEvents(can('conversation', 'view'));
   const items = useNav();
@@ -259,6 +260,7 @@ function Shell({ onSearch }: { onSearch: () => void }) {
         </main>
       </div>
       <MobileNav items={items} />
+      <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} pages={items} />
     </div>
   );
 }

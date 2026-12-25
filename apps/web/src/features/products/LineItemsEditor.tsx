@@ -33,7 +33,7 @@ export function LineItemsEditor({ items, currency, canEdit, onSave, amountMode, 
       actions={canEdit && !editing && <Button size="sm" variant="ghost" icon={<Plus className="size-3.5" />} onClick={() => { setEditing(true); if (!rows.length) setRows([blank()]); }}>{items.length ? 'Edit' : 'Add'}</Button>}>
       {!editing ? (
         items.length ? (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={title}>
             <table className="w-full text-sm">
               <thead className="text-left text-xs text-muted"><tr><th className="px-4 py-2 font-medium">Item</th><th className="px-2 py-2 text-right font-medium">Qty</th><th className="px-2 py-2 text-right font-medium">Price</th><th className="px-4 py-2 text-right font-medium">Total</th></tr></thead>
               <tbody className="divide-y divide-[var(--border)]">

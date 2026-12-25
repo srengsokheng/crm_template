@@ -69,6 +69,7 @@ test('team comments in a chat: a colleague is asked and answers, the customer ne
   // The customer's page shows them too; a deleted one is gone everywhere.
   const contact = await api(page, 'POST', `/inbox/conversations/${id}/contact`, {});
   await asked.getByRole('button', { name: 'Delete comment' }).click();
+  await page.getByRole('dialog', { name: 'Delete this comment?' }).getByRole('button', { name: 'Delete' }).click();
   await expect(page.getByText('Comment deleted')).toBeVisible();
   await expect(asked).toHaveCount(0);
   await page.goto(`/contacts/${contact.id}`);

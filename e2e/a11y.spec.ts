@@ -80,5 +80,18 @@ test('phone layouts, dialogs and menus pass the accessibility scan', async ({ pa
     await page.getByRole('button', { name: /^Notifications/ }).click();
     await scan(page, `${theme} notifications`);
     await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+k');
+    await expect(page.getByRole('listbox', { name: 'Results' }).getByRole('option').first()).toBeVisible();
+    await scan(page, `${theme} quick search`);
+    await page.keyboard.press('Escape');
+    await page.goto('/contacts');
+    await page.getByRole('button', { name: 'Columns' }).click();
+    await scan(page, `${theme} columns menu`);
+    await page.keyboard.press('Escape');
+    await page.goto(`/deals/${s.deal.id}`);
+    await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
+    await page.getByRole('dialog').getByLabel('Company').click();
+    await expect(page.getByRole('listbox', { name: 'Results' }).getByRole('option').first()).toBeVisible();
+    await scan(page, `${theme} record picker with a chosen record`);
   }
 });

@@ -1,4 +1,3 @@
-import { useNavigate } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { FileText } from 'lucide-react';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
@@ -6,7 +5,7 @@ import { money } from '../../lib/format.ts';
 import { Card, EmptyState, PageHeader, Segmented } from '../../components/ui/primitives.tsx';
 import { RecurringList } from './Recurring.tsx';
 import { DataTable, Pagination, type Column } from '../../components/ui/DataTable.tsx';
-import { SearchBox, Toolbar, useListParams } from '../records/list.tsx';
+import { FilterSelect, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
 import { dateOnly, DocStatus, docTitle, type DocKind } from './common.tsx';
 
 interface Row {
@@ -28,7 +27,6 @@ const VIEWS: Record<string, { label: string; params: Record<string, string> }> =
 
 /** Every quote and invoice the user can see (through their deals), with money still owed. */
 export function DocumentsPage() {
-  const nav = useNavigate();
   const lp = useListParams({ sort: '-createdAt' });
   const view = VIEWS[lp.get('view')] ? lp.get('view') : 'all';
   const params = { ...lp.params, view: undefined, ...VIEWS[view].params };
@@ -36,9 +34,9 @@ export function DocumentsPage() {
   const t = q.data?.totals;
   const base = q.data?.baseCurrency ?? 'USD';
   const cols: Column<Row>[] = [
-    { key: 'number', header: 'Document', sortKey: 'number', cell: (r) => (
+    { key: 'number', header: 'Document', sortKey: 'number', className: 'max-md:max-w-0', cell: (r) => (
       <div>
-        <div className="font-medium">{docTitle(r)}</div>
+        <div className="truncate font-medium">{docTitle(r)}</div>
         <div className="truncate text-xs text-muted">{r.dealTitle}</div>
         {/* Phones: the amount and status columns are hidden, so show them here. */}
         <div className="mt-1 flex flex-wrap items-center gap-2 md:hidden">
@@ -54,6 +52,7 @@ export function DocumentsPage() {
       cell: (r) => (r.kind === 'invoice' && r.status === 'sent' ? <span className="font-medium tabular">{money(r.balance, r.currency)}</span> : <span className="text-muted">—</span>) },
     { key: 'status', header: 'Status', hideOnMobile: true, cell: (r) => <DocStatus status={r.status} paidAmount={r.paidAmount} overdue={r.overdue} /> },
   ];
+  const show = (v: string) => lp.set({ view: v === 'all' ? '' : v, page: '' });
   return (
     <div>
       <PageHeader title="Quotes & invoices" subtitle="Everything you've quoted and billed, across all deals. New ones are created from a deal." />
@@ -67,12 +66,16 @@ export function DocumentsPage() {
           Amounts in {t.missingRates.join(', ')} aren’t in these totals yet — add an exchange rate in Settings → Currencies.
         </p>
       )}
-      <Toolbar right={<Segmented size="sm" value={view} onChange={(v) => lp.set({ view: v === 'all' ? '' : v, page: '' })} options={Object.entries(VIEWS).map(([value, v]) => ({ value, label: v.label }))} />}>
+      {/* Phones: the seven tabs don't fit next to each other. */}
+      <Toolbar right={<>
+        <div className="max-sm:hidden"><Segmented size="sm" value={view} onChange={show} options={Object.entries(VIEWS).map(([value, v]) => ({ value, label: v.label }))} /></div>
+        <div className="sm:hidden"><FilterSelect label="Show" value={view === 'all' ? '' : view} onChange={show} options={Object.entries(VIEWS).filter(([value]) => value !== 'all').map(([value, v]) => ({ value, label: v.label }))} /></div>
+      </>}>
         {view !== 'recurring' && <SearchBox value={lp.get('q')} onChange={(v) => lp.set({ q: v })} placeholder="Search number, customer or deal" />}
       </Toolbar>
       {view === 'recurring' ? <RecurringList /> : <>
       <DataTable columns={cols} rows={q.data?.data ?? []} loading={q.isLoading} error={q.error ? errorMessage(q.error) : null} onRetry={() => q.refetch()}
-        sort={lp.sort} onSort={(s) => lp.set({ sort: s })} onRowClick={(r) => nav(`/documents/${r.id}`)}
+        sort={lp.sort} onSort={(s) => lp.set({ sort: s })} href={(r) => `/documents/${r.id}`}
         empty={<EmptyState icon={<FileText className="size-5" />} title={view === 'all' ? 'No quotes or invoices yet' : `Nothing ${VIEWS[view].label.toLowerCase()}`}
           description={view === 'all' ? 'Open a deal and use “Quote” or “Invoice” in its Quotes & invoices card.' : undefined} />} />
       {q.data && q.data.total > q.data.pageSize && <Pagination page={q.data.page} pageSize={q.data.pageSize} total={q.data.total} onPage={(p) => lp.set({ page: String(p) })} />}

@@ -1,22 +1,21 @@
 import { useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Lock, Trash2, X } from 'lucide-react';
+import { Lock, X } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api.ts';
 import { dateTime, relative } from '../../lib/format.ts';
 import { useMe, useMediaQuery } from '../../lib/hooks.ts';
 import { Button, IconButton, Select, Textarea } from '../../components/ui/primitives.tsx';
+import { DeleteButton } from '../../components/ui/overlays.tsx';
 
 /** A comment between colleagues inside a conversation; the customer never sees it. */
 export interface ThreadComment { comment: true; id: number; body: string; authorName: string | null; notifiedNames: string[]; createdAt: string; canDelete: boolean }
 
 /** Looks unlike any message, so nobody takes it for something the customer has read. */
 export function CommentBubble({ c, conversationId, onDeleted }: { c: ThreadComment; conversationId: number; onDeleted: () => void }) {
-  const [busy, setBusy] = useState(false);
   const del = async () => {
-    setBusy(true);
     try { await api.del(`/inbox/conversations/${conversationId}/comments/${c.id}`); onDeleted(); toast.success('Comment deleted'); }
-    catch (e) { toast.error(errorMessage(e)); setBusy(false); }
+    catch (e) { toast.error(errorMessage(e)); }
   };
   return (
     <li className="flex justify-end">
@@ -24,7 +23,7 @@ export function CommentBubble({ c, conversationId, onDeleted }: { c: ThreadComme
         <div className="flex items-start gap-1.5 text-[11px]">
           <Lock className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
           <span className="min-w-0 flex-1 break-words"><span className="font-semibold">{c.authorName ?? 'A former colleague'}</span> · Team comment{c.notifiedNames.length > 0 && ` · asked ${c.notifiedNames.join(', ')}`} · <span title={dateTime(c.createdAt)}>{relative(c.createdAt)}</span></span>
-          {c.canDelete && <IconButton size="sm" label="Delete comment" className="-my-1.5 -mr-1.5" disabled={busy} onClick={del}><Trash2 className="size-3" /></IconButton>}
+          {c.canDelete && <DeleteButton label="Delete comment" className="-my-1.5 -mr-1.5" title="Delete this comment?" onDelete={del} />}
         </div>
         <p className="mt-0.5 whitespace-pre-wrap break-words text-sm">{c.body}</p>
       </div>

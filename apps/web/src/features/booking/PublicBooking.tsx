@@ -6,6 +6,9 @@ import { ct, customerDate, customerWeekday, dateIn, timeIn, type CustomerLanguag
 import { cn } from '../../lib/cn.ts';
 import { Button, EmptyState, Field, Input, Skeleton, Spinner, Textarea } from '../../components/ui/primitives.tsx';
 import { Dialog } from '../../components/ui/overlays.tsx';
+import { publicError } from '../../lib/api.ts';
+import { PublicProblem } from '../../components/PublicProblem.tsx';
+import { PageTitle } from '../../components/ui/PageTitle.tsx';
 
 interface PageInfo {
   title: string; description: string; durationMinutes: number; host: string; company: string; video: boolean; location: string;
@@ -67,7 +70,7 @@ export function PublicBookingPage() {
   const slug = useParams().slug ?? '';
   const info = useQuery({ queryKey: ['public-book', slug], retry: false, queryFn: async () => {
     const r = await fetch(`/api/v1/public/book/${encodeURIComponent(slug)}`);
-    if (!r.ok) throw new Error(r.status === 404 ? both('bookBadLink') : both('somethingWrong'));
+    if (!r.ok) throw new Error(r.status === 404 ? 'bad' : 'error');
     return (await r.json()) as PageInfo;
   } });
   const [slot, setSlot] = useState<string | null>(null);
@@ -77,7 +80,7 @@ export function PublicBookingPage() {
   const [problem, setProblem] = useState('');
 
   if (info.isLoading) return <Shell><div className="space-y-3 p-6"><Skeleton className="h-8 w-1/2" /><Skeleton className="h-40" /></div></Shell>;
-  if (info.isError) return <Shell><EmptyState icon={<CalendarCheck className="size-5" />} title={both('bookBadLink')} description={(info.error as Error).message === both('bookBadLink') ? undefined : (info.error as Error).message} /></Shell>;
+  if (info.isError) return <Shell><PublicProblem error={info.error} bad="bookBadLink" /></Shell>;
   const p = info.data!;
   const t = (k: TextKey, vars?: Record<string, string | number>) => ct(p.lang, k, vars);
   const book = async () => {
@@ -99,6 +102,7 @@ export function PublicBookingPage() {
   const header = (
     <div className="border-b border-base p-5 sm:p-6">
       <p className="text-sm text-muted">{p.company}</p>
+      <PageTitle text={p.title} company={p.company} />
       <h1 className="mt-0.5 text-xl font-semibold">{p.title}</h1>
       <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
         <li className="inline-flex items-center gap-1.5"><Clock className="size-4" aria-hidden="true" />{t('bookMinutes', { n: p.durationMinutes })} · {t('bookWith', { host: p.host })}</li>
@@ -161,7 +165,7 @@ export function ManageBookingPage() {
   const token = useParams().token ?? '';
   const q = useQuery({ queryKey: ['my-booking', token], retry: false, queryFn: async () => {
     const r = await fetch(`/api/v1/public/bookings/${encodeURIComponent(token)}`);
-    if (!r.ok) throw new Error(r.status === 404 ? both('bookBadLink') : both('somethingWrong'));
+    if (!r.ok) throw new Error(r.status === 404 ? 'bad' : 'error');
     return (await r.json()) as Mine;
   } });
   const [asking, setAsking] = useState(false);
@@ -178,7 +182,7 @@ export function ManageBookingPage() {
     return data as { days: SlotDay[]; tz: string; lang: CustomerLanguage; daysAhead: number };
   } });
   if (q.isLoading) return <Shell><div className="p-6"><Skeleton className="h-24" /></div></Shell>;
-  if (q.isError) return <Shell><EmptyState title={both('bookBadLink')} /></Shell>;
+  if (q.isError) return <Shell><PublicProblem error={q.error} bad="bookBadLink" /></Shell>;
   const b = q.data!;
   const t = (k: TextKey, vars?: Record<string, string | number>) => ct(b.lang, k, vars);
   const cancel = async () => {
@@ -198,7 +202,7 @@ export function ManageBookingPage() {
       if (r.status === 409 && data?.error?.code === 'TAKEN') { setProblem(t('bookTaken')); setTarget(null); setMoving('pick'); await slots.refetch(); return; }
       if (!r.ok) throw new Error(data?.error?.message ?? t('somethingWrong'));
       setMoved(target); setMoving(null); setTarget(null); await q.refetch();
-    } catch (e) { setProblem((e as Error).message); } finally { setBusy(false); }
+    } catch (e) { setProblem(publicError(e, t('somethingWrong'))); } finally { setBusy(false); }
   };
   if (moving) {
     return (
@@ -221,7 +225,7 @@ export function ManageBookingPage() {
             </div>
           </div>
         ) : slots.isLoading ? <div className="p-6"><Skeleton className="h-40" /></div>
-          : slots.isError ? <div className="p-6"><p className="text-sm text-rose-600" role="alert">{(slots.error as Error).message}</p></div>
+          : slots.isError ? <div className="p-6"><p className="text-sm text-rose-600" role="alert">{publicError(slots.error, t('somethingWrong'))}</p></div>
           : !slots.data!.days.length ? <EmptyState title={t('bookNoSlots', { n: slots.data!.daysAhead })} />
           : <SlotPicker days={slots.data!.days} lang={b.lang} tz={b.tz} problem={problem} onPick={(iso) => { setTarget(iso); setProblem(''); setMoving('confirm'); }} />}
       </Shell>
@@ -231,6 +235,7 @@ export function ManageBookingPage() {
     <Shell lang={b.lang}>
       <div className="space-y-3 p-6">
         <p className="text-sm text-muted">{b.company}</p>
+        <PageTitle text={b.title} company={b.company} />
         <h1 className="text-xl font-semibold">{b.title}</h1>
         <p className={cn('text-sm', b.status === 'canceled' && 'line-through')}>{when(b.lang, b.start, b.tz)} · {t('bookWith', { host: b.host })}</p>
         {moved && b.status === 'booked' && <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200" role="status">{t('bookMoved', { when: when(b.lang, moved, b.tz) })}</p>}

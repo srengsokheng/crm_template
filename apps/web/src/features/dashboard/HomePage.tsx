@@ -5,7 +5,7 @@ import { AlertTriangle, CalendarClock, Circle, Plus, TrendingUp } from 'lucide-r
 import { toast } from 'sonner';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
 import { cn } from '../../lib/cn.ts';
-import { dueLabel, money, relative } from '../../lib/format.ts';
+import { dueLabel, money, plural, relative } from '../../lib/format.ts';
 import { useCan, useLocalStorage, useMe, usePipelines } from '../../lib/hooks.ts';
 import { Button, Card, ErrorState, Input, Segmented, Select, Skeleton } from '../../components/ui/primitives.tsx';
 import { PERIODS, PERIOD_LABEL, periodRange, type PeriodKind } from '@crm/shared';
@@ -15,6 +15,7 @@ import { useIsDark } from '../../app/theme.ts';
 import { ACTIVITY_ICON } from '../records/Timeline.tsx';
 import { TargetsCard } from '../targets/Targets.tsx';
 import { FeedbackCard } from '../feedback/Feedback.tsx';
+import { PageTitle } from '../../components/ui/PageTitle.tsx';
 
 interface Dashboard {
   period: { from: string; to: string };
@@ -79,6 +80,7 @@ export function HomePage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
+          <PageTitle text="Home" />
           <h1 className="text-xl font-semibold tracking-tight">{greet}, {me?.user.name.split(' ')[0]}</h1>
           <p className="text-sm text-muted">Here’s where things stand · {rangeText(range.from, range.to)}.</p>
         </div>
@@ -99,10 +101,10 @@ export function HomePage() {
       {q.error ? <Card><ErrorState message={errorMessage(q.error)} onRetry={() => q.refetch()} /></Card> : (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {!k ? Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-24" />) : <>
-            <Kpi label="Open pipeline" value={money(k.openAmount, cur, { compact: true })} sub={`${k.openCount} deals · ${money(k.weightedAmount, cur, { compact: true })} weighted`} />
-            <Kpi label={`Won ${periodText}`} value={money(k.wonAmount, cur, { compact: true })} sub={`${k.wonCount} deal${k.wonCount === 1 ? '' : 's'}`} />
+            <Kpi label="Open pipeline" value={money(k.openAmount, cur, { compact: true })} sub={`${plural(k.openCount, 'deal')} · ${money(k.weightedAmount, cur, { compact: true })} weighted`} />
+            <Kpi label={`Won ${periodText}`} value={money(k.wonAmount, cur, { compact: true })} sub={plural(k.wonCount, 'deal')} />
             <Kpi label="Win rate" value={k.winRate === null ? '—' : `${k.winRate}%`} sub={`${k.wonCount} won · ${k.lostCount} lost ${periodText}`} />
-            <Kpi label="Overdue" value={String(k.overdueActivities)} sub={`activities · ${k.overdueDeals} deals past close date`} tone={k.overdueActivities ? 'warn' : undefined} />
+            <Kpi label="Overdue" value={String(k.overdueActivities)} sub={`${k.overdueActivities === 1 ? 'activity' : 'activities'} · ${plural(k.overdueDeals, 'deal')} past close date`} tone={k.overdueActivities ? 'warn' : undefined} />
           </>}
         </div>
       )}
@@ -119,12 +121,12 @@ export function HomePage() {
             ) : (
               <ul className="space-y-2.5" aria-label="Open deal value by stage">
                 {q.data.byStage.map((s) => (
-                  <li key={s.id} className="grid grid-cols-[minmax(6rem,9rem)_1fr_auto] items-center gap-3 text-sm">
+                  <li key={s.id} className="grid grid-cols-[6rem_minmax(0,1fr)_auto] items-center gap-3 text-sm sm:grid-cols-[9rem_minmax(0,1fr)_auto]">
                     <span className="truncate text-muted">{s.name}</span>
-                    <div className="h-5 rounded-r-[4px] bg-[var(--surface-2)]" title={`${s.name}: ${money(s.amount, cur)} across ${s.count} deals`}>
+                    <div className="h-5 rounded-r-[4px] bg-[var(--surface-2)]" title={`${s.name}: ${money(s.amount, cur)} across ${plural(s.count, 'deal')}`}>
                       <div className="h-full rounded-r-[4px]" style={{ width: `${(Number(s.amount) / maxStage) * 100}%`, minWidth: Number(s.amount) > 0 ? 4 : 0, background: dark ? SERIES.won.dark : SERIES.won.light }} />
                     </div>
-                    <span className="w-28 text-right tabular"><span className="font-medium">{money(s.amount, cur, { compact: true })}</span> <span className="text-xs text-muted">· {s.count}</span></span>
+                    <span className="w-24 whitespace-nowrap text-right tabular sm:w-28"><span className="font-medium">{money(s.amount, cur, { compact: true })}</span> <span className="text-xs text-muted">· {s.count}</span></span>
                   </li>
                 ))}
               </ul>

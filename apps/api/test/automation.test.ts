@@ -1,6 +1,6 @@
  
 import { afterAll, describe, expect, it } from 'vitest';
-import { sendReminders } from '../src/automation/engine.ts';
+import { evaluateConditions, sendReminders } from '../src/automation/engine.ts';
 import { q, sql } from '../src/db/index.ts';
 import { pool } from '../src/db/pool.ts';
 import { drainJobs, getApp, inviteUser, signup } from './helpers.ts';
@@ -70,6 +70,42 @@ describe('automation', () => {
     expect(pending[0].n).toBe(0);
     const moves = (await c.get(`/history/deal/${a.id}`)).body.data.filter((h: any) => h.action === 'stage_changed').length;
     expect(moves).toBeLessThanOrEqual(6);
+  });
+
+  it('compares amounts, dates, choices and check boxes the way people mean it', () => {
+    const rec = { amount: '100.00', probability: 25, source_id: 7, expected_close_date: '2027-01-31', custom: { segment: 'o1', tags: ['o1', 'o2'], start: '2027-02-01', budget: '1500', zip: '007' } };
+    const is = (field: string, op: string, value?: unknown) => evaluateConditions(rec, [{ field, op, value }]);
+    expect([is('amount', 'eq', '100'), is('amount', 'neq', '100'), is('amount', 'gt', '99.5'), is('amount', 'lt', 1000), is('amount', 'gt', '100')]).toEqual([true, false, true, true, false]);
+    expect([is('probability', 'eq', '25'), is('sourceId', 'eq', 7), is('sourceId', 'neq', 8)]).toEqual([true, true, true]);
+    expect([is('custom.segment', 'eq', 'o1'), is('custom.segment', 'eq', 'o2')]).toEqual([true, false]);
+    expect([is('custom.tags', 'eq', 'o2'), is('custom.tags', 'neq', 'o2'), is('custom.tags', 'eq', 'o3'), is('custom.tags', 'neq', 'o3')]).toEqual([true, false, false, true]); // includes / doesn't include
+    expect([is('custom.start', 'gt', '2027-01-31'), is('custom.start', 'lt', '2027-01-31'), is('custom.start', 'eq', '2027-02-01'), is('expectedCloseDate', 'lt', '2027-02-01')]).toEqual([true, false, true, true]);
+    expect([is('custom.budget', 'gt', '900'), is('custom.zip', 'eq', '7')]).toEqual([true, false]); // a code isn't a number
+    expect([is('custom.vip', 'eq', false), is('custom.vip', 'eq', true), is('custom.vip', 'empty')]).toEqual([true, false, true]); // never ticked
+    expect([is('custom.gone', 'gt', 5), is('custom.gone', 'lt', 5), is('custom.segment', 'gt', 'a')]).toEqual([false, false, false]);
+  });
+
+  it('refuses a rule whose value the field would never accept', async () => {
+    const { c, dealPipeline, leadPipeline } = await signup();
+    const stranger = await signup();
+    const seg = (await c.post('/fields', { entityType: 'deal', label: 'Segment', type: 'select', options: [{ id: 'ent', label: 'Enterprise' }, { id: 'smb', label: 'Small' }] })).body;
+    const who = (await c.post('/fields', { entityType: 'deal', label: 'Engineer', type: 'user' })).body;
+    const set = (field: string, value: unknown, entityType = 'deal') => c.post('/automation-rules', { entityType, pipelineId: entityType === 'deal' ? dealPipeline.id : leadPipeline.id, trigger: 'created', action: 'update_field', config: { field, value } });
+    for (const [field, value] of [['visibility', 'Private'], ['visibility', ''], ['probability', 'high'], ['probability', 120], [`custom.${seg.key}`, 'Enterprise'], [`custom.${who.key}`, stranger.me.user.id], ['custom.unknown', 'x'], ['ownerId', 1]] as const) {
+      expect((await set(field, value)).status, `${field} = ${value}`).toBe(400);
+    }
+    expect((await set('probability', 50, 'lead')).status).toBe(400);
+    for (const [field, value] of [['visibility', 'private'], ['probability', 40], ['probability', ''], [`custom.${seg.key}`, seg.options[0].id], [`custom.${seg.key}`, ''], ['description', '']] as const) {
+      expect((await set(field, value)).status, `${field} = ${value}`).toBe(201);
+    }
+    const when = (conditions: unknown[]) => c.post('/automation-rules', { entityType: 'deal', pipelineId: dealPipeline.id, trigger: 'created', action: 'add_note', config: { text: 'Big one' }, conditions });
+    expect((await when([{ field: 'amount', op: 'gt', value: '' }])).status).toBe(400);
+    expect((await when([{ field: 'amount', op: 'empty' }])).status).toBe(201);
+    const deal = (await c.post('/deals', { title: 'New', probability: 70, custom: { [seg.key]: seg.options[1].id }, description: 'x' })).body;
+    for (let i = 0; i < 3; i++) await drain();
+    const runs = (await c.get(`/automation-runs/deal/${deal.id}`)).body.data;
+    expect(runs.filter((r: any) => r.status === 'failed')).toEqual([]);
+    expect(runs.length).toBe(7);
   });
 
   it('names only people of its own workspace, also when someone left since', async () => {

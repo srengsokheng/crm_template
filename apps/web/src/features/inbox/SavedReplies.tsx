@@ -24,7 +24,7 @@ export function SavedRepliesMenu({ name, onInsert }: { name: string; onInsert: (
   const pick = (r: SavedReply) => { onInsert(fillPlaceholders(r.body, { name, agent: me?.user.name })); setOpen(false); setQ(''); };
   return (
     <>
-      <Popover open={open} onOpenChange={setOpen} align="start" className="w-[min(22rem,calc(100vw-2rem))] p-0"
+      <Popover label="Saved replies" open={open} onOpenChange={setOpen} align="start" className="w-[min(22rem,calc(100vw-2rem))] p-0"
         trigger={<IconButton label="Saved replies"><MessageSquareText className="size-4" /></IconButton>}>
         <div className="border-b border-base p-2"><Input autoFocus aria-label="Search saved replies" placeholder="Search saved replies" value={q} onChange={(e) => setQ(e.target.value)} className="h-8 text-sm" /></div>
         <div className="max-h-72 overflow-y-auto">

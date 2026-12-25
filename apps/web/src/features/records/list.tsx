@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Columns3, Download, Search, Trash2, UserRound, X } from 'lucide-react';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
+import { plural } from '../../lib/format.ts';
 import { useDebounced } from '../../lib/hooks.ts';
 import { Button, Checkbox, Input, Select } from '../../components/ui/primitives.tsx';
 import { ConfirmDialog, Dialog, Popover } from '../../components/ui/overlays.tsx';
@@ -69,8 +70,8 @@ export function ExportLink({ path, params }: { path: string; params: Record<stri
 export function Toolbar({ children, right }: { children: ReactNode; right?: ReactNode }) {
   return (
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <div className="flex flex-1 flex-wrap items-center gap-2 max-sm:basis-full">{children}</div>
-      {right && <div className="flex items-center gap-2">{right}</div>}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-sm:basis-full">{children}</div>
+      {right && <div className="flex min-w-0 flex-wrap items-center gap-2">{right}</div>}
     </div>
   );
 }
@@ -99,7 +100,7 @@ export function BulkBar({ entityPath, selected, clear, canDelete, canEdit }: { e
       {canEdit && <Button size="sm" icon={<UserRound className="size-3.5" />} onClick={() => setAssign(true)}>Change owner</Button>}
       {canDelete && <Button size="sm" variant="danger" icon={<Trash2 className="size-3.5" />} onClick={() => setConfirm(true)}>Delete</Button>}
       <Button size="sm" variant="ghost" onClick={clear}>Clear</Button>
-      <ConfirmDialog open={confirm} onOpenChange={setConfirm} danger loading={busy} title={`Delete ${selected.size} records?`}
+      <ConfirmDialog open={confirm} onOpenChange={setConfirm} danger loading={busy} title={`Delete ${plural(selected.size, 'record')}?`}
         description="They go to the recycle bin and can be restored for 30 days." confirmLabel="Delete"
         onConfirm={() => runAll((id) => api.del(`/${entityPath}/${id}`), `${selected.size} moved to the recycle bin`)} />
       <Dialog open={assign} onOpenChange={setAssign} title="Change owner" size="sm"
@@ -130,7 +131,7 @@ export function columnChoice<T>(lp: ReturnType<typeof useListParams>, columns: C
 function ColumnPicker<T>({ columns, fixed, visible, onChange }: { columns: Column<T>[]; fixed: number; visible: string[]; onChange: (keys: string[]) => void }) {
   const hidden = columns.length - visible.length;
   return (
-    <Popover align="end" className="w-60"
+    <Popover label="Columns" align="end" className="w-60"
       trigger={<Button icon={<Columns3 className="size-4" />} aria-label={`Columns${hidden ? ` (${hidden} hidden)` : ''}`}>Columns{hidden ? <span className="text-muted">· {hidden} hidden</span> : null}</Button>}>
       <fieldset className="space-y-2">
         <legend className="mb-1 text-[13px] font-medium">Show columns</legend>

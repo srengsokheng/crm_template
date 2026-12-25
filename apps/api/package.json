@@ -8,7 +8,6 @@
     "worker:dev": "node --env-file-if-exists=../../.env --watch src/worker.ts",
     "start": "node --env-file-if-exists=../../.env src/server.ts",
     "worker": "node --env-file-if-exists=../../.env src/worker.ts",
-    "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=../../.env src/db/migrate.ts",
     "db:seed": "node --env-file-if-exists=../../.env src/db/seed.ts"
   },

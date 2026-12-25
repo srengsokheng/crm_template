@@ -221,8 +221,8 @@ round-robin in team), move stage, webhook (v1.1).
 
 ## 7. Environments & operations
 - `docker compose up db` → local Postgres; `npm run dev` runs API (watch) + worker + Vite.
-- Migrations via drizzle-kit, run on deploy before the app starts.
-- Health endpoints `/healthz` (process) and `/readyz` (DB).
+- Hand-written SQL migrations, run when the app starts.
+- Health endpoint `/api/v1/health` (process, database, background work; see “Monitoring” in `HANDOFF.md`).
 - Logs JSON to stdout; request IDs propagated to the client for support.
 
 ## 8. Extensibility (later)

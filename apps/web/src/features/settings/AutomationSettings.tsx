@@ -2,12 +2,14 @@ import { Switch } from '../../components/ui/controls.tsx';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Bot, Plus, Trash2 } from 'lucide-react';
+import { Bot, Plus } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api.ts';
+import { RuleValue, firstValue, needsValue, operatorsFor, useRuleFields, useRuleText } from './ruleValues.tsx';
+import { plural } from '../../lib/format.ts';
 import { useAction, useFields, useMeta, usePipelines } from '../../lib/hooks.ts';
 import type { Pipeline, Stage } from '../../lib/types.ts';
-import { Badge, Button, Card, Checkbox, Field, IconButton, Input, Segmented, Select, Textarea } from '../../components/ui/primitives.tsx';
-import { Drawer } from '../../components/ui/overlays.tsx';
+import { Badge, Button, Card, Checkbox, Field, Input, Segmented, Select, Textarea } from '../../components/ui/primitives.tsx';
+import { DeleteButton, Drawer } from '../../components/ui/overlays.tsx';
 import { StageBadge } from '../../components/ui/StageBadge.tsx';
 import { AdminOnly } from './SettingsLayout.tsx';
 import { WebhookDeliveries, WebhookSettings } from './WebhookSettings.tsx';
@@ -25,20 +27,21 @@ const TRIGGER_FIELDS: Record<'deal' | 'lead', [string, string][]> = {
   lead: [['amount', 'Amount'], ['title', 'Title'], ['owner_id', 'Owner'], ['source_id', 'Source'], ['company_name', 'Company name'],
     ['first_name', 'First name'], ['last_name', 'Last name'], ['visibility', 'Visibility'], ['description', 'Description']],
 };
-const delayText = (m: number) => (m === 0 ? 'immediately' : m % 1440 === 0 ? `after ${m / 1440} day${m === 1440 ? '' : 's'}` : m % 60 === 0 ? `after ${m / 60} hour${m === 60 ? '' : 's'}` : `after ${m} minutes`);
+const delayText = (m: number) => (m === 0 ? 'immediately' : m % 1440 === 0 ? `after ${m / 1440} day${m === 1440 ? '' : 's'}` : m % 60 === 0 ? `after ${m / 60} hour${m === 60 ? '' : 's'}` : `after ${plural(m, 'minute')}`);
 
-function useDescribe() {
+function useDescribe(entity: 'deal' | 'lead') {
+  const text = useRuleText(entity);
   const { data: meta } = useMeta();
   const user = (id: unknown) => (id === 'owner' || !id ? 'the owner' : meta?.users.find((u) => u.id === Number(id))?.name ?? 'someone');
   const stage = (id: unknown) => meta?.pipelines.flatMap((p) => p.stages).find((s) => s.id === Number(id))?.name ?? '?';
   return (r: Rule) => {
     const c = r.config;
     switch (r.action) {
-      case 'create_activity': return `create a ${c.kind ?? 'task'} “${c.subject}” for ${user(c.assignTo)}, due in ${Number(c.dueInDays ?? 0) ? `${c.dueInDays} day(s)` : 'the same day'}`;
+      case 'create_activity': return `create a ${c.kind ?? 'task'} “${c.subject}” for ${user(c.assignTo)}, due in ${Number(c.dueInDays ?? 0) ? plural(Number(c.dueInDays), 'day') : 'the same day'}`;
       case 'notify': return `notify ${user(c.userId)}: “${c.title || c.message}”`;
       case 'add_note': return `add the note “${String(c.text).slice(0, 60)}”`;
-      case 'update_field': return `set ${c.field} to “${c.value}”`;
-      case 'assign_owner': return c.mode === 'round_robin' ? `assign an owner round-robin in team #${c.teamId}` : `assign to ${user(c.userId)}`;
+      case 'update_field': return c.value === '' || c.value == null ? `clear ${text.label(c.field)}` : `set ${text.label(c.field)} to “${text.value(c.field, c.value)}”`;
+      case 'assign_owner': return c.mode === 'round_robin' ? `assign an owner in turn from the team ${meta?.teams.find((t) => t.id === Number(c.teamId))?.name ?? 'that was deleted'}` : `assign to ${user(c.userId)}`;
       case 'move_stage': return `move to ${stage(c.stageId)}`;
       case 'webhook': return `call ${String(c.url ?? '').replace(/^https?:\/\//, '').slice(0, 60)}`;
       default: return r.action;
@@ -54,7 +57,8 @@ export function AutomationSettings() {
   const qc = useQueryClient();
   const rules = useQuery({ queryKey: ['rules', pipeline?.id], enabled: !!pipeline, queryFn: () => api.get<{ data: Rule[] }>(`/automation-rules?pipelineId=${pipeline!.id}`) });
   const [editing, setEditing] = useState<Partial<Rule> | null>(null);
-  const describe = useDescribe();
+  const describe = useDescribe(entity);
+  const text = useRuleText(entity);
   const toggle = async (r: Rule) => { try { await api.patch(`/automation-rules/${r.id}`, { isEnabled: !r.isEnabled }); qc.invalidateQueries({ queryKey: ['rules'] }); } catch (e) { toast.error(errorMessage(e)); } };
   const remove = async (r: Rule) => { try { await api.del(`/automation-rules/${r.id}`); qc.invalidateQueries({ queryKey: ['rules'] }); toast.success('Rule deleted'); } catch (e) { toast.error(errorMessage(e)); } };
   const fieldLabel = useFieldLabel(entity);
@@ -82,12 +86,12 @@ export function AutomationSettings() {
                       <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-violet-100 text-[11px] font-semibold text-violet-700 dark:bg-violet-500/20 dark:text-violet-200">{i + 1}</span>
                       <button type="button" className="min-w-0 flex-1 text-left text-sm" onClick={() => setEditing(r)}>
                         {r.trigger === 'field_changed' && <span className="font-medium">{fieldLabel(r.triggerField)} changes{r.stageId ? ` (in ${pipeline?.stages.find((s) => s.id === r.stageId)?.name})` : ''}: </span>}
-                        <span className="font-medium capitalize">{delayText(r.delayMinutes)}{r.businessHours && r.delayMinutes ? ' (working hours)' : ''}</span>{r.conditions.length > 0 && <span className="text-muted"> (if {r.conditions.map((c) => `${c.field} ${c.op} ${c.value ?? ''}`).join(' and ')})</span>} → {describe(r)}
-                        <div className="text-xs text-muted">{r.successCount} runs{r.failedCount ? ` · ${r.failedCount} failed` : ''}</div>
+                        <span className="inline-block font-medium first-letter:uppercase">{delayText(r.delayMinutes)}{r.businessHours && r.delayMinutes ? ' (working hours)' : ''}</span>{r.conditions.length > 0 && <span className="text-muted"> (if {r.conditions.map(text.condition).join(' and ')})</span>} → {describe(r)}
+                        <div className="text-xs text-muted">{plural(r.successCount, 'run')}{r.failedCount ? ` · ${r.failedCount} failed` : ''}</div>
                       </button>
                       {!r.isEnabled && <Badge>Off</Badge>}
                       <Switch checked={r.isEnabled} onChange={() => toggle(r)} label={`Rule ${i + 1} on`} hideLabel />
-                      <IconButton size="sm" label="Delete rule" onClick={() => remove(r)}><Trash2 className="size-3.5" /></IconButton>
+                      <DeleteButton label="Delete rule" title="Delete this rule?" description={`It will no longer ${describe(r)}. This can’t be undone; you can also switch the rule off.`} onDelete={() => remove(r)} />
                     </li>
                   ))}
                 </ol>
@@ -110,15 +114,19 @@ function useFieldLabel(entity: 'deal' | 'lead') {
 }
 
 function RuleForm({ rule, pipeline, onClose }: { rule: Partial<Rule>; pipeline: Pipeline; onClose: () => void }) {
+  const fields = useFields(rule.entityType ?? 'deal');
   const qc = useQueryClient();
   const { data: meta } = useMeta();
-  const fields = useFields(rule.entityType ?? 'deal');
+  const conditionFields = useRuleFields(rule.entityType ?? 'deal', 'if');
+  const targetFields = useRuleFields(rule.entityType ?? 'deal', 'set');
   const [r, setR] = useState<Partial<Rule>>(rule);
   const unit = (r.delayMinutes ?? 0) % 1440 === 0 && r.delayMinutes ? 1440 : (r.delayMinutes ?? 0) % 60 === 0 && r.delayMinutes ? 60 : 1;
   const [delayUnit, setDelayUnit] = useState(unit);
   const cfg = r.config ?? {};
   const setCfg = (patch: Record<string, unknown>) => setR({ ...r, config: { ...cfg, ...patch } });
   const cond = r.conditions?.[0];
+  const condField = conditionFields.find((f) => f.key === cond?.field);
+  const targetField = targetFields.find((f) => f.key === cfg.field);
   const save = useAction(() => {
     const body = { entityType: r.entityType, pipelineId: r.pipelineId, stageId: r.stageId ?? null, trigger: r.trigger, delayMinutes: r.delayMinutes ?? 0, conditions: r.conditions ?? [], action: r.action, config: r.config ?? {}, isEnabled: r.isEnabled ?? true,
       triggerField: r.trigger === 'field_changed' ? r.triggerField : null, businessHours: !!r.businessHours && !!r.delayMinutes };
@@ -165,15 +173,24 @@ function RuleForm({ rule, pipeline, onClose }: { rule: Partial<Rule>; pipeline: 
         </Field>
         <Field label="Only if (optional)">
           <div className="flex flex-wrap gap-2">
-            <Select aria-label="Condition field" className="w-40" value={cond?.field ?? ''} onChange={(e) => setR({ ...r, conditions: e.target.value ? [{ field: e.target.value, op: cond?.op ?? 'gt', value: cond?.value ?? '' }] : [] })}>
-              <option value="">No condition</option><option value="amount">Amount</option><option value="probability">Probability</option><option value="sourceId">Source</option>
-              {fields.map((f) => <option key={f.key} value={`custom.${f.key}`}>{f.label}</option>)}
+            <Select aria-label="Condition field" className="w-44" value={cond?.field ?? ''} onChange={(e) => {
+              const f = conditionFields.find((x) => x.key === e.target.value);
+              setR({ ...r, conditions: f ? [{ field: f.key, op: operatorsFor(f.kind)[0][0], value: firstValue(f.kind) }] : [] });
+            }}>
+              <option value="">No condition</option>
+              {conditionFields.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
             </Select>
-            {cond && <>
-              <Select aria-label="Operator" className="w-32" value={cond.op} onChange={(e) => setR({ ...r, conditions: [{ ...cond, op: e.target.value }] })}>
-                <option value="gt">is more than</option><option value="lt">is less than</option><option value="eq">equals</option><option value="neq">is not</option><option value="empty">is empty</option><option value="not_empty">is set</option>
+            {cond && condField && <>
+              <Select aria-label="Operator" className="w-36" value={cond.op} onChange={(e) => setR({ ...r, conditions: [{ ...cond, op: e.target.value }] })}>
+                {operatorsFor(condField.kind).map(([op, label]) => <option key={op} value={op}>{label}</option>)}
+                {!operatorsFor(condField.kind).some(([op]) => op === cond.op) && <option value={cond.op}>Choose…</option>}
               </Select>
-              {!['empty', 'not_empty'].includes(cond.op) && <Input aria-label="Value" className="w-32" value={String(cond.value ?? '')} onChange={(e) => setR({ ...r, conditions: [{ ...cond, value: e.target.value }] })} />}
+              {needsValue(cond.op) && (
+                <div className="min-w-40 flex-1">
+                  <label htmlFor="rule-if-value" className="sr-only">Value</label>
+                  <RuleValue id="rule-if-value" use="if" field={condField} value={cond.value} onChange={(value) => setR({ ...r, conditions: [{ ...cond, value }] })} />
+                </div>
+              )}
             </>}
           </div>
         </Field>
@@ -195,10 +212,9 @@ function RuleForm({ rule, pipeline, onClose }: { rule: Partial<Rule>; pipeline: 
         {r.action === 'add_note' && <Field label="Note" htmlFor="rnote"><Textarea id="rnote" value={cfg.text ?? ''} onChange={(e) => setCfg({ text: e.target.value })} /></Field>}
         {r.action === 'update_field' && (
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Field" htmlFor="ru-field"><Select id="ru-field" value={cfg.field ?? ''} onChange={(e) => setCfg({ field: e.target.value })}>
-              <option value="">Choose…</option>{r.entityType === 'deal' && <option value="probability">Probability</option>}<option value="description">Description</option><option value="visibility">Visibility</option>
-              {fields.map((f) => <option key={f.key} value={`custom.${f.key}`}>{f.label}</option>)}</Select></Field>
-            <Field label="Value" htmlFor="ru-val"><Input id="ru-val" value={cfg.value ?? ''} onChange={(e) => setCfg({ value: e.target.value })} /></Field>
+            <Field label="Field" htmlFor="ru-field"><Select id="ru-field" value={cfg.field ?? ''} onChange={(e) => setCfg({ field: e.target.value, value: firstValue(targetFields.find((f) => f.key === e.target.value)?.kind ?? '') })}>
+              <option value="">Choose…</option>{targetFields.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}</Select></Field>
+            {targetField && <Field label="New value" htmlFor="ru-val" hint={['boolean', 'visibility'].includes(targetField.kind) ? undefined : 'Leave it empty to clear the field'}><RuleValue id="ru-val" use="set" field={targetField} value={cfg.value} onChange={(value) => setCfg({ value })} /></Field>}
           </div>
         )}
         {r.action === 'assign_owner' && <>

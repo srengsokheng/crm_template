@@ -60,7 +60,7 @@ export function DealsPage() {
     { key: 'title', header: 'Deal', sortKey: 'title', cell: (r) => <div className="min-w-0"><div className="truncate font-medium">{r.title}</div><div className="truncate text-xs text-muted">{[r.companyName, r.contactName].filter(Boolean).join(' · ')}</div></div> },
     { key: 'stage', header: 'Stage', sortKey: 'stage', cell: (r) => <StageBadge name={r.stageName} color={r.stageColor} /> },
     { key: 'amount', header: 'Amount', sortKey: 'amount', align: 'right', cell: (r) => money(r.amount, r.currency) },
-    { key: 'next', header: 'Next step', hideOnMobile: true, className: 'max-w-[16rem] truncate', cell: (r) => r.nextActivity ? <span className="text-[13px]">{r.nextActivity.subject} <span className="text-muted">· {relative(r.nextActivity.dueAt)}</span></span> : r.status === 'open' ? <Badge tone="amber">None</Badge> : <span className="text-muted">—</span> },
+    { key: 'next', header: 'Next step', hideOnMobile: true, className: 'max-w-[16rem]', cell: (r) => r.nextActivity ? <span className="flex gap-1 text-[13px]"><span className="truncate" title={r.nextActivity.subject}>{r.nextActivity.subject}</span> <span className="shrink-0 text-muted">· {relative(r.nextActivity.dueAt)}</span></span> : r.status === 'open' ? <Badge tone="amber">None</Badge> : <span className="text-muted">—</span> },
     { key: 'close', header: 'Expected close', sortKey: 'expectedCloseDate', hideOnMobile: true, cell: (r) => <span className={r.status === 'open' && r.expectedCloseDate && r.expectedCloseDate < new Date().toISOString().slice(0, 10) ? 'text-rose-600' : ''}>{date(r.expectedCloseDate)}</span> },
     { key: 'owner', header: 'Owner', sortKey: 'owner', hideOnMobile: true, className: 'whitespace-nowrap', cell: (r) => r.ownerName ?? '—' },
   ];
@@ -109,7 +109,7 @@ export function DealsPage() {
         <>
           <BulkBar entityPath="deals" selected={selected} clear={() => setSelected(new Set())} canDelete={can('deal', 'delete')} canEdit={can('deal', 'edit')} />
           <DataTable columns={colChoice.visible} rows={list.data?.data ?? []} loading={list.isLoading} error={list.error ? errorMessage(list.error) : null} onRetry={() => list.refetch()}
-            sort={lp.sort} onSort={(s) => lp.set({ sort: s })} onRowClick={(r) => nav(`/deals/${r.id}`)} selected={selected} onSelect={setSelected}
+            sort={lp.sort} onSort={(s) => lp.set({ sort: s })} href={(r) => `/deals/${r.id}`} selected={selected} onSelect={setSelected}
             empty={<EmptyState icon={<Handshake className="size-5" />} title="No deals found" description="Try clearing filters, or create a new deal." />}
             footer={<Pagination page={lp.page} pageSize={lp.pageSize} total={list.data?.total ?? 0} onPage={(p) => lp.set({ page: p }, false)} onPageSize={(n) => lp.set({ pageSize: n })} />} />
         </>

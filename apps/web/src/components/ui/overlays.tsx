@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Dialog as D, DropdownMenu as DM, Popover as P } from 'radix-ui';
-import { MoreHorizontal, X } from 'lucide-react';
+import { MoreHorizontal, Trash2, X } from 'lucide-react';
 import { cn } from '../../lib/cn.ts';
 import { Button, IconButton } from './primitives.tsx';
 
@@ -62,6 +62,21 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirmL
   );
 }
 
+/** A trash button that asks first. `description` says what goes with it, or that it can't be undone. */
+export function DeleteButton({ label, title, description = 'This can’t be undone.', onDelete, size = 'sm', className }: {
+  label: string; title: string; description?: ReactNode; onDelete: () => Promise<unknown>; size?: 'sm' | 'md'; className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  return (
+    <>
+      <IconButton size={size} label={label} className={className} onClick={() => setOpen(true)}><Trash2 className={size === 'sm' ? 'size-3.5' : 'size-4'} /></IconButton>
+      <ConfirmDialog open={open} onOpenChange={setOpen} danger loading={busy} title={title} description={description} confirmLabel="Delete"
+        onConfirm={async () => { setBusy(true); try { await onDelete(); } finally { setBusy(false); setOpen(false); } }} />
+    </>
+  );
+}
+
 /**
  * Page header buttons: secondary ones (import, find duplicates, PDF…) show as buttons on tablets and desktops and fold
  * into one "More actions" menu on phones, so a phone header stays on one line. Primary buttons (children) always show.
@@ -106,14 +121,15 @@ export function Menu({ trigger, items, align = 'end' }: { trigger: ReactNode; it
   );
 }
 
-export function Popover({ trigger, children, open, onOpenChange, align = 'start', className }: {
-  trigger: ReactNode; children: ReactNode; open?: boolean; onOpenChange?: (v: boolean) => void; align?: 'start' | 'end' | 'center'; className?: string;
+export function Popover({ label, trigger, children, open, onOpenChange, align = 'start', className }: {
+  /** What opened, for screen readers. */
+  label: string; trigger: ReactNode; children: ReactNode; open?: boolean; onOpenChange?: (v: boolean) => void; align?: 'start' | 'end' | 'center'; className?: string;
 }) {
   return (
     <P.Root open={open} onOpenChange={onOpenChange}>
       <P.Trigger asChild>{trigger}</P.Trigger>
       <P.Portal>
-        <P.Content align={align} sideOffset={4} className={cn('z-50 w-72 rounded-lg border border-base surface p-3 shadow-lg focus:outline-none', className)}>
+        <P.Content aria-label={label} align={align} sideOffset={4} className={cn('z-50 w-72 rounded-lg border border-base surface p-3 shadow-lg focus:outline-none', className)}>
           {children}
         </P.Content>
       </P.Portal>

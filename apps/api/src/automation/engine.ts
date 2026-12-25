@@ -135,18 +135,34 @@ function fieldValue(rec: Record<string, unknown>, field: string): unknown {
   return rec[col];
 }
 
+const NUMBER = /^-?(0|[1-9]\d*)(\.\d+)?$/;
+const DATE = /^\d{4}-\d{2}-\d{2}/;
+
+/** Below 0, 0 or above 0 like a sort function; null when the two can't be put in an order (text, a missing value). */
+function compare(v: unknown, want: unknown): number | null {
+  const a = v instanceof Date ? v.toISOString() : String(v ?? '').trim(), b = String(want ?? '').trim();
+  if (NUMBER.test(a) && NUMBER.test(b)) return Number(a) - Number(b); // "100.00" from the database is the 100 someone typed
+  if (DATE.test(a) && DATE.test(b)) return a < b ? -1 : a > b ? 1 : 0;
+  return null;
+}
+
+function same(v: unknown, want: unknown): boolean {
+  if (typeof want === 'boolean') return (v === true) === want; // a box nobody ticked is a "no"
+  if (Array.isArray(v)) return v.some((x) => String(x) === String(want)); // several choices: "includes"
+  return compare(v, want) === 0 || String(v ?? '') === String(want ?? '');
+}
+
 export function evaluateConditions(rec: Record<string, unknown>, conditions: Rule['conditions']): boolean {
   return conditions.every((c) => {
     const v = fieldValue(rec, c.field);
     const empty = v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
-    const num = (x: unknown) => Number(x);
     switch (c.op) {
       case 'empty': return empty;
       case 'not_empty': return !empty;
-      case 'eq': return String(v ?? '') === String(c.value ?? '');
-      case 'neq': return String(v ?? '') !== String(c.value ?? '');
-      case 'gt': return !empty && num(v) > num(c.value);
-      case 'lt': return !empty && num(v) < num(c.value);
+      case 'eq': return same(v, c.value);
+      case 'neq': return !same(v, c.value);
+      case 'gt': return !empty && (compare(v, c.value) ?? 0) > 0;
+      case 'lt': return !empty && (compare(v, c.value) ?? 0) < 0;
       default: return false;
     }
   });
@@ -247,7 +263,7 @@ export async function runAutomation(p: { runId: number; ruleId: number; entityTy
           const custom = mergeCustom(defs, { [field.slice(7)]: cfg.value }, rec.custom as Record<string, unknown>);
           await q(sql`UPDATE ${raw(table)} SET custom = ${JSON.stringify(custom)}::jsonb, updated_at = now() WHERE id = ${p.entityId}`, db);
         } else if (allowed[field] && !(p.entityType === 'lead' && ['probability', 'expectedCloseDate'].includes(field))) {
-          await q(sql`UPDATE ${raw(table)} SET ${raw(allowed[field])} = ${cfg.value ?? null}, updated_at = now() WHERE id = ${p.entityId}`, db);
+          await q(sql`UPDATE ${raw(table)} SET ${raw(allowed[field])} = ${cfg.value === '' ? null : cfg.value ?? null}, updated_at = now() WHERE id = ${p.entityId}`, db);
         } else throw new Error(`Field "${field}" cannot be changed by automation`);
         await audit(db, ctx, p.entityType, p.entityId, 'updated', { [field]: [fieldValue(rec, field) ?? null, cfg.value ?? null] }, 'automation');
         message = `Set ${field}`;

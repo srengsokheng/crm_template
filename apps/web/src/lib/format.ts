@@ -60,6 +60,9 @@ export function dueLabel(v: string | null | undefined): { text: string; tone: 'o
 }
 
 export const personName = (first?: string | null, last?: string | null) => [first, last].filter(Boolean).join(' ') || 'Unnamed';
+/** "1 deal", "3 deals", "2 activities" (pass the plural when it isn't just an s). */
+export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+
 export const initials = (name?: string | null) =>
   (name ?? '?').split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join('') || '?';
 

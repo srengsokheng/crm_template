@@ -13,7 +13,7 @@ export function MethodsView({ methods }: { methods: Method[] }) {
           <li key={m.id ?? i} className="flex items-center gap-2">
             <Icon className="size-3.5 shrink-0 text-muted" />
             {href ? <a href={href} target={m.kind === 'website' ? '_blank' : undefined} rel="noreferrer" className="truncate text-brand-600 hover:underline">{m.value}</a> : <span className="truncate">{m.value}</span>}
-            <span className="text-xs text-muted">{m.label}</span>
+            <span className="shrink-0 text-xs text-muted">{m.label}</span>
           </li>
         );
       })}

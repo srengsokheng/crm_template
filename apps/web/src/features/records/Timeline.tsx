@@ -12,6 +12,7 @@ import { dateTime, dueLabel, fromLocalInput, money, relative, toLocalInput } fro
 import { useCan, useMe, useMeta } from '../../lib/hooks.ts';
 import type { Activity, RecordType } from '../../lib/types.ts';
 import { Avatar, Button, Card, ErrorState, IconButton, Input, Segmented, Select, Skeleton, Textarea } from '../../components/ui/primitives.tsx';
+import { DeleteButton } from '../../components/ui/overlays.tsx';
 import { ChatDay, type ChatDayData } from '../inbox/ChatDay.tsx';
 import { UserSelect } from './form.tsx';
 
@@ -189,7 +190,7 @@ export function UpcomingRow({ a, onChange, showLinks }: { a: Activity; onChange:
           {showLinks && a.links.map((l) => <span key={`${l.entityType}${l.entityId}`} className="text-muted">· {l.title}</span>)}
         </div>
       </div>
-      <IconButton size="sm" label="Delete activity" onClick={remove}><Trash2 className="size-3.5" /></IconButton>
+      <DeleteButton label="Delete activity" title="Delete this activity?" description={`“${a.subject}” disappears from the lists, the calendar and the history of its records. This can’t be undone.`} onDelete={remove} />
     </li>
   );
 }
@@ -347,7 +348,7 @@ function FeedItem({ it, recordType, recordId, onChange }: { it: TimelineItem; re
         </div>
         <div className="flex flex-col opacity-60 group-hover:opacity-100 max-md:opacity-100">
           <IconButton size="sm" label={d.isPinned ? 'Unpin' : 'Pin'} onClick={toggle}>{d.isPinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}</IconButton>
-          <IconButton size="sm" label="Delete note" onClick={del}><Trash2 className="size-3.5" /></IconButton>
+          <DeleteButton label="Delete note" title="Delete this note?" onDelete={del} />
         </div>
       </li>
     );
