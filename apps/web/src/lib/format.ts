@@ -33,6 +33,8 @@ export function dateTime(v: string | Date | null | undefined): string {
   return d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
+export const clockTime = (v: string | Date) => new Date(v).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+
 export function relative(v: string | Date | null | undefined): string {
   if (!v) return '—';
   const d = new Date(v).getTime();

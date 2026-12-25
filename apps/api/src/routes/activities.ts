@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { activityCreateSchema, activityUpdateSchema, listQuerySchema, noteCreateSchema, noteUpdateSchema, type RecordType } from '@crm/shared';
-import { join, pool, q, q1, raw, sql, tx, type Db, type Fragment } from '../db/index.ts';
+import { join, pool, q, q1, raw, sql, tx, type Db } from '../db/index.ts';
 import { audit } from '../lib/audit.ts';
 import type { Ctx } from '../lib/context.ts';
 import { badRequest, forbidden, notFound } from '../lib/errors.ts';
@@ -12,7 +12,7 @@ import { redactChanges } from '../lib/fieldAccess.ts';
 import { parse } from '../lib/validate.ts';
 
 type IdParams = { Params: { id: string } };
-const TABLE: Record<RecordType, string> = { lead: 'leads', deal: 'deals', contact: 'contacts', company: 'companies' };
+export const TABLE: Record<RecordType, string> = { lead: 'leads', deal: 'deals', contact: 'contacts', company: 'companies' };
 
 /** Load a linked record and check the caller may view it. */
 export async function loadRecordForView(db: Db, ctx: Ctx, type: RecordType, id: number) {
@@ -33,7 +33,7 @@ const linkNamed = (ctx: Ctx, type: RecordType, alias: string, onlyIfVisible: boo
  * history also shows activities the reader has no part in, so there (`namesOnlyIfVisible`) a link names only a record
  * the reader may open.
  */
-const activitySelect = (ctx: Ctx, namesOnlyIfVisible = false) => sql`a.id, a.kind, a.subject, a.description, a.due_at, a.duration_minutes, a.priority, a.assignee_id, a.status,
+export const activitySelect = (ctx: Ctx, namesOnlyIfVisible = false) => sql`a.id, a.kind, a.subject, a.description, a.due_at, a.duration_minutes, a.priority, a.assignee_id, a.status,
   a.completed_at, a.reminder_at, a.direction, a.outcome, a.location, a.created_by, a.created_at, a.updated_at, u.name AS assignee_name,
   coalesce((SELECT json_agg(json_build_object('entityType', al.entity_type, 'entityId', al.entity_id,
     'title', CASE al.entity_type
@@ -85,7 +85,7 @@ export function canTouchActivity(ctx: Ctx, action: 'view' | 'edit' | 'delete', r
 }
 
 /** The same rule for viewing, as SQL over activities (alias). */
-function activityViewWhere(ctx: Ctx, alias: string) {
+export function activityViewWhere(ctx: Ctx, alias: string) {
   const s = scopeOf(ctx, 'activity', 'view');
   if (s === 'all') return sql`TRUE`;
   if (s === 'none') return sql`FALSE`;
@@ -94,7 +94,7 @@ function activityViewWhere(ctx: Ctx, alias: string) {
 }
 
 /** Hidden custom field values never appear in history; an update that only touched hidden fields is left out. */
-function redactEvents<T extends Record<string, unknown>>(ctx: Ctx, events: T[]): T[] {
+export function redactEvents<T extends Record<string, unknown>>(ctx: Ctx, events: T[]): T[] {
   return events.flatMap((e) => {
     const before = e.changes;
     const changes = redactChanges(ctx, String(e.entityType), before);
@@ -272,100 +272,6 @@ export async function activityRoutes(app: FastifyInstance) {
     if (note.author_id !== ctx.userId && !ctx.isAdmin) throw forbidden('Only the author can delete this note');
     await q(sql`UPDATE notes SET deleted_at = now() WHERE id = ${Number(req.params.id)}`);
     return reply.code(204).send();
-  });
-
-  // ─────────────── Timeline ───────────────
-  /**
-   * The record's history, newest first, paged with "Load more": notes, finished activities and changes merged into one
-   * stream. Query: kind=all|note|activity|event, limit (default 30, max 100), before (cursor from nextCursor). The cursor
-   * is (microseconds, source, id) so the three sources interleave exactly. "upcoming" (open activities) comes with the
-   * first page only.
-   */
-  app.get<{ Params: { type: string; id: string }; Querystring: { kind?: string; limit?: string; before?: string } }>('/timeline/:type/:id', async (req) => {
-    const ctx = ctxOf(req);
-    const kind = (['note', 'activity', 'event'] as const).find((k) => k === req.query.kind) ?? 'all';
-    const limit = Math.min(Math.max(Number(req.query.limit) || 30, 1), 100);
-    let cursor: { us: number; src: number; id: number } | null = null;
-    if (req.query.before) {
-      const m = /^(-?\d{1,17})\|([123])\|(\d{1,15})$/.exec(Buffer.from(String(req.query.before), 'base64url').toString('utf8'));
-      if (!m) throw badRequest('Invalid cursor');
-      cursor = { us: Number(m[1]), src: Number(m[2]), id: Number(m[3]) };
-    }
-    const type = req.params.type as RecordType;
-    if (!TABLE[type]) throw badRequest('Unknown record type');
-    const id = Number(req.params.id);
-    await loadRecordForView(pool, ctx, type, id);
-    // Related records whose history also shows here (customer 360°). What was written on one (notes, activities, the details
-    // of its changes) is only for people who may open it (`open`); the others see a neutral line that it was created,
-    // won or lost. Deals and leads in blocked pipelines, and deleted ones, don't show at all.
-    const related: { type: string; id: number; open: boolean }[] = [{ type, id, open: true }];
-    const addRelated = async (relType: 'deal' | 'lead', where: Fragment) => {
-      const rows = await q<{ id: number; open: boolean }>(sql`SELECT r.id, coalesce(${scopeWhere(ctx, relType, 'view', 'r')}, false) AS open FROM ${raw(TABLE[relType])} r
-        WHERE r.workspace_id = ${ctx.workspaceId} AND r.deleted_at IS NULL AND ${pipelineAllowed(ctx, 'r')} AND ${where}`);
-      for (const r of rows) related.push({ type: relType, id: r.id, open: r.open });
-    };
-    if (type === 'contact') {
-      await addRelated('deal', sql`r.id IN (SELECT deal_id FROM deal_contacts WHERE contact_id = ${id})`);
-      await addRelated('lead', sql`r.converted_contact_id = ${id}`);
-    } else if (type === 'company') {
-      await addRelated('deal', sql`r.company_id = ${id}`);
-      await addRelated('lead', sql`r.converted_company_id = ${id}`);
-    } else if (type === 'deal') {
-      await addRelated('lead', sql`r.id = (SELECT lead_id FROM deals WHERE id = ${id})`);
-    }
-    const matchAny = (records: typeof related) => (alias: string) => sql`(${raw(alias)}.entity_type, ${raw(alias)}.entity_id)
-      IN (SELECT * FROM unnest(${records.map((r) => r.type)}::text[], ${records.map((r) => r.id)}::bigint[]))`;
-    const relMatch = matchAny(related), openMatch = matchAny(related.filter((r) => r.open));
-    const closed = new Set(related.filter((r) => !r.open).map((r) => `${r.type}:${r.id}`));
-
-    // One query per source: rows after the cursor, newest first, limit + 1 each; merged below.
-    const us = (expr: string) => raw(`(extract(epoch from ${expr}) * 1000000)::bigint`);
-    const after = (expr: string, src: number, idCol: string) => cursor
-      ? sql`AND (${us(expr)}, ${src}::int, ${raw(idCol)}) < (${cursor.us}::bigint, ${cursor.src}::int, ${cursor.id}::bigint)` : sql``;
-    const none = Promise.resolve([] as Record<string, unknown>[]);
-    const [notes, activities, events, upcoming] = await Promise.all([
-      kind === 'all' || kind === 'note' ? q(sql`SELECT n.id, ${us('n.created_at')} AS feed_us, n.entity_type, n.entity_id, n.body, n.is_pinned, n.author_type, n.author_id, n.created_at, n.updated_at, u.name AS author_name
-            FROM notes n LEFT JOIN users u ON u.id = n.author_id WHERE ${openMatch('n')} AND n.deleted_at IS NULL ${after('n.created_at', 1, 'n.id')}
-            ORDER BY n.created_at DESC, n.id DESC LIMIT ${limit + 1}`) : none,
-      kind === 'all' || kind === 'activity' ? q(sql`SELECT ${activitySelect(ctx, true)}, ${us('coalesce(a.completed_at, a.updated_at)')} AS feed_us FROM activities a LEFT JOIN users u ON u.id = a.assignee_id
-            WHERE a.deleted_at IS NULL AND a.status <> 'open' AND EXISTS (SELECT 1 FROM activity_links al WHERE al.activity_id = a.id
-              -- On a record they may not open: only what they may see among the activities anyway (their own, their team's).
-              AND (${openMatch('al')} OR ${relMatch('al')} AND ${activityViewWhere(ctx, 'a')}))
-              ${after('coalesce(a.completed_at, a.updated_at)', 2, 'a.id')}
-            ORDER BY coalesce(a.completed_at, a.updated_at) DESC, a.id DESC LIMIT ${limit + 1}`) : none,
-      kind === 'all' || kind === 'event' ? q(sql`SELECT e.id, ${us('e.created_at')} AS feed_us, e.entity_type, e.entity_id, e.action, e.changes, e.actor_type, e.actor_id, e.created_at, u.name AS actor_name,
-              -- Events from related records name that record, but only when the user may see it.
-              CASE WHEN rd.id IS NOT NULL AND ${scopeWhere(ctx, 'deal', 'view', 'rd')} THEN rd.title
-                   WHEN rl.id IS NOT NULL AND ${scopeWhere(ctx, 'lead', 'view', 'rl')} THEN rl.title END AS entity_title
-            FROM audit_events e LEFT JOIN users u ON u.id = e.actor_id
-              LEFT JOIN deals rd ON e.entity_type = 'deal' AND rd.id = e.entity_id AND rd.workspace_id = e.workspace_id
-              LEFT JOIN leads rl ON e.entity_type = 'lead' AND rl.id = e.entity_id AND rl.workspace_id = e.workspace_id
-            WHERE e.workspace_id = ${ctx.workspaceId} AND ${relMatch('e')}
-              AND (e.entity_type = ${type} AND e.entity_id = ${id} OR e.action IN ('created','won','lost','converted','disqualified'))
-              AND e.action NOT LIKE 'activity\\_%' ${after('e.created_at', 3, 'e.id')}
-            ORDER BY e.created_at DESC, e.id DESC LIMIT ${limit + 1}`) : none,
-      cursor ? none : q(sql`SELECT ${activitySelect(ctx, true)} FROM activities a LEFT JOIN users u ON u.id = a.assignee_id
-            WHERE a.deleted_at IS NULL AND a.status = 'open' AND EXISTS (SELECT 1 FROM activity_links al WHERE al.activity_id = a.id AND al.entity_type = ${type} AND al.entity_id = ${id})
-            ORDER BY a.due_at NULLS LAST, a.id LIMIT 100`),
-    ]);
-    type Row = Record<string, unknown> & { id: number; feed_us: number };
-    const tag = (rows: Record<string, unknown>[], src: number, t: string) => (rows as Row[]).map((r) => ({ src, t, r }));
-    const merged = [...tag(notes, 1, 'note'), ...tag(activities, 2, 'activity'), ...tag(events, 3, 'event')]
-      .sort((a, b) => Number(b.r.feed_us) - Number(a.r.feed_us) || b.src - a.src || b.r.id - a.r.id);
-    const page = merged.slice(0, limit);
-    const last = page[page.length - 1];
-    const nextCursor = merged.length > limit && last ? Buffer.from(`${last.r.feed_us}|${last.src}|${last.r.id}`).toString('base64url') : null;
-    const strip = ({ feed_us: _f, ...rest }: Row) => { void _f; return rest; };
-    const items = page.flatMap(({ t, r }) => {
-      const data = camelAll([strip(r)])[0] as Record<string, unknown>;
-      if (t === 'event') {
-        if (closed.has(`${data.entityType}:${data.entityId}`)) data.changes = {}; // no title, amount, stage or reason
-        const shown = redactEvents(ctx, [data]); // may hide a change the role can't see (field permissions)
-        return shown.length ? [{ type: t, at: data.createdAt, data: shown[0] }] : [];
-      }
-      return [{ type: t, at: t === 'note' ? data.createdAt : data.completedAt ?? data.updatedAt, data }];
-    });
-    return { ...(cursor ? {} : { upcoming: camelAll(upcoming) }), items, nextCursor };
   });
 
   // ─────────────── History (audit) ───────────────

@@ -69,7 +69,7 @@ propose for **our** CRM.
 | Probability, expected close date | 📄 | MVP |
 | Deal type | 📄 | MVP (dictionary) |
 | History / audit | ✅ | MVP |
-| Timeline (notes, activities, events) | ✅ | MVP |
+| Timeline (notes, activities, events, chats, calls) | ✅ | MVP |
 | Estimates (quotes) | 👁 | Later |
 | Invoices / payments | 👁 | Later |
 | Recurring deals, repeat sales | 📄 / 👁 | Later |

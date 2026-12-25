@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { activityRoutes } from './activities.ts';
+import { timelineRoutes } from './timeline.ts';
 import { attachmentRoutes } from './attachments.ts';
 import { auditRoutes } from './audit.ts';
 import { documentRoutes } from './documents.ts';
@@ -42,6 +43,7 @@ export async function registerRoutes(app: FastifyInstance) {
   await app.register(dealRoutes);
   await app.register(leadRoutes);
   await app.register(activityRoutes);
+  await app.register(timelineRoutes);
   await app.register(productRoutes);
   await app.register(searchRoutes);
   await app.register(settingsRoutes);

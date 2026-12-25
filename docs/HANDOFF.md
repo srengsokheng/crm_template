@@ -29,11 +29,24 @@ The research behind every decision is in this folder:
 - Deals: multiple pipelines, Kanban drag-and-drop with optimistic updates and undo, won/lost drop zones and buttons,
   lost reasons, reopen, list view with sum, line items with server-side money math (auto vs manual amount).
 - Activities (task/call/meeting/email/deadline) linked to several records, reminders → notifications, "My day", overdue.
-- Unified timeline (notes, activities, field-level history; contacts/companies also show related deals/leads).
-  What was written on a related deal or lead (notes, activities, and the title, amount, stage or reason in its history)
-  shows only to people who may open that record; others see at most a neutral "Deal created / won / lost" line, plus
-  calls and tasks they may see anyway (their own or their team's). Deleted deals and leads, and those in blocked
-  pipelines, don't show. Tests: `timeline-access.test.ts`.
+- **Customer timeline** (`GET /timeline/:type/:id`, `routes/timeline.ts`; "History" on contact, company, lead and deal
+  pages): one stream, newest first, paged with a cursor, filters All / Chats / Notes / Activities / Changes. It merges
+  notes, finished activities (with who finished them), changes, Inbox chats from every channel (one entry per
+  conversation and day, by the time messages were sent, days in the reader's time zone), video calls made from a chat,
+  and who took, assigned, closed or reopened a chat.
+  - Contacts and companies also show what matters on their deals and leads: stages, owner, quotes, invoices, payments,
+    reminders, feedback (`RELATED` in the code; small edits stay on the deal's own page).
+  - Chats: a contact's own and those of the lead it came from (until linked to someone else); a company shows those of
+    its people; a deal shows none, since the same person may write about several deals. A chat day opens in place
+    (`GET /inbox/conversations/:id/messages?day=YYYY-MM-DD`, 50 messages at a time). A chat already shown updates live.
+  - Permissions: chats, calls and chat changes only for people who may open that conversation in the Inbox. What was
+    written on a related deal or lead (notes, activities, the details of its changes) only for people who may open that
+    record; others see at most a neutral "Deal created / won / lost" line, plus calls and tasks they may see anyway
+    (their own or their team's). Deleted deals and leads, and those in blocked pipelines, don't show.
+  - Merging contacts or leads moves their conversations too, and undoing the merge gives them back.
+  - Not included: messages of customers not linked to a contact or lead, and comments between colleagues inside a chat
+    (they don't exist yet; use notes). Tests: `timeline-customer.test.ts`, `timeline-access.test.ts`,
+    `e2e/customer-timeline.spec.ts`.
 - Products & categories.
 - **CSV import** of contacts, companies and leads (`/import/:entity` → `/imports/:id`): upload (UTF-8 or Windows-1252,
   `,` `;` tab `|`, Excel `sep=`), auto-mapping by header (incl. custom fields), dry-run preview of every row, duplicate

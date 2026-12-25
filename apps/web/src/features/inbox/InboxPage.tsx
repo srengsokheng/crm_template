@@ -6,7 +6,7 @@ import { AlertCircle, ArrowLeft, Camera, Clock, FileText, Globe, Inbox, Link2, M
 import { api, ApiError, errorMessage } from '../../lib/api.ts';
 import { fileSize } from '../records/Attachments.tsx';
 import { cn } from '../../lib/cn.ts';
-import { dateTime, relative } from '../../lib/format.ts';
+import { clockTime, dateTime, relative } from '../../lib/format.ts';
 import { useCan, useDebounced, useMe, useMediaQuery, useMeta } from '../../lib/hooks.ts';
 import { Avatar, Badge, Button, EmptyState, ErrorState, IconButton, Input, Segmented, Select, Spinner, Textarea } from '../../components/ui/primitives.tsx';
 import { Dialog } from '../../components/ui/overlays.tsx';
@@ -25,7 +25,7 @@ interface ConversationItem {
   assigneeId: number | null; assigneeName: string | null; contactId: number | null; contactName: string | null; leadId: number | null; leadTitle: string | null;
 }
 interface MessageFile { id: number; fileName: string; contentType: string; sizeBytes: number | null; status: 'pending' | 'stored' | 'too_large' | 'blocked' | 'failed' }
-interface Message { id: number; direction: 'in' | 'out'; senderName: string; authorName: string | null; body: string; status: 'received' | 'pending' | 'sent' | 'failed'; error: string | null; createdAt: string; sentAt: string; files: MessageFile[]; isTemplate?: boolean; /** Written elsewhere (Meta’s inbox, the platform’s own app), not in the CRM. */ outside?: boolean }
+export interface Message { id: number; direction: 'in' | 'out'; senderName: string; authorName: string | null; body: string; status: 'received' | 'pending' | 'sent' | 'failed'; error: string | null; createdAt: string; sentAt: string; files: MessageFile[]; isTemplate?: boolean; /** Written elsewhere (Meta’s inbox, the platform’s own app), not in the CRM. */ outside?: boolean }
 const PREVIEW_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 interface ConversationDetail extends ConversationItem {
   channelStatus: string; botUsername: string | null; profile: { name?: string; username?: string; email?: string; phone?: string };
@@ -268,7 +268,8 @@ function Thread({ id }: { id: number }) {
   );
 }
 
-function Bubble({ m, group, conversationId, canRetry, onRetried }: { m: Message; group: boolean; conversationId: number; canRetry: boolean; onRetried: () => void }) {
+/** One message. `clock`: with the time of day, where the day is already given (a customer's history). */
+export function Bubble({ m, group, conversationId, canRetry = false, onRetried, clock }: { m: Message; group: boolean; conversationId: number; canRetry?: boolean; onRetried?: () => void; clock?: boolean }) {
   const out = m.direction === 'out';
   const who = out ? (m.authorName ?? (m.outside ? m.senderName : '')) : group ? m.senderName : '';
   // "[Photo] caption" describes the file for the list preview; with the file shown, only the caption is needed.
@@ -284,10 +285,10 @@ function Bubble({ m, group, conversationId, canRetry, onRetried }: { m: Message;
         {m.outside && <Badge>Outside the CRM</Badge>}
         {m.status === 'pending' && <><Clock className="size-3" />Sending…</>}
         {m.status === 'failed' && <span className="flex items-center gap-1 text-rose-600"><AlertCircle className="size-3" />{m.error ?? 'Not sent'}</span>}
-        {m.status !== 'pending' && m.status !== 'failed' && relative(m.sentAt)}
+        {m.status !== 'pending' && m.status !== 'failed' && (clock ? clockTime(m.sentAt) : relative(m.sentAt))}
         {m.status === 'failed' && canRetry && !m.outside && (
           <button type="button" className="ml-1 inline-flex items-center gap-0.5 font-medium text-brand-600 hover:underline dark:text-brand-200" onClick={async () => {
-            try { await api.post(`/inbox/conversations/${conversationId}/messages/${m.id}/retry`, {}); onRetried(); } catch (e) { toast.error(errorMessage(e)); }
+            try { await api.post(`/inbox/conversations/${conversationId}/messages/${m.id}/retry`, {}); onRetried?.(); } catch (e) { toast.error(errorMessage(e)); }
           }}><RotateCcw className="size-3" />Retry</button>
         )}
       </span>
