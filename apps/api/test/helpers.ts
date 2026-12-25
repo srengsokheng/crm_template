@@ -32,18 +32,18 @@ export interface Client {
 }
 
 export function client(app: FastifyInstance): Client {
-  let cookie = '';
+  const jar = new Map<string, string>(); // like a browser: also the cookie that says this browser signed in before
+  const cookies = (): Record<string, string> => (jar.size ? { cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; ') } : {});
   const send = async (method: string, url: string, body?: unknown, headers: Record<string, string> = { 'x-requested-with': 'crm' }) => {
     const res = await app.inject({
       method: method as 'GET',
       url: `/api/v1${url}`,
-      headers: { ...(cookie ? { cookie } : {}), ...headers, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+      headers: { ...cookies(), ...headers, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
       payload: body !== undefined ? JSON.stringify(body) : undefined,
     });
-    const sc = res.headers['set-cookie'];
-    if (sc) {
-      const v = (Array.isArray(sc) ? sc : [sc]).map((s) => s.split(';')[0]).find((s) => s.startsWith('crm_session='));
-      if (v !== undefined) cookie = v === 'crm_session=' ? '' : v;
+    for (const c of [res.headers['set-cookie'] ?? []].flat()) {
+      const [, name, value] = /^([^=]+)=([^;]*)/.exec(c)!;
+      if (value) jar.set(name, value); else jar.delete(name);
     }
     let parsed: unknown = res.body;
     try { parsed = res.body ? JSON.parse(res.body) : undefined; } catch { /* non-JSON (csv) */ }
@@ -58,12 +58,12 @@ export function client(app: FastifyInstance): Client {
     raw: (m, u, o = {}) => send(m, u, o.body, o.headers ?? {}),
     upload: async (u, data, headers = {}) => {
       const res = await app.inject({ method: 'POST', url: `/api/v1${u}`, payload: data,
-        headers: { ...(cookie ? { cookie } : {}), 'x-requested-with': 'crm', 'content-type': 'application/octet-stream', ...headers } });
+        headers: { ...cookies(), 'x-requested-with': 'crm', 'content-type': 'application/octet-stream', ...headers } });
       let body: unknown = res.body; try { body = JSON.parse(res.body); } catch { /* not JSON */ }
       return { status: res.statusCode, body: body as any };
     },
     download: async (u) => {
-      const res = await app.inject({ method: 'GET', url: `/api/v1${u}`, headers: cookie ? { cookie } : {} });
+      const res = await app.inject({ method: 'GET', url: `/api/v1${u}`, headers: cookies() });
       return { status: res.statusCode, headers: res.headers, body: res.rawPayload };
     },
   };

@@ -197,6 +197,19 @@ export function passwordChangedMail(o: { to: string; name: string; url: string }
   };
 }
 
+/** Security notice: someone keeps typing wrong passwords (lib/signInLimit.ts). */
+export function wrongPasswordsMail(o: { to: string; name: string; tries: number; url: string }): Mail {
+  return {
+    to: o.to, subject: 'Someone is trying to sign in to your Acme CRM account',
+    ...layout({
+      heading: 'Too many wrong passwords',
+      lines: [`Hi ${o.name},`, `Someone typed a wrong password for this account ${o.tries} times. Signing in is paused for a few minutes on browsers you haven't used before. Nobody got in.`],
+      button: { label: 'Reset your password', url: o.url },
+      footer: 'If it was you and you forgot your password, choose a new one with the button above: you can sign in right away. If it wasn’t you, make sure your password is long and not used anywhere else.',
+    }),
+  };
+}
+
 /** Sent to the NEW address: confirm it to switch the sign-in email. */
 export function emailChangeMail(o: { to: string; name: string; url: string }): Mail {
   return {

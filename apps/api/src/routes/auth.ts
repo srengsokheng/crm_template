@@ -2,7 +2,8 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { DEFAULT_WORKING_HOURS, type WorkingHours, acceptInviteSchema, forgotPasswordSchema, emailChangeSchema, emailConfirmSchema, loginSchema, passwordChangeSchema, preferencesSchema, profileSchema, resetPasswordSchema, signupSchema } from '@crm/shared';
 import { config } from '../config.ts';
 import { pool, q, q1, sql, tx } from '../db/index.ts';
-import { createSession, destroySession, hashPassword, newToken, SESSION_COOKIE, sha256, verifyNoPassword, verifyPassword } from '../lib/auth.ts';
+import { createSession, destroySession, hashPassword, newToken, SESSION_COOKIE, sha256, verifyPassword } from '../lib/auth.ts';
+import { forgetTries, rememberBrowser, tryPassword } from '../lib/signInLimit.ts';
 import { camelAll } from '../lib/records.ts';
 import { emailChangeMail, emailNoticeMail, emailTakenMail, passwordChangedMail, queueMail, resetMail } from '../lib/mailer.ts';
 import { createWorkspaceDefaults } from '../lib/bootstrap.ts';
@@ -19,6 +20,9 @@ function setCookie(reply: FastifyReply, token: string) {
 
 const limit = { config: { rateLimit: { max: config.isTest ? 1000 : 10, timeWindow: '1 minute' } } };
 
+interface Account { id: number; name: string; email: string; password_hash: string | null; is_active: boolean }
+const account = sql`id, name, email, password_hash, is_active`;
+
 const openInvite = sql`m.status = 'invited' AND m.invite_expires_at > now()`;
 const inviteInvalid = () => new AppError(404, 'INVITE_INVALID', 'This invitation link has expired or was already used. Ask for a new one.');
 
@@ -31,29 +35,30 @@ export async function authRoutes(app: FastifyInstance) {
     const exists = await q1(sql`SELECT 1 FROM users WHERE email = ${body.email}`);
     if (exists) throw badRequest('An account with this email already exists', { email: 'Already registered — sign in instead' });
     const passwordHash = await hashPassword(body.password);
-    const token = await tx(async (db) => {
+    const { token, userId } = await tx(async (db) => {
       const ws = await q1<{ id: number }>(sql`INSERT INTO workspaces (name) VALUES (${body.workspaceName}) RETURNING id`, db);
       const adminRole = await createWorkspaceDefaults(db, ws!.id);
       const user = await q1<{ id: number }>(sql`INSERT INTO users (email, password_hash, name, last_login_at)
         VALUES (${body.email}, ${passwordHash}, ${body.name}, now()) RETURNING id`, db);
       await q(sql`INSERT INTO memberships (workspace_id, user_id, role_id) VALUES (${ws!.id}, ${user!.id}, ${adminRole})`, db);
-      return createSession(db, user!.id, ws!.id, req.headers['user-agent']);
+      return { userId: user!.id, token: await createSession(db, user!.id, ws!.id, req.headers['user-agent']) };
     });
+    await rememberBrowser(req, reply, userId);
     setCookie(reply, token);
     return reply.code(201).send({ ok: true });
   });
 
   app.post('/auth/login', limit, async (req, reply) => {
     const body = parse(loginSchema, req.body);
-    const user = await q1<{ id: number; password_hash: string | null; is_active: boolean }>(
-      sql`SELECT id, password_hash, is_active FROM users WHERE email = ${body.email}`);
-    const ok = user?.password_hash ? await verifyPassword(user.password_hash, body.password) : await verifyNoPassword(body.password);
+    const user = await q1<Account>(sql`SELECT ${account} FROM users WHERE email = ${body.email}`);
+    const ok = await tryPassword(req, body.email, body.password, user);
     if (!user || !ok || !user.is_active) throw new AppError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect');
     const m = await q1<{ workspace_id: number }>(sql`SELECT workspace_id FROM memberships
       WHERE user_id = ${user.id} AND status = 'active' ORDER BY created_at LIMIT 1`);
     if (!m) throw new AppError(403, 'NO_WORKSPACE', 'Your access to this workspace has been disabled');
     await q(sql`UPDATE users SET last_login_at = now() WHERE id = ${user.id}`);
     const token = await createSession(pool, user.id, m.workspace_id, req.headers['user-agent']);
+    await rememberBrowser(req, reply, user.id);
     setCookie(reply, token);
     return { ok: true };
   });
@@ -92,13 +97,14 @@ export async function authRoutes(app: FastifyInstance) {
     const body = parse(resetPasswordSchema, req.body);
     const passwordHash = await hashPassword(body.password);
     await tx(async (db) => {
-      const r = await q1<{ id: number; user_id: number }>(sql`SELECT pr.id, pr.user_id FROM password_resets pr JOIN users u ON u.id = pr.user_id
+      const r = await q1<{ id: number; user_id: number; email: string }>(sql`SELECT pr.id, pr.user_id, u.email FROM password_resets pr JOIN users u ON u.id = pr.user_id
         WHERE pr.token_hash = ${sha256(body.token)} AND pr.used_at IS NULL AND pr.expires_at > now() AND u.is_active FOR UPDATE OF pr`, db);
       if (!r) throw new AppError(404, 'NOT_FOUND', 'This reset link is invalid or has expired. Ask for a new one.');
       await q(sql`UPDATE users SET password_hash = ${passwordHash} WHERE id = ${r.user_id}`, db);
       await q(sql`UPDATE password_resets SET used_at = now() WHERE user_id = ${r.user_id} AND used_at IS NULL`, db);
       // Signed out everywhere: whoever knew the old password loses access.
       await q(sql`DELETE FROM sessions WHERE user_id = ${r.user_id}`, db);
+      await forgetTries({ id: r.user_id, email: r.email }, db);
     });
     return { ok: true };
   });
@@ -162,8 +168,8 @@ export async function authRoutes(app: FastifyInstance) {
   app.post('/auth/password', resetLimit, async (req) => {
     const ctx = ctxOf(req);
     const body = parse(passwordChangeSchema, req.body);
-    const user = await q1<{ password_hash: string | null }>(sql`SELECT password_hash FROM users WHERE id = ${ctx.userId}`);
-    if (!user?.password_hash || !(await verifyPassword(user.password_hash, body.currentPassword))) {
+    const user = await q1<Account>(sql`SELECT ${account} FROM users WHERE id = ${ctx.userId}`);
+    if (!user?.password_hash || !(await tryPassword(req, user.email, body.currentPassword, user))) {
       throw new AppError(400, 'VALIDATION_FAILED', 'Your current password is not correct', { currentPassword: 'Not correct' });
     }
     if (await verifyPassword(user.password_hash, body.newPassword)) {
@@ -192,8 +198,8 @@ export async function authRoutes(app: FastifyInstance) {
   app.post('/auth/email', resetLimit, async (req) => {
     const ctx = ctxOf(req);
     const body = parse(emailChangeSchema, req.body);
-    const user = await q1<{ password_hash: string | null; email: string }>(sql`SELECT password_hash, email FROM users WHERE id = ${ctx.userId}`);
-    if (!user?.password_hash || !(await verifyPassword(user.password_hash, body.currentPassword))) {
+    const user = await q1<Account>(sql`SELECT ${account} FROM users WHERE id = ${ctx.userId}`);
+    if (!user?.password_hash || !(await tryPassword(req, user.email, body.currentPassword, user))) {
       throw new AppError(400, 'VALIDATION_FAILED', 'Your current password is not correct', { currentPassword: 'Not correct' });
     }
     if (body.newEmail.toLowerCase() === user.email.toLowerCase()) {
@@ -256,11 +262,11 @@ export async function authRoutes(app: FastifyInstance) {
 
   app.post('/auth/accept-invite', limit, async (req, reply) => {
     const body = parse(acceptInviteSchema, req.body);
-    const m = await q1<{ workspace_id: number; user_id: number; password_hash: string | null; is_active: boolean }>(sql`SELECT m.workspace_id, m.user_id, u.password_hash, u.is_active
+    const m = await q1<Account & { workspace_id: number; user_id: number }>(sql`SELECT m.workspace_id, m.user_id, u.id, u.name, u.email, u.password_hash, u.is_active
       FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.invite_token_hash = ${sha256(body.token)} AND ${openInvite}`);
     if (!m?.is_active) throw inviteInvalid();
     // The admin who invited them has the link too. For someone who already has an account it is not enough to sign in as them.
-    if (m.password_hash && !(await verifyPassword(m.password_hash, body.password))) {
+    if (m.password_hash && !(await tryPassword(req, m.email, body.password, m))) {
       throw new AppError(400, 'VALIDATION_FAILED', 'This is not the password of your account', { password: 'Not the password of your account' });
     }
     if (!m.password_hash && (!body.name || body.password.length < 8)) {
@@ -275,6 +281,7 @@ export async function authRoutes(app: FastifyInstance) {
         WHERE id = ${m.user_id}`, db);
       return createSession(db, m.user_id, m.workspace_id, req.headers['user-agent']);
     });
+    await rememberBrowser(req, reply, m.user_id);
     setCookie(reply, token);
     return { ok: true };
   });

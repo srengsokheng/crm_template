@@ -799,6 +799,13 @@ and expects each to be noticed. A new setting that can be wrong on a server belo
   time for 30 days; details can hold customers' data and stay in the log. `lib/safeUrl.ts` keeps tokens and searches out
   of the log: don't log addresses, bodies or email addresses in another way.
 
+**Wrong passwords** (`lib/signInLimit.ts`, migration 0053): on top of 10 sign-ins a minute per address, 10 wrong passwords
+for one account in 15 minutes pause it until the 15 minutes are over, whatever address they come from. Addresses without an
+account behave the same. A browser the person signed in with before (cookie `crm_browser`, 180 days) has its own count, so a
+stranger can't keep them out; the reset link lets them in at once; open sessions go on. The owner gets one email a day about
+it. Every place that asks for a password goes through `tryPassword()`: sign-in, joining by invitation, changing the password
+or the email. Use it for new ones too.
+
 **Who may see what** (rules that are easy to break; most are checked by `apps/api/test/access-matrix.test.ts`):
 - That test finds every route by itself and calls it signed out, without the CSRF header, as another workspace's admin, with
   nonsense, as someone without any permission, as someone who sees only their own records, and as a viewer. A new route is
