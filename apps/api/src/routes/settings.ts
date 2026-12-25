@@ -7,7 +7,7 @@ import {
 import { audit } from '../lib/audit.ts';
 import { config } from '../config.ts';
 import { q, q1, sql, tx } from '../db/index.ts';
-import { newToken, sha256 } from '../lib/auth.ts';
+import { INVITE_DAYS, newToken, sha256 } from '../lib/auth.ts';
 import { backupState, isFirstWorkspace } from '../lib/backups.ts';
 import { serverState } from '../lib/monitor.ts';
 import { createPipeline, setRoleGrants } from '../lib/bootstrap.ts';
@@ -248,9 +248,9 @@ export async function settingsRoutes(app: FastifyInstance) {
       user ??= await q1<{ id: number }>(sql`INSERT INTO users (email, name) VALUES (${body.email}, ${body.name}) RETURNING id`, db);
       const m = await q1<{ status: string }>(sql`SELECT status FROM memberships WHERE workspace_id = ${ctx.workspaceId} AND user_id = ${user!.id}`, db);
       if (m && m.status !== 'invited') throw badRequest('This person is already a member', { email: 'Already a member' });
-      await q(sql`INSERT INTO memberships (workspace_id, user_id, role_id, status, invite_token_hash, invited_by)
-        VALUES (${ctx.workspaceId}, ${user!.id}, ${body.roleId}, 'invited', ${sha256(token)}, ${ctx.userId})
-        ON CONFLICT (workspace_id, user_id) DO UPDATE SET role_id = EXCLUDED.role_id, invite_token_hash = EXCLUDED.invite_token_hash`, db);
+      await q(sql`INSERT INTO memberships (workspace_id, user_id, role_id, status, invite_token_hash, invite_expires_at, invited_by)
+        VALUES (${ctx.workspaceId}, ${user!.id}, ${body.roleId}, 'invited', ${sha256(token)}, now() + make_interval(days => ${INVITE_DAYS}), ${ctx.userId})
+        ON CONFLICT (workspace_id, user_id) DO UPDATE SET role_id = EXCLUDED.role_id, invite_token_hash = EXCLUDED.invite_token_hash, invite_expires_at = EXCLUDED.invite_expires_at`, db);
       // Queued in the same transaction: the email only goes out if the invitation was saved.
       const ws = await q1<{ name: string }>(sql`SELECT name FROM workspaces WHERE id = ${ctx.workspaceId}`, db);
       await queueMail({ ...inviteMail({ to: body.email, name: body.name, workspace: ws!.name, inviter: ctx.userName, url: inviteUrl }), fromName: await workspaceSender(ctx.workspaceId, db) },
@@ -289,7 +289,11 @@ export async function settingsRoutes(app: FastifyInstance) {
       status = CASE WHEN status = 'invited' THEN status ELSE coalesce(${body.status ?? null}, status) END
       WHERE workspace_id = ${ctx.workspaceId} AND user_id = ${userId} RETURNING *`);
     if (!row) throw notFound('User');
-    if (body.status === 'disabled') await q(sql`DELETE FROM sessions WHERE user_id = ${userId} AND workspace_id = ${ctx.workspaceId}`);
+    if (body.status === 'disabled') {
+      await q(sql`DELETE FROM sessions WHERE user_id = ${userId} AND workspace_id = ${ctx.workspaceId}`);
+      await q(sql`DELETE FROM user_telegram WHERE user_id = ${userId} AND workspace_id = ${ctx.workspaceId}`);
+      await q(sql`DELETE FROM telegram_link_codes WHERE user_id = ${userId} AND workspace_id = ${ctx.workspaceId}`);
+    }
     return camel(row);
   });
 
@@ -379,6 +383,7 @@ export async function settingsRoutes(app: FastifyInstance) {
   };
   app.get('/roles', async (req) => {
     const ctx = ctxOf(req);
+    requireAdmin(ctx);
     const roles = await q<{ id: number }>(sql`SELECT r.id, r.name, r.is_admin, r.is_system, r.field_rules,
       (SELECT count(*)::int FROM memberships m WHERE m.role_id = r.id) AS member_count FROM roles r WHERE r.workspace_id = ${ctx.workspaceId} ORDER BY r.id`);
     const grants = await q<{ role_id: number; entity: string; action: string; scope: string }>(sql`SELECT g.role_id, g.entity, g.action, g.scope FROM role_grants g

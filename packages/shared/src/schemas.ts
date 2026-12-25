@@ -83,10 +83,11 @@ export const passwordChangeSchema = z.object({
   currentPassword: z.string().min(1, 'Required'),
   newPassword: z.string().min(8, 'At least 8 characters').max(200),
 });
+/** Someone new chooses a name and a password (checked by the route); someone with an account enters its password. */
 export const acceptInviteSchema = z.object({
-  token: z.string().min(10),
-  name: trimmed(100).min(1, 'Required'),
-  password: z.string().min(8, 'At least 8 characters').max(200),
+  token: z.string().min(10).max(200),
+  name: trimmed(100).optional(),
+  password: z.string().min(1, 'Required').max(200),
 });
 
 // ───────── Lists ─────────

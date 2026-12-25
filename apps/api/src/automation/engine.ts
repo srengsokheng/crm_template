@@ -163,6 +163,12 @@ async function finishRun(runId: number, status: 'success' | 'skipped' | 'failed'
   await q(sql`UPDATE automation_runs SET status = ${status}, finished_at = now(), message = ${message} WHERE id = ${runId}`);
 }
 
+/** The one person a rule's settings name (not "owner" or a team). */
+export function personNamed(action: string | undefined, c: Record<string, unknown>): number | null {
+  const v = action === 'create_activity' ? c.assignTo : action === 'notify' || (action === 'assign_owner' && c.mode !== 'round_robin') ? c.userId : null;
+  return v && v !== 'owner' ? Number(v) : null;
+}
+
 export async function runAutomation(p: { runId: number; ruleId: number; entityType: 'deal' | 'lead'; entityId: number; stageId: number | null; depth: number }) {
   const rule = await q1<Rule>(sql`SELECT * FROM automation_rules WHERE id = ${p.ruleId}`);
   if (!rule || !rule.is_enabled) return finishRun(p.runId, 'skipped', 'Rule disabled or deleted');
@@ -184,6 +190,10 @@ export async function runAutomation(p: { runId: number; ruleId: number; entityTy
   const ownerName = owner?.name ?? '';
   const cfg = rule.config ?? {};
   const target = (v: unknown) => (v === 'owner' || v === undefined ? rec.owner_id ?? fallbackUser : Number(v));
+  const person = personNamed(rule.action, cfg);
+  if (person && !(await q1(sql`SELECT 1 FROM memberships WHERE workspace_id = ${rec.workspace_id} AND user_id = ${person} AND status <> 'disabled'`))) {
+    return finishRun(p.runId, 'failed', 'The person this rule names is no longer in the workspace');
+  }
 
   // Webhooks talk to the outside world: no database transaction open while waiting on the network.
   if (rule.action === 'webhook') {

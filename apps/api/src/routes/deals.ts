@@ -43,7 +43,7 @@ async function setDealContacts(db: Db, dealId: number, contactIds: number[] | un
 }
 
 /** `events: false` skips automation triggers (CSV import default); `extra` is stored with the history entry. */
-export interface DealWriteOpts { fieldCheck?: boolean; events?: boolean; extra?: Record<string, unknown> }
+export interface DealWriteOpts { fieldCheck?: boolean; /** The caller made or checked the company and contacts. */ partiesChecked?: boolean; events?: boolean; extra?: Record<string, unknown> }
 
 export async function createDeal(db: Db, ctx: Ctx, body: z.output<typeof dealCreateSchema> & { leadId?: number | null }, opts: DealWriteOpts = {}): Promise<DealRow> {
   if (opts.fieldCheck !== false) {
@@ -51,8 +51,8 @@ export async function createDeal(db: Db, ctx: Ctx, body: z.output<typeof dealCre
     assertCreateFields(ctx, 'deal', fields, { ownerId: ctx.userId, visibility: 'shared', currency: ctx.baseCurrency, amount: '0' });
   }
   await assertRefs(ctx, [
-    { table: 'companies', ids: [body.companyId], label: 'Company' },
-    { table: 'contacts', ids: body.contactIds ?? [], label: 'Contact' },
+    { table: 'companies', ids: [body.companyId], label: 'Company', linked: opts.partiesChecked ? [body.companyId ?? null] : [] },
+    { table: 'contacts', ids: body.contactIds ?? [], label: 'Contact', linked: opts.partiesChecked ? body.contactIds : [] },
     { table: 'dictionary_items', ids: [body.dealTypeId, body.sourceId], label: 'Option' },
   ], db);
   await assertMembers(ctx, [body.ownerId], db);
@@ -139,9 +139,10 @@ export async function loadLineItems(parentType: string, parentId: number, db: Db
 export async function updateDeal(db: Db, ctx: Ctx, id: number, body: z.output<typeof dealUpdateSchema>, opts: DealWriteOpts = {}): Promise<DealRow> {
   const before = await getActive<DealRow>(db, 'deals', id, ctx, 'Deal');
   assertOnRecord(ctx, 'deal', 'edit', before);
+  const contacts = body.contactIds ? await q<{ contact_id: number }>(sql`SELECT contact_id FROM deal_contacts WHERE deal_id = ${id}`, db) : [];
   await assertRefs(ctx, [
-    { table: 'companies', ids: [body.companyId], label: 'Company' },
-    { table: 'contacts', ids: body.contactIds ?? [], label: 'Contact' },
+    { table: 'companies', ids: [body.companyId], label: 'Company', linked: [before.company_id as number | null] },
+    { table: 'contacts', ids: body.contactIds ?? [], label: 'Contact', linked: contacts.map((c) => c.contact_id) },
     { table: 'dictionary_items', ids: [body.dealTypeId, body.sourceId], label: 'Option' },
   ], db);
   await assertMembers(ctx, [body.ownerId], db);

@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { DEFAULT_WORKING_HOURS, type WorkingHours, acceptInviteSchema, forgotPasswordSchema, emailChangeSchema, emailConfirmSchema, loginSchema, passwordChangeSchema, preferencesSchema, profileSchema, resetPasswordSchema, signupSchema } from '@crm/shared';
 import { config } from '../config.ts';
 import { pool, q, q1, sql, tx } from '../db/index.ts';
-import { createSession, destroySession, hashPassword, newToken, SESSION_COOKIE, sha256, verifyPassword } from '../lib/auth.ts';
+import { createSession, destroySession, hashPassword, newToken, SESSION_COOKIE, sha256, verifyNoPassword, verifyPassword } from '../lib/auth.ts';
 import { camelAll } from '../lib/records.ts';
 import { emailChangeMail, emailNoticeMail, emailTakenMail, passwordChangedMail, queueMail, resetMail } from '../lib/mailer.ts';
 import { createWorkspaceDefaults } from '../lib/bootstrap.ts';
@@ -18,6 +18,9 @@ function setCookie(reply: FastifyReply, token: string) {
 }
 
 const limit = { config: { rateLimit: { max: config.isTest ? 1000 : 10, timeWindow: '1 minute' } } };
+
+const openInvite = sql`m.status = 'invited' AND m.invite_expires_at > now()`;
+const inviteInvalid = () => new AppError(404, 'INVITE_INVALID', 'This invitation link has expired or was already used. Ask for a new one.');
 
 export async function authRoutes(app: FastifyInstance) {
   app.post('/auth/signup', limit, async (req, reply) => {
@@ -44,7 +47,7 @@ export async function authRoutes(app: FastifyInstance) {
     const body = parse(loginSchema, req.body);
     const user = await q1<{ id: number; password_hash: string | null; is_active: boolean }>(
       sql`SELECT id, password_hash, is_active FROM users WHERE email = ${body.email}`);
-    const ok = user?.password_hash ? await verifyPassword(user.password_hash, body.password) : false;
+    const ok = user?.password_hash ? await verifyPassword(user.password_hash, body.password) : await verifyNoPassword(body.password);
     if (!user || !ok || !user.is_active) throw new AppError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect');
     const m = await q1<{ workspace_id: number }>(sql`SELECT workspace_id FROM memberships
       WHERE user_id = ${user.id} AND status = 'active' ORDER BY created_at LIMIT 1`);
@@ -63,7 +66,7 @@ export async function authRoutes(app: FastifyInstance) {
     await tx(async (db) => {
       const user = await q1<{ id: number; name: string; email: string }>(sql`SELECT u.id, u.name, u.email FROM users u
         WHERE u.email = ${body.email} AND u.is_active AND u.password_hash IS NOT NULL
-          AND EXISTS (SELECT 1 FROM memberships m WHERE m.user_id = u.id AND m.status = 'active')`, db);
+          AND EXISTS (SELECT 1 FROM memberships m WHERE m.user_id = u.id AND m.status IN ('active', 'invited'))`, db);
       if (!user) return;
       // At most 3 open requests per hour per account; older unused links stop working when a new one is sent.
       const recent = await q1<{ n: number }>(sql`SELECT count(*)::int AS n FROM password_resets
@@ -243,25 +246,33 @@ export async function authRoutes(app: FastifyInstance) {
   });
 
   app.get<{ Params: { token: string } }>('/auth/invite/:token', async (req) => {
-    const row = await q1<{ email: string; name: string; workspace: string }>(sql`
-      SELECT u.email, u.name, w.name AS workspace FROM memberships m
+    const row = await q1<{ email: string; name: string; workspace: string; hasAccount: boolean }>(sql`
+      SELECT u.email, u.name, w.name AS workspace, u.password_hash IS NOT NULL AS "hasAccount" FROM memberships m
       JOIN users u ON u.id = m.user_id JOIN workspaces w ON w.id = m.workspace_id
-      WHERE m.invite_token_hash = ${sha256(req.params.token)} AND m.status = 'invited'`);
-    if (!row) throw new AppError(404, 'INVITE_INVALID', 'This invitation link is invalid or was already used');
+      WHERE m.invite_token_hash = ${sha256(req.params.token)} AND ${openInvite}`);
+    if (!row) throw inviteInvalid();
     return row;
   });
 
   app.post('/auth/accept-invite', limit, async (req, reply) => {
     const body = parse(acceptInviteSchema, req.body);
-    const m = await q1<{ workspace_id: number; user_id: number }>(sql`SELECT workspace_id, user_id FROM memberships
-      WHERE invite_token_hash = ${sha256(body.token)} AND status = 'invited'`);
-    if (!m) throw new AppError(404, 'INVITE_INVALID', 'This invitation link is invalid or was already used');
-    const passwordHash = await hashPassword(body.password);
+    const m = await q1<{ workspace_id: number; user_id: number; password_hash: string | null; is_active: boolean }>(sql`SELECT m.workspace_id, m.user_id, u.password_hash, u.is_active
+      FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.invite_token_hash = ${sha256(body.token)} AND ${openInvite}`);
+    if (!m?.is_active) throw inviteInvalid();
+    // The admin who invited them has the link too. For someone who already has an account it is not enough to sign in as them.
+    if (m.password_hash && !(await verifyPassword(m.password_hash, body.password))) {
+      throw new AppError(400, 'VALIDATION_FAILED', 'This is not the password of your account', { password: 'Not the password of your account' });
+    }
+    if (!m.password_hash && (!body.name || body.password.length < 8)) {
+      throw new AppError(400, 'VALIDATION_FAILED', 'Enter your name and choose a password', { ...(!body.name && { name: 'Required' }), ...(body.password.length < 8 && { password: 'At least 8 characters' }) });
+    }
+    const passwordHash = m.password_hash ?? await hashPassword(body.password);
     const token = await tx(async (db) => {
-      await q(sql`UPDATE users SET name = ${body.name}, password_hash = coalesce(password_hash, ${passwordHash}), last_login_at = now()
+      const joined = await q(sql`UPDATE memberships SET status = 'active', invite_token_hash = NULL, invite_expires_at = NULL
+        WHERE workspace_id = ${m.workspace_id} AND user_id = ${m.user_id} AND status = 'invited' RETURNING 1`, db);
+      if (!joined.length) throw inviteInvalid();
+      await q(sql`UPDATE users SET name = ${m.password_hash ? sql`name` : sql`${body.name}`}, password_hash = coalesce(password_hash, ${passwordHash}), last_login_at = now()
         WHERE id = ${m.user_id}`, db);
-      await q(sql`UPDATE memberships SET status = 'active', invite_token_hash = NULL
-        WHERE workspace_id = ${m.workspace_id} AND user_id = ${m.user_id}`, db);
       return createSession(db, m.user_id, m.workspace_id, req.headers['user-agent']);
     });
     setCookie(reply, token);

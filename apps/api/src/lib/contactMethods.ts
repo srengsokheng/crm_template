@@ -1,5 +1,7 @@
 import { normalizeContactValue, type ContactMethodInput } from '@crm/shared';
 import { q, sql, type Db, pool } from '../db/index.ts';
+import type { Ctx } from './context.ts';
+import { scopeWhere } from './permissions.ts';
 
 export interface Method { id: number; kind: string; label: string; value: string; is_primary: boolean }
 
@@ -34,8 +36,8 @@ export async function copyMethods(db: Db, workspaceId: number, fromType: string,
 
 export interface DuplicateHit { entityType: string; id: number; title: string; matchedOn: string; value: string }
 
-/** Exact match on normalised email/phone across leads/contacts/companies, plus close name matches. */
-export async function findDuplicates(workspaceId: number, input: { emails?: string[]; phones?: string[]; websites?: string[]; name?: string; companyName?: string },
+/** Exact match on normalised email/phone across leads/contacts/companies, plus close name matches. Only what the person may see. */
+export async function findDuplicates(ctx: Ctx, input: { emails?: string[]; phones?: string[]; websites?: string[]; name?: string; companyName?: string },
   exclude?: { entityType: string; id: number }): Promise<DuplicateHit[]> {
   const values = [
     ...(input.emails ?? []).filter(Boolean).map((v) => normalizeContactValue('email', v)),
@@ -47,25 +49,25 @@ export async function findDuplicates(workspaceId: number, input: { emails?: stri
     const rows = await q<{ party_type: string; party_id: number; kind: string; value: string; title: string }>(sql`
       SELECT cm.party_type, cm.party_id, cm.kind, cm.value,
         CASE cm.party_type
-          WHEN 'contact' THEN (SELECT trim(coalesce(first_name,'') || ' ' || coalesce(last_name,'')) FROM contacts c WHERE c.id = cm.party_id AND c.deleted_at IS NULL)
-          WHEN 'company' THEN (SELECT name FROM companies c WHERE c.id = cm.party_id AND c.deleted_at IS NULL)
-          ELSE (SELECT title FROM leads l WHERE l.id = cm.party_id AND l.deleted_at IS NULL AND l.status = 'open')
+          WHEN 'contact' THEN (SELECT trim(coalesce(first_name,'') || ' ' || coalesce(last_name,'')) FROM contacts c WHERE c.id = cm.party_id AND c.deleted_at IS NULL AND ${scopeWhere(ctx, 'contact', 'view', 'c')})
+          WHEN 'company' THEN (SELECT name FROM companies c WHERE c.id = cm.party_id AND c.deleted_at IS NULL AND ${scopeWhere(ctx, 'company', 'view', 'c')})
+          ELSE (SELECT title FROM leads l WHERE l.id = cm.party_id AND l.deleted_at IS NULL AND l.status = 'open' AND ${scopeWhere(ctx, 'lead', 'view', 'l')})
         END AS title
       FROM contact_methods cm
-      WHERE cm.workspace_id = ${workspaceId} AND cm.normalized = ANY(${values})
+      WHERE cm.workspace_id = ${ctx.workspaceId} AND cm.normalized = ANY(${values})
       LIMIT 20`);
     for (const r of rows) if (r.title) hits.push({ entityType: r.party_type, id: r.party_id, title: r.title, matchedOn: r.kind, value: r.value });
   }
   if (input.name && input.name.trim().length >= 3) {
     const rows = await q<{ id: number; title: string }>(sql`
-      SELECT id, trim(coalesce(first_name,'') || ' ' || coalesce(last_name,'')) AS title FROM contacts
-      WHERE workspace_id = ${workspaceId} AND deleted_at IS NULL
+      SELECT id, trim(coalesce(first_name,'') || ' ' || coalesce(last_name,'')) AS title FROM contacts c
+      WHERE workspace_id = ${ctx.workspaceId} AND deleted_at IS NULL AND ${scopeWhere(ctx, 'contact', 'view', 'c')}
         AND lower(trim(coalesce(first_name,'') || ' ' || coalesce(last_name,''))) = lower(${input.name.trim()}) LIMIT 5`);
     for (const r of rows) hits.push({ entityType: 'contact', id: r.id, title: r.title, matchedOn: 'name', value: r.title });
   }
   if (input.companyName && input.companyName.trim().length >= 2) {
     const rows = await q<{ id: number; title: string }>(sql`
-      SELECT id, name AS title FROM companies WHERE workspace_id = ${workspaceId} AND deleted_at IS NULL
+      SELECT id, name AS title FROM companies c WHERE workspace_id = ${ctx.workspaceId} AND deleted_at IS NULL AND ${scopeWhere(ctx, 'company', 'view', 'c')}
         AND (lower(name) = lower(${input.companyName.trim()}) OR similarity(name, ${input.companyName.trim()}) > 0.6) LIMIT 5`);
     for (const r of rows) hits.push({ entityType: 'company', id: r.id, title: r.title, matchedOn: 'company name', value: r.title });
   }

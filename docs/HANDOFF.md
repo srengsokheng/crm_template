@@ -22,7 +22,8 @@ The research behind every decision is in this folder:
 
 **Built and tested (milestones 0–9 of the plan):**
 
-- Auth: sign-up creates a workspace, sign-in/out, httpOnly session cookies, argon2id, rate limits, CSRF header, invite links.
+- Auth: sign-up creates a workspace, sign-in/out, httpOnly session cookies, argon2id, rate limits, CSRF header, invite links
+  (they work once, for 14 days; someone who already has an account joins with its password, see “Who may see what”).
 - Contacts & companies: CRUD, multi-value phones/emails/websites, many-to-many contact↔company, live duplicate hints.
 - Leads: board + list, stages, sources, disqualify with reason, **conversion** to contact/company/deal in one transaction
   with duplicate suggestions; open activities follow the lead.
@@ -783,6 +784,19 @@ One process serves `/api/v1/*` and the built SPA, runs migrations on start and r
 - Unexpected errors get a code (the request id) that people see and the log has. `server_errors` keeps only place and
   time for 30 days; details can hold customers' data and stay in the log. `lib/safeUrl.ts` keeps tokens and searches out
   of the log: don't log addresses, bodies or email addresses in another way.
+
+**Who may see what** (rules that are easy to break; most are checked by `apps/api/test/access-matrix.test.ts`):
+- That test finds every route by itself and calls it signed out, without the CSRF header, as another workspace's admin, with
+  nonsense, as someone without any permission, as someone who sees only their own records, and as a viewer. A new route is
+  included at once: if the test names it, it either lacks a check or needs an address with a real id in `target`.
+- To link a contact or company to a deal, contact or converted lead you must be able to see it (`assertRefs` in
+  `lib/records.ts`), because the record then shows their name and phone number. Links made by a colleague stay.
+- Duplicate hints show only records the person may see. Automation rules and roles are for admins only.
+- Opening a chat marks it as read for the team only if you may answer in it.
+- An invitation link alone never opens an account that already exists: whoever invited them has the link too.
+- Turning someone's access off also ends their Telegram notifications.
+- Ids kept in a JSON setting (automation rules, WhatsApp notices) have no foreign key: check them when saving and when using them.
+- Values PostgreSQL refuses (class 22: a zero byte, a number that is too big) answer 400 and don't count as server errors.
 
 Sign-up: `SIGNUP=first` (production default) lets only the first workspace be created; everyone else is invited.
 `open` lets anyone create a workspace on your server; `closed` turns sign-up off.

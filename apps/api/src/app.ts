@@ -76,6 +76,11 @@ export async function buildApp(opts: { logger?: boolean; logStream?: { write(lin
     }
     const pgErr = err as { code?: string; constraint?: string };
     if (pgErr.code === '23505') return reply.code(409).send({ error: { code: 'CONFLICT', message: 'A record with this value already exists' } });
+    // Class 22, "data exception": an id that isn't a number, a number that is too large, a zero byte in a text …
+    if (/^22...$/.test(pgErr.code ?? '')) {
+      req.log.warn({ code: pgErr.code, route: req.routeOptions.url }, 'the database refused a value');
+      return reply.code(400).send({ error: { code: 'INVALID_VALUE', message: 'One of the values is not valid' } });
+    }
     if (pgErr.code === '23503') return reply.code(400).send({ error: { code: 'INVALID_REFERENCE', message: 'A linked record does not exist' } });
     req.log.error(err);
     recordError(`${req.method} ${req.routeOptions.url ?? safeUrl(req.url)}`, req.id);

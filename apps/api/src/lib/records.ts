@@ -1,6 +1,7 @@
 import { and, join, q, q1, raw, sql, type Db, pool } from '../db/index.ts';
 import { badRequest, conflict, notFound } from './errors.ts';
 import type { Ctx } from './context.ts';
+import { scopeWhere } from './permissions.ts';
 
 const toCamel = (s: string) => s.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase());
 
@@ -50,12 +51,18 @@ export async function getActive<T = Record<string, unknown>>(db: Db, table: stri
   return row;
 }
 
-/** Ensure referenced ids exist in this workspace (prevents cross-tenant references). */
-export async function assertRefs(ctx: Ctx, refs: { table: string; ids: (number | null | undefined)[]; label: string; kind?: string }[], db: Db = pool): Promise<void> {
+/**
+ * Ensure referenced ids exist in this workspace (prevents cross-tenant references), and that the person may see the
+ * contacts and companies they link: a record shows the names and phone numbers of those linked to it. `linked`: those
+ * it has already, which stay.
+ */
+export async function assertRefs(ctx: Ctx, refs: { table: string; ids: (number | null | undefined)[]; label: string; kind?: string; linked?: (number | null)[] }[], db: Db = pool): Promise<void> {
   for (const r of refs) {
     const ids = Array.from(new Set(r.ids.filter((x): x is number => typeof x === 'number')));
     if (!ids.length) continue;
-    const rows = await q<{ id: number }>(sql`SELECT id FROM ${raw(r.table)} WHERE workspace_id = ${ctx.workspaceId} AND id = ANY(${ids})
+    const party = r.table === 'contacts' ? 'contact' : r.table === 'companies' ? 'company' : null;
+    const rows = await q<{ id: number }>(sql`SELECT id FROM ${raw(r.table)} t WHERE workspace_id = ${ctx.workspaceId} AND id = ANY(${ids})
+      ${party ? sql`AND (${scopeWhere(ctx, party, 'view', 't')} OR id = ANY(${(r.linked ?? []).filter((x) => x !== null)}::bigint[]))` : sql``}
       ${r.kind ? sql`AND kind = ${r.kind}` : sql``}
       ${['contacts', 'companies', 'leads', 'deals', 'products'].includes(r.table) ? sql`AND deleted_at IS NULL` : sql``}`, db);
     if (rows.length !== ids.length) throw badRequest(`${r.label} not found`);

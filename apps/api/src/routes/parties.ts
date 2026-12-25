@@ -81,8 +81,9 @@ export async function createContact(db: Db, ctx: Ctx, body: ContactCreateInput, 
 export async function updateContact(db: Db, ctx: Ctx, id: number, body: ContactUpdateInput, extra: AuditExtra = {}): Promise<PartyRow> {
   const before = await getActive<PartyRow>(db, 'contacts', id, ctx, 'Contact');
   assertOnRecord(ctx, 'contact', 'edit', before);
+  const companies = await q<{ company_id: number }>(sql`SELECT company_id FROM contact_companies WHERE contact_id = ${id}`, db);
   await assertRefs(ctx, [
-    { table: 'companies', ids: [body.primaryCompanyId, ...(body.companyIds ?? [])], label: 'Company' },
+    { table: 'companies', ids: [body.primaryCompanyId, ...(body.companyIds ?? [])], label: 'Company', linked: [before.primary_company_id as number | null, ...companies.map((c) => c.company_id)] },
     { table: 'dictionary_items', ids: [body.typeId, body.sourceId], label: 'Option' },
   ], db);
   await assertMembers(ctx, [body.ownerId], db);
@@ -240,7 +241,7 @@ export async function partyRoutes(app: FastifyInstance) {
       select: sql`co.id, co.name, co.type_id, co.industry_id, co.size_id, co.owner_id, co.created_at, co.updated_at, u.name AS owner_name,
         ${primaryMethod('company', 'co', 'email')} AS email, ${primaryMethod('company', 'co', 'phone')} AS phone,
         ${primaryMethod('company', 'co', 'website')} AS website,
-        (SELECT count(*)::int FROM contact_companies cc JOIN contacts c ON c.id = cc.contact_id AND c.deleted_at IS NULL WHERE cc.company_id = co.id) AS contacts_count,
+        (SELECT count(*)::int FROM contact_companies cc JOIN contacts c ON c.id = cc.contact_id AND c.deleted_at IS NULL WHERE cc.company_id = co.id AND ${scopeWhere(ctx, 'contact', 'view', 'c')}) AS contacts_count,
         (SELECT count(*)::int FROM deals d WHERE d.company_id = co.id AND d.deleted_at IS NULL AND d.status = 'open' AND ${pipelineAllowed(ctx, 'd')}) AS open_deals_count`,
       from: sql`companies co LEFT JOIN users u ON u.id = co.owner_id`,
       where: [
@@ -272,7 +273,7 @@ export async function partyRoutes(app: FastifyInstance) {
     const [methods, contacts, deals, owner] = await Promise.all([
       loadMethods('company', [id]),
       q(sql`SELECT c.id, c.first_name, c.last_name, c.job_title FROM contact_companies cc JOIN contacts c ON c.id = cc.contact_id
-            WHERE cc.company_id = ${id} AND c.deleted_at IS NULL ORDER BY c.first_name, c.last_name`),
+            WHERE cc.company_id = ${id} AND c.deleted_at IS NULL AND ${scopeWhere(ctx, 'contact', 'view', 'c')} ORDER BY c.first_name, c.last_name`),
       relatedDeals(ctx, sql`d.company_id = ${id}`),
       q1(sql`SELECT id, name FROM users WHERE id = ${row.owner_id}`),
     ]);
@@ -298,7 +299,7 @@ export async function partyRoutes(app: FastifyInstance) {
     const query = req.query as Record<string, string | undefined>;
     const split = (v?: string) => (v ? v.split(',').map((s) => s.trim()).filter(Boolean) : []);
     const exclude = query.excludeType && query.excludeId ? { entityType: query.excludeType, id: Number(query.excludeId) } : undefined;
-    const hits = await findDuplicates(ctx.workspaceId, { emails: split(query.email), phones: split(query.phone), websites: split(query.website), name: query.name, companyName: query.companyName }, exclude);
+    const hits = await findDuplicates(ctx, { emails: split(query.email), phones: split(query.phone), websites: split(query.website), name: query.name, companyName: query.companyName }, exclude);
     return { data: hits };
   });
 

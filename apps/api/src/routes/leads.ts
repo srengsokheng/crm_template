@@ -271,7 +271,7 @@ export async function leadRoutes(app: FastifyInstance) {
     const methods = (await loadMethods('lead', [id]))[id] ?? [];
     const emails = methods.filter((m) => m.kind === 'email').map((m) => m.value);
     const phones = methods.filter((m) => m.kind === 'phone').map((m) => m.value);
-    const hits = await findDuplicates(ctx.workspaceId, { emails, phones, name: personName(lead.first_name, lead.last_name), companyName: lead.company_name ?? undefined }, { entityType: 'lead', id });
+    const hits = await findDuplicates(ctx, { emails, phones, name: personName(lead.first_name, lead.last_name), companyName: lead.company_name ?? undefined }, { entityType: 'lead', id });
     const defs = await loadDefs(ctx.workspaceId, 'deal');
     const dealStage = await resolvePipelineStage(pool, ctx, 'deal');
     return {
@@ -348,7 +348,7 @@ export async function leadRoutes(app: FastifyInstance) {
           amount: amount ?? undefined, amountMode: items.length && !body.deal.amount ? 'auto' : undefined, currency: lead.currency,
           companyId, contactIds: contactId ? [contactId] : [], sourceId: lead.source_id, ownerId: lead.owner_id,
           description: lead.description, custom: { ...carried, ...(body.deal.custom ?? {}) }, leadId: id,
-        }, { fieldCheck: false });
+        }, { fieldCheck: false, partiesChecked: true });
         dealId = deal.id;
         if (items.length) {
           await replaceLineItems(db, ctx, 'deal', dealId, items.map((i) => ({

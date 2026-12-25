@@ -17,7 +17,7 @@ import { loadDefs } from '../lib/customFields.ts';
 import { fieldRule, hiddenCustomKeys, stripHidden } from '../lib/fieldAccess.ts';
 import { AppError, badRequest, conflict, notFound } from '../lib/errors.ts';
 import { ctxOf } from '../lib/http.ts';
-import { assertOnRecord, canOnRecord } from '../lib/permissions.ts';
+import { assertOnRecord, canOnRecord, scopeWhere } from '../lib/permissions.ts';
 import { camel, camelAll, updateRow } from '../lib/records.ts';
 import { parse } from '../lib/validate.ts';
 
@@ -332,7 +332,7 @@ export async function mergeRoutes(app: FastifyInstance) {
     const r = await q1<{ id: number; merged_ids: number[]; snapshot: MergeSnapshot; created_at: Date }>(sql`SELECT m.id, m.merged_ids, m.snapshot, m.created_at
       FROM merge_snapshots m JOIN ${raw(TABLE[entity])} t ON t.id = m.survivor_id AND t.deleted_at IS NULL AND t.updated_at <= m.created_at
       WHERE m.workspace_id = ${ctx.workspaceId} AND m.entity_type = ${entity} AND m.survivor_id = ${Number(req.params.id)}
-        AND m.undone_at IS NULL AND m.created_at > now() - ${UNDO_DAYS + ' days'}::interval
+        AND m.undone_at IS NULL AND m.created_at > now() - ${UNDO_DAYS + ' days'}::interval AND ${scopeWhere(ctx, entity, 'edit', 't')}
       ORDER BY m.id DESC LIMIT 1`);
     return r ? { undoId: Number(r.id), createdAt: r.created_at, merged: r.merged_ids.map((id) => ({ id: Number(id), title: r.snapshot.titles?.[id] ?? `#${id}` })) } : null;
   });

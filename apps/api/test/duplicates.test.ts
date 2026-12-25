@@ -61,6 +61,22 @@ describe('find duplicates', () => {
     expect((await admin.get('/duplicates/pairs?entityType=deal')).status).toBe(400);
   });
 
+  it('hints while typing show only records the caller can see', async () => {
+    const { c: admin } = await signup();
+    await admin.post('/roles', { name: 'Own only', grants: { contact: { view: 'own', create: 'all' }, company: { view: 'own' }, lead: { view: 'own' } } });
+    const rep = await inviteUser(admin, 'Own only', 'Rita'), manager = await inviteUser(admin, 'Manager', 'Mona');
+    const methods = [{ kind: 'email', value: 'dara@example.com' }];
+    const mine = (await rep.c.post('/contacts', { firstName: 'Dara', lastName: 'Kim', methods })).body.id;
+    const shared = (await admin.post('/contacts', { firstName: 'Dara', lastName: 'Kim', methods })).body.id;
+    const secret = (await admin.post('/contacts', { firstName: 'Dara', lastName: 'Kim', methods, visibility: 'private' })).body.id;
+    const company = (await admin.post('/companies', { name: 'Dara Trading', methods })).body.id, lead = (await admin.post('/leads', { title: 'Dara wants ten', methods })).body.id;
+    const seen = async (c: typeof admin, q: string) => (await c.get(`/duplicates?${q}`)).body.data.map((d: any) => `${d.entityType} ${d.id}`).sort();
+    expect(await seen(rep.c, 'email=dara%40example.com')).toEqual([`contact ${mine}`]);
+    expect(await seen(rep.c, 'name=Dara%20Kim&companyName=Dara%20Trading')).toEqual([`contact ${mine}`]);
+    expect(await seen(manager.c, 'email=dara%40example.com&name=Dara%20Kim')).toEqual([`contact ${mine}`, `contact ${shared}`, `company ${company}`, `lead ${lead}`].sort());
+    expect(await seen(admin, 'name=Dara%20Kim')).toEqual([`contact ${mine}`, `contact ${shared}`, `contact ${secret}`].sort());
+  });
+
   it('never crosses workspaces', async () => {
     const a = await signup('Alpha');
     const b = await signup('Beta');

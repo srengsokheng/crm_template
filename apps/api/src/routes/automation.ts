@@ -7,10 +7,10 @@ import { badRequest, notFound } from '../lib/errors.ts';
 import { ctxOf } from '../lib/http.ts';
 import type { Ctx } from '../lib/context.ts';
 import { requireAdmin } from '../lib/permissions.ts';
-import { camel, camelAll } from '../lib/records.ts';
+import { assertMembers, assertRefs, camel, camelAll } from '../lib/records.ts';
 import { parse } from '../lib/validate.ts';
 import { checkWebhookUrl, deliverWebhook, newWebhookSecret, normaliseHost, type Delivery } from '../lib/webhooks.ts';
-import { logDelivery } from '../automation/engine.ts';
+import { logDelivery, personNamed } from '../automation/engine.ts';
 import { config } from '../config.ts';
 
 type IdParams = { Params: { id: string } };
@@ -68,6 +68,14 @@ async function validateRule(ctx: Ctx, r: { entityType?: string; pipelineId?: num
   }
 }
 
+/** The people and lead source a rule names are kept in its settings, where the database can't check them. */
+async function validateRefs(ctx: Ctx, r: { action?: string; config?: Record<string, unknown> }) {
+  const c = r.config ?? {};
+  await assertMembers(ctx, [personNamed(r.action, c)]);
+  if (r.action === 'assign_owner' && c.mode === 'round_robin') await assertRefs(ctx, [{ table: 'teams', ids: [Number(c.teamId)], label: 'Team' }]);
+  if (r.action === 'update_field' && c.field === 'sourceId' && c.value) await assertRefs(ctx, [{ table: 'dictionary_items', ids: [Number(c.value)], label: 'Source', kind: 'lead_source' }]);
+}
+
 export async function automationRoutes(app: FastifyInstance) {
   // ── Webhook settings (admins): allow-list of hosts and the signing secret ──
   const loadHooks = async (workspaceId: number) => {
@@ -108,6 +116,7 @@ export async function automationRoutes(app: FastifyInstance) {
 
   app.get('/automation-rules', async (req) => {
     const ctx = ctxOf(req);
+    requireAdmin(ctx); // rules can hold webhook addresses, which are often secret
     const pipelineId = Number((req.query as { pipelineId?: string }).pipelineId) || undefined;
     const rows = await q(sql`SELECT r.*, (SELECT count(*)::int FROM automation_runs ar WHERE ar.rule_id = r.id AND ar.status = 'success') AS success_count,
         (SELECT count(*)::int FROM automation_runs ar WHERE ar.rule_id = r.id AND ar.status = 'failed') AS failed_count
@@ -121,6 +130,7 @@ export async function automationRoutes(app: FastifyInstance) {
     requireAdmin(ctx);
     const body = parse(automationRuleSchema, req.body);
     await validateRule(ctx, body);
+    await validateRefs(ctx, body);
     const row = await q1(sql`INSERT INTO automation_rules (workspace_id, entity_type, pipeline_id, stage_id, trigger, trigger_field, business_hours, delay_minutes, conditions, action, config, is_enabled, created_by, sort)
       VALUES (${ctx.workspaceId}, ${body.entityType}, ${body.pipelineId}, ${body.stageId ?? null}, ${body.trigger},
               ${body.trigger === 'field_changed' ? body.triggerField ?? null : null}, ${body.businessHours}, ${body.delayMinutes},
@@ -139,6 +149,7 @@ export async function automationRoutes(app: FastifyInstance) {
     if (!existing) throw notFound('Rule');
     const merged = { ...camel<Record<string, unknown>>(existing), ...body } as never;
     await validateRule(ctx, merged);
+    if (body.config || body.action) await validateRefs(ctx, merged); // a rule can be turned off after someone it names left
     const m = merged as Record<string, unknown>;
     const row = await q1(sql`UPDATE automation_rules SET stage_id = ${(m.stageId as number) ?? null}, trigger = ${m.trigger as string}, delay_minutes = ${m.delayMinutes as number},
       trigger_field = ${m.trigger === 'field_changed' ? (m.triggerField as string) ?? null : null}, business_hours = ${Boolean(m.businessHours)},
