@@ -6,7 +6,7 @@
  *   the offline page is shown.
  * - CRM data (/api/…) is never cached: what you see is always live, and nothing private stays on the device.
  */
-const SHELL = 'crm-shell-v1';
+const SHELL = 'crm-shell-v2'; // raise it when one of SHELL_FILES changes, so installed apps get the new files
 const ASSETS = 'crm-assets-v1';
 const SHELL_FILES = ['/offline.html', '/offline.js', '/favicon.svg', '/icons/icon-192.png', '/manifest.webmanifest'];
 

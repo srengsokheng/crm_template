@@ -1,8 +1,15 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { signUp } from './helpers.ts';
 
 /** Width and height from a PNG's header. */
 const pngSize = (b: Buffer) => [b.readUInt32BE(16), b.readUInt32BE(20)];
+
+/** The service worker registers and controls the page after a reload. */
+async function workerTakesOver(page: Page) {
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+}
 
 test('installable app: manifest and icons, the service worker takes over, an offline page when the connection drops', async ({ page, context }) => {
   // The manifest and its icons.
@@ -20,10 +27,7 @@ test('installable app: manifest and icons, the service worker takes over, an off
 
   await signUp(page);
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '/manifest.webmanifest');
-  // The service worker registers and controls the page after a reload.
-  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
-  await page.reload();
-  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+  await workerTakesOver(page);
   // CRM data is never cached by it.
   expect(await page.evaluate(async () => (await caches.keys()).length)).toBeGreaterThan(0);
   expect(await page.evaluate(async () => {
@@ -42,4 +46,43 @@ test('installable app: manifest and icons, the service worker takes over, an off
   // Your account explains how to install where the browser has no install button.
   await page.goto('/settings/account');
   await expect(page.getByText(/On Android, open the CRM in Chrome/)).toBeVisible();
+});
+
+test('offline page: when the browser says "online" too early it keeps checking, one request at a time, and "Try again" still works', async ({ page, context }) => {
+  await signUp(page);
+  await workerTakesOver(page);
+  const offline = page.getByRole('heading', { name: 'You’re offline' });
+  let checks = 0, running = 0, most = 0;
+  const notYet = async () => page.route('**/api/v1/health', async (route) => {
+    checks++;
+    most = Math.max(most, ++running);
+    await new Promise((r) => setTimeout(r, 300));
+    running--;
+    await route.fulfill({ status: 503, json: {} });
+  });
+
+  // "online" comes while the server can't be reached yet: the page stays as it is (no reload) and asks again by itself.
+  await notYet();
+  await context.setOffline(true);
+  await page.goto('/deals').catch(() => {});
+  await expect(offline).toBeVisible();
+  await page.evaluate(() => { (window as any).notReloaded = true; });
+  await context.setOffline(false);
+  await page.evaluate(() => { for (let i = 0; i < 3; i++) window.dispatchEvent(new Event('online')); });
+  await expect.poll(() => checks).toBeGreaterThan(1);
+  expect(most).toBe(1);
+  await expect(offline).toBeVisible();
+  expect(await page.evaluate(() => (window as any).notReloaded)).toBe(true);
+  // The server answers: the app opens without another "online" event.
+  await page.unroute('**/api/v1/health');
+  await expect(page.getByRole('heading', { name: 'Deals', exact: true })).toBeVisible();
+
+  // "Try again" doesn't wait for a check.
+  await notYet();
+  await context.setOffline(true);
+  await page.goto('/contacts').catch(() => {});
+  await expect(offline).toBeVisible();
+  await context.setOffline(false);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('heading', { name: 'Contacts', exact: true })).toBeVisible();
 });
