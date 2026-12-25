@@ -8,6 +8,7 @@ import { audit } from '../lib/audit.ts';
 import { config } from '../config.ts';
 import { q, q1, sql, tx } from '../db/index.ts';
 import { newToken, sha256 } from '../lib/auth.ts';
+import { backupState, isFirstWorkspace } from '../lib/backups.ts';
 import { createPipeline, setRoleGrants } from '../lib/bootstrap.ts';
 import { storageStatus } from '../lib/files.ts';
 import { AppError, badRequest, notFound } from '../lib/errors.ts';
@@ -295,6 +296,15 @@ export async function settingsRoutes(app: FastifyInstance) {
   app.get('/settings/files', async (req) => {
     requireAdmin(ctxOf(req));
     return { ...storageStatus(), maxBytes: config.files.maxBytes };
+  });
+
+  // ─────────────── The server's backups (read-only status, see lib/backups.ts) ───────────────
+  app.get('/settings/backups', async (req) => {
+    const ctx = ctxOf(req);
+    requireAdmin(ctx);
+    if (!(await isFirstWorkspace(ctx.workspaceId))) return { shown: false };
+    const s = await backupState();
+    return { shown: config.isProd || s.last !== null || s.error !== null, status: s.status, last: s.last ? camel(s.last) : null, error: s.error, coversFiles: config.files.storage === 'disk' };
   });
 
   // ─────────────── Email delivery (status + test) ───────────────

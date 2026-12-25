@@ -72,3 +72,10 @@ jobs:
       - name: Logs on failure
         if: failure()
         run: docker logs app || true
+      # Backups: every part of deploy/backup.sh, then the whole way with docker-compose.prod.yml, also onto a new server.
+      - name: Test the backup script
+        run: |
+          docker run --rm --network crm -e PGHOST=db -e PGUSER=crm -e PGPASSWORD=crm --tmpfs /small:size=200k \
+            -v "$PWD":/repo:ro postgres:16 bash /repo/deploy/backup.test.sh
+      - name: Lose the data and restore it
+        run: IMAGE=acme-crm bash deploy/restore.test.sh

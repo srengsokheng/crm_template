@@ -19,6 +19,7 @@ import { runRecurringInvoices } from '../routes/recurring.ts';
 import { runBroadcasts } from '../routes/broadcasts.ts';
 import { runPaymentReminders } from '../routes/reminders.ts';
 import { runFeedbackRequests } from '../routes/feedback.ts';
+import { warnAboutBackups } from '../lib/backups.ts';
 import { files } from '../lib/files.ts';
 import { deliverWebhook, type Delivery } from '../lib/webhooks.ts';
 import { config } from '../config.ts';
@@ -397,6 +398,7 @@ export function startWorker(log: (m: string) => void = () => {}): () => void {
   let lastTgUser = 0;
   let lastCalls = 0;
   let lastRecurring = 0;
+  let lastBackups = Date.now() + 1_200_000; // first look after half an hour: on a new or restored server a backup is made first
   const tick = async () => {
     if (stopped) return;
     try {
@@ -412,6 +414,7 @@ export function startWorker(log: (m: string) => void = () => {}): () => void {
         const reminded = await runPaymentReminders(); if (reminded) log(`sent ${reminded} payment reminder(s)`);
         const asked = await runFeedbackRequests(); if (asked) log(`sent ${asked} feedback request(s)`);
       }
+      if (now - lastBackups > 600_000) { lastBackups = now; const told = await warnAboutBackups(); if (told) log(`warned ${told} admin(s) about the backups`); }
       { const b = await runBroadcasts(); if (b) log(`sent ${b} broadcast message(s)`); }
       if (now - lastCalls > 10_000) { lastCalls = now; const ended = await endEmptyCalls(); if (ended.length) log(`ended ${ended.length} empty call(s)`); }
       if (now - lastTgUser > 5_000) { lastTgUser = now; const m = await syncTelegramUsers(log); if (m) log(`caught up ${m} Telegram account message(s)`); }

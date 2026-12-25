@@ -462,6 +462,10 @@ migration 0007), name, query jsonb (the list URL parameters), created_at`. Index
 (workspace, currency, valid_from). `crm_to_base(amount, currency, base, ws, at)` returns the amount in the base currency
 using the newest rate on or before `at`, or NULL when there is none.
 
+**server_backups** (migration 0049) — `id, started_at, finished_at, ok, error, name, dump_bytes, files, missing_files, kept`:
+how the server's backups went. The only table besides `_migrations` that belongs to the server and not to a workspace;
+written by `deploy/backup.sh`, read by `lib/backups.ts`.
+
 ---
 
 ## 11. Key business rules enforced in the service layer

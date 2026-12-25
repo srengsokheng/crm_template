@@ -34,6 +34,44 @@ services:
       DOMAIN: ${DOMAIN}
     volumes: ["./deploy/Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data", "caddy_config:/config"]
     depends_on: [app]
+  # Every night: a backup in ./backups that was restored once and compared. See "Backups" in docs/DEPLOY.md.
+  backup: &backup
+    image: postgres:16             # the same as db: it has the matching pg_dump
+    restart: unless-stopped
+    init: true
+    entrypoint: ["bash", "/deploy/backup.sh"]
+    command: ["daily"]
+    environment:
+      PGHOST: db
+      PGUSER: crm
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: crm
+      SECRETS_KEY: ${SECRETS_KEY:-}  # only to notice on restore that the key is another one; it is not in the backup
+      FILES_STORAGE: ${FILES_STORAGE:-disk}
+      BACKUPS: ${BACKUPS:-on}
+      BACKUP_TIME: ${BACKUP_TIME:-02:00}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      TZ: ${BACKUP_TIMEZONE:-UTC}
+    volumes:
+      - ./deploy:/deploy:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+      - files:/files:ro
+      - pgdata:/var/lib/postgresql/data:ro  # only to see how much space is left on that disk
+    depends_on: [app]
+  # Only runs when asked: docker compose -f docker-compose.prod.yml run --rm restore
+  restore:
+    <<: *backup
+    profiles: ["restore"]
+    restart: "no"
+    entrypoint: ["bash", "/deploy/backup.sh", "restore"]
+    command: []
+    volumes:
+      - ./deploy:/deploy:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+      - files:/files
+      - pgdata:/var/lib/postgresql/data:ro
+    depends_on:
+      db: { condition: service_healthy }
 volumes:
   pgdata:
   files:

@@ -8,3 +8,4 @@ playwright-report/
 apps/web/dist/
 .vite/
 data/
+backups/
