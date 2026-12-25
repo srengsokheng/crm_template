@@ -191,7 +191,9 @@ backup() {
     rm -f "$errors"; record true '' "$name" "$started"
     log "Backup $name is ready: database $(size "$(info "$name" dump_bytes)"), attachments: $(info "$name" files). Restored once and compared."
     if [ "$(info "$name" missing_files)" != 0 ]; then log "Warning: attachments missing on the server: $(info "$name" missing_files). To put back those the backup has: $COMPOSE run --rm restore files"; fi
-    # Its problems don't make this backup a failure; it is tried again every hour.
+    # Its problems don't make this backup a failure; it is tried again every hour. It can take long, so it has a lock of
+    # its own: another backup or a restore needn't wait for it.
+    exec 9>&-
     if has_copy; then bash "$0" copy || true; fi
   else
     text=$(last_lines "$errors"); rm -f "$errors"

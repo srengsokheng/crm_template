@@ -152,7 +152,9 @@ is 'they are the same as they were' "$(cd "$W/lost" && sha256sum "$D"/* "$E"/*)"
 says 'restores it' 'Attachments: 3 put back.' 0 script restore "$D" --yes
 is 'with its attachments' "$(cat "$FILES_DIR/$WS/"{one,two,three}; ls "$FILES_DIR/$WS" | wc -l)" 'first filesecond filethird file3'
 for d in $(seq 1 90); do name=$(date -u -d "$d days ago" +%F)_190000; cp -r "$cloud/$D" "$cloud/$name"; done; echo x > "$cloud/files/$WS/orphan.bin"
-sleep 1; says 'copies the next one and cleans up' 'is in the cloud storage too, encrypted.' 0 script backup
+mkdir "$W/bin"; printf '#!/bin/sh\nif [ "$1" = copy ]; then flock -n "$BACKUP_DIR/.lock" echo free || echo held; fi >> "%s/lock"\nexec %s "$@"\n' "$W" "$(command -v rclone)" > "$W/bin/rclone"; chmod +x "$W/bin/rclone"
+sleep 1; says 'copies the next one and cleans up' 'is in the cloud storage too, encrypted.' 0 env PATH="$W/bin:$PATH" bash "$here/backup.sh" backup
+is 'a restore need not wait for the copy' "$(sort -u "$W/lock")" free
 is 'old ones are deleted by the same rules' "$(n=$(in_cloud | wc -w); if [ "$n" -ge 20 ] && [ "$n" -le 26 ]; then echo yes; else in_cloud; fi)" yes
 is 'and attachments no backup needs' "$(ls "$cloud/files/$WS" | tr '\n' ' ')" 'five.bin one.bin three.bin two.bin '
 storage_off; unset BACKUP_S3_BUCKET
