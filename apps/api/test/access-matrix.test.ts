@@ -209,7 +209,11 @@ beforeAll(async () => {
   await ok(owner.c.post('/roles', { name: 'Own', grants: Object.fromEntries(['lead', 'deal', 'contact', 'company', 'activity', 'conversation'].map((e) => [e, own])) }));
   ownOnly = (await inviteUser(owner.c, 'Own', 'Olga')).c;
 }, 60_000);
-afterAll(async () => { await (await getApp()).close(); await pool.end(); });
+afterAll(async () => {
+  // Their recurring invoices, bookings and jobs would be picked up by the background work that other tests run.
+  await pool.query('DELETE FROM workspaces WHERE id = ANY($1)', [[owner.me.workspace.id, other.me.workspace.id]]);
+  await (await getApp()).close(); await pool.end();
+});
 
 describe('every route of the API', () => {
   it('needs a session', async () => {
