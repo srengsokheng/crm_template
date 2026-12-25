@@ -31,33 +31,135 @@ lets anyone create a workspace on your server; `closed` turns sign-up off entire
 
 Then, in the app: **Settings → Workspace** (name, currency, time zone) → **Send a test email to me** to check SMTP.
 
-## Backups (do this on day one)
+## Backups
 
-Three things together make a full backup:
+**By itself:** the `backup` service makes a backup a few minutes after the first start and then every night, in
+`./backups`. Each one is restored into a temporary database and every row compared with the original; only then does it
+count. It keeps every backup for 14 days, then one a week for 8 weeks, and stops before the disk gets full.
+**Settings → Workspace → Backups** shows how it goes. When there has been no good backup for more than a day, the
+admins of the first workspace get a notification and an email, every day until it works again.
 
-| What | Where | How |
+**What you must do yourself:**
+
+1. **Keep `.env` somewhere else**, e.g. in your password manager. It is not in the backup on purpose: `SECRETS_KEY`
+   opens the channel tokens (Telegram, Meta) in the database, so the two shouldn't lie together. Without it you only
+   have to connect the channels again; everything else can be restored.
+2. **Copy `backups/` to another place**: a broken disk or a deleted server takes the backups on it along. For example
+   every morning from a computer or NAS in the office (cron; the folder belongs to root and holds all customer data, so
+   keep the copy as safe as the server):
+
+   ```bash
+   rsync -a --rsync-path="sudo rsync" you@your-server:crm_template/backups/ ./crm-backups/
+   ```
+
+   (Without `--delete`, so that a mistake on the server doesn't empty the copy too; delete old folders there now and
+   then.) Or set `BACKUP_DIR` to a folder on another disk or a mounted network drive.
+
+| Setting in `.env` | Default | |
 |---|---|---|
-| Database | `pgdata` volume | `docker compose -f docker-compose.prod.yml exec -T db pg_dump -U crm -Fc crm > crm-$(date +%F).dump` |
-| Attachments | `files` volume (unless `FILES_STORAGE=s3`) | `docker run --rm -v crm_template_files:/f -v "$PWD":/b alpine tar czf /b/files-$(date +%F).tgz -C /f .` |
-| `SECRETS_KEY` | your `.env` | keep a copy in your password manager — without it, channel tokens can't be read |
+| `BACKUP_TIME`, `BACKUP_TIMEZONE` | `02:00`, `UTC` | e.g. `Asia/Phnom_Penh` |
+| `BACKUP_KEEP_DAYS` | `14` | how long every daily backup is kept |
+| `BACKUP_DIR` | `./backups` | where they go |
+| `BACKUPS` | `on` | `off` if you make backups in another way; the CRM then doesn't warn |
 
-Volume names start with the folder name (`crm_template_files` if you cloned into `crm_template`; `docker volume ls`
-shows them). Run the first two daily (cron) and copy them off the server. **Restore:**
+After changing them: `docker compose -f docker-compose.prod.yml up -d`.
+
+**One now:**
 
 ```bash
-docker compose -f docker-compose.prod.yml exec -T db pg_restore -U crm -d crm --clean --if-exists < crm-YYYY-MM-DD.dump
-docker run --rm -v crm_template_files:/f -v "$PWD":/b alpine tar xzf /b/files-YYYY-MM-DD.tgz -C /f
+docker compose -f docker-compose.prod.yml exec backup bash /deploy/backup.sh backup
 ```
 
-## Upgrading
+**What went wrong?** `docker compose -f docker-compose.prod.yml logs --tail 50 backup`. A failed backup is tried again
+every hour.
+
+Attachments in S3 (`FILES_STORAGE=s3`) are not part of the backup: turn on versioning for the bucket.
+
+### Restoring
+
+List the backups, stop the CRM, put one back by its name, and start the CRM:
 
 ```bash
-git pull origin main
+docker compose -f docker-compose.prod.yml run --rm restore
+```
+
+```bash
+docker compose -f docker-compose.prod.yml stop app
+```
+
+```bash
+docker compose -f docker-compose.prod.yml run --rm restore 2026-12-25_190000
+```
+
+```bash
+docker compose -f docker-compose.prod.yml up -d
+```
+
+- The backup is checked and restored next to the current database, and only takes its place when every row is right.
+- **Nothing is overwritten:** the database as it was is kept as `crm_before_<date>`; the last line of the output says
+  how to delete it when all is well. Attachments are only added.
+- Names are the time in UTC; the list also shows your `BACKUP_TIMEZONE`.
+- Only attachments got lost? `… run --rm restore files` puts back the missing ones, also while the CRM runs.
+
+**On a new server:** do steps 1–2 of “First install” with your old `.env`, copy the `backups` folder into
+`crm_template/`, and then:
+
+```bash
+docker compose -f docker-compose.prod.yml up -d db
+```
+
+```bash
+docker compose -f docker-compose.prod.yml run --rm restore 2026-12-25_190000
+```
+
+```bash
 docker compose -f docker-compose.prod.yml up -d --build
 ```
 
-Migrations run on start (they only add; none are edited after release). Back up first. If something goes wrong:
-`git checkout <previous tag or commit>` and the same command, then restore the backup if a migration had run.
+Try this once before you need it, on any computer with Docker (`DOMAIN=localhost`).
+
+## Upgrading
+
+Note the version you have, get the new one, make a backup, and only then start the new version. In this order it also
+works for the first upgrade to a version that has the `backup` service.
+
+```bash
+git rev-parse --short HEAD
+```
+
+```bash
+git pull origin main
+```
+
+```bash
+docker compose -f docker-compose.prod.yml run --rm --no-deps backup backup
+```
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+Migrations run on start (they only add; none are edited after release). **If something goes wrong**, put back the backup
+you just made, and then go back to the version you noted, in this order:
+
+```bash
+docker compose -f docker-compose.prod.yml stop app
+```
+
+```bash
+docker compose -f docker-compose.prod.yml run --rm restore <the backup's name>
+```
+
+```bash
+git checkout <the version you noted>
+```
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build --remove-orphans
+```
+
+What was entered since the backup is then only in the old database (`crm_before_<date>`). If no migration had run
+(`logs app` says no `applied …`), the backup isn't needed: leave the second step out.
 
 ## Day to day
 
@@ -86,10 +188,18 @@ NODE_ENV=production DATABASE_URL=postgres://… APP_URL=https://… SECRETS_KEY=
 Run it under systemd (restart on failure) behind nginx or Caddy for HTTPS, and set `TRUST_PROXY=127.0.0.1` so
 rate limits see real client addresses. Everything else above applies.
 
+Backups: run `deploy/backup.sh` from cron every night, as a user that may read the attachments, with the PostgreSQL
+tools (`pg_dump`) of your server's version. The database user must be allowed to create databases (for the check).
+
+```bash
+PGHOST=… PGUSER=… PGPASSWORD=… PGDATABASE=crm FILES_DIR=/path/to/data/files BACKUP_DIR=/var/backups/crm bash deploy/backup.sh backup
+```
+
 ## Security checklist
 
 - [ ] `.env` is only on the server (`chmod 600 .env`), never in git.
 - [ ] `SIGNUP` is `first` or `closed` (default `first`).
 - [ ] The app's port 3000 is not published; only Caddy (80/443) is.
-- [ ] Backups run daily and a restore has been tried once.
-- [ ] `SECRETS_KEY` is saved somewhere other than the server.
+- [ ] **Settings → Workspace → Backups** says “Working”, `backups/` is copied to another place every day, and a restore
+      has been tried once on another computer.
+- [ ] `.env` (with `SECRETS_KEY`) is saved somewhere other than the server and the backups.

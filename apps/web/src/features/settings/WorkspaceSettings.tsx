@@ -5,7 +5,8 @@ import { api } from '../../lib/api.ts';
 import { useAction, useMe } from '../../lib/hooks.ts';
 import { Badge, Button, Card, Checkbox, ErrorState, Field, Input, Select, Skeleton } from '../../components/ui/primitives.tsx';
 import { errorMessage } from '../../lib/api.ts';
-import { relative } from '../../lib/format.ts';
+import { dateTime, number, relative } from '../../lib/format.ts';
+import { fileSize } from '../records/Attachments.tsx';
 import { useForm } from '../records/form.tsx';
 import { AdminOnly } from './SettingsLayout.tsx';
 
@@ -59,6 +60,7 @@ export function WorkspaceSettings() {
       </Card>
       <EmailDelivery />
       <FileStorage />
+      <Backups />
     </AdminOnly>
   );
 }
@@ -116,6 +118,42 @@ function FileStorage() {
           <p>Attachments are stored {q.data.storage === 's3' ? <>in the S3 bucket <span className="font-medium">{q.data.location}</span></> : <>on the <span className="font-medium">server disk</span></>}, up to {Math.round(q.data.maxBytes / 1024 / 1024)} MB per file.</p>
           <p>{q.data.scanning ? 'Every upload is checked with ClamAV first; flagged files are refused and noted in the record’s history.' : 'Uploads are not checked for viruses. Ask your server administrator to set CLAMAV_HOST to turn scanning on.'}</p>
           <p className="text-xs text-muted">Set with FILES_STORAGE, S3_* and CLAMAV_* environment variables. Credentials are never shown here.</p>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+type BackupStatus = 'ok' | 'waiting' | 'failed' | 'late' | 'missing' | 'off';
+interface BackupInfo {
+  shown: boolean; status: BackupStatus; error: string | null; coversFiles: boolean;
+  last: { name: string; finishedAt: string; dumpBytes: number; files: number; missingFiles: number; kept: number } | null;
+}
+const BACKUP_BADGE: Record<BackupStatus, { tone: 'green' | 'amber' | 'red' | 'slate'; label: string }> = {
+  ok: { tone: 'green', label: 'Working' }, waiting: { tone: 'slate', label: 'Starting' }, failed: { tone: 'amber', label: 'Last try failed' },
+  late: { tone: 'red', label: 'Not working' }, missing: { tone: 'amber', label: 'Files missing' }, off: { tone: 'slate', label: 'Turned off' },
+};
+
+/** How the server's daily backup goes. Only the server's first workspace sees it; it is made by deploy/backup.sh. */
+function Backups() {
+  const q = useQuery({ queryKey: ['settings-backups'], queryFn: () => api.get<BackupInfo>('/settings/backups') });
+  const b = q.data;
+  if (q.isLoading || b?.shown === false) return null;
+  return (
+    <Card className="mt-4" title="Backups" actions={b && <Badge tone={BACKUP_BADGE[b.status].tone}>{BACKUP_BADGE[b.status].label}</Badge>}>
+      {q.error || !b ? <ErrorState message={errorMessage(q.error)} onRetry={() => q.refetch()} /> : (
+        <div className="max-w-xl space-y-2 text-sm">
+          {b.status === 'off' && <p>This server makes no backups of its own (BACKUPS=off). Make sure they are made in another way.</p>}
+          {b.status === 'waiting' && <p>The first backup is made a few minutes after the first start.</p>}
+          {b.status === 'late' && <p className="font-medium text-rose-700 dark:text-rose-300">{b.last ? 'There has been no new backup for more than a day.' : 'There is no backup yet.'} If the server breaks now, {b.last ? 'everything entered since the last one' : 'everything'} is lost.</p>}
+          {b.status === 'missing' && <p className="font-medium text-amber-800 dark:text-amber-200">{number(b.last!.missingFiles)} {b.last!.missingFiles === 1 ? 'attachment is' : 'attachments are'} no longer on the server’s disk. The backup may still have {b.last!.missingFiles === 1 ? 'it' : 'them'}.</p>}
+          {b.error && b.status !== 'off' && <p className="break-words">The last try ended with: <span className="font-medium">{b.error}</span>{b.status === 'failed' && ' It is tried again every hour.'}</p>}
+          {b.last && (
+            <p>Last good backup: <span className="font-medium">{dateTime(b.last.finishedAt)}</span> ({relative(b.last.finishedAt)}), database {fileSize(b.last.dumpBytes)}{b.coversFiles && <>, {number(b.last.files)} {b.last.files === 1 ? 'attachment' : 'attachments'}</>}.
+              It was restored once and every row compared. {number(b.last.kept)} {b.last.kept === 1 ? 'backup is' : 'backups are'} kept.</p>
+          )}
+          {!b.coversFiles && <p>Attachments are in S3 and not part of the backup. Turn on versioning for the bucket.</p>}
+          <p className="text-xs text-muted">Backups are on the server itself, so copy them to another place too: a broken disk takes both along. How to do that and how to restore: “Backups” in docs/DEPLOY.md.</p>
         </div>
       )}
     </Card>

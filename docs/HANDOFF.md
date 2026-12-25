@@ -773,7 +773,23 @@ One process serves `/api/v1/*` and the built SPA, runs migrations on start and r
 Sign-up: `SIGNUP=first` (production default) lets only the first workspace be created; everyone else is invited.
 `open` lets anyone create a workspace on your server; `closed` turns sign-up off.
 Set `SECRETS_KEY` (32 random bytes, base64) before connecting Telegram bots: their tokens are encrypted with it, and
-without it production refuses to store them. Back it up with the database; if it's lost, reconnect the bots.
+without it production refuses to store them. Keep a copy of `.env` away from the server; if the key is lost, reconnect
+the bots.
+
+**Backups** (`deploy/backup.sh`; for operators: “Backups” in `docs/DEPLOY.md`):
+- The `backup` service of `docker-compose.prod.yml` uses the `postgres:16` image, so `pg_dump` always fits the server.
+  Upgrading PostgreSQL means changing both. It looks every minute whether a backup is due (`due`): none since the last
+  `BACKUP_TIME`, or the database or the folder doesn't know the newest one (after a restore, on a new server).
+- The dump and `rows.tsv` (per table: number of rows and a sum over their content) are taken from one snapshot. The dump
+  is restored into `crm_backup_check` and must give the same `rows.tsv`; a restore checks the same again.
+- Attachments never change once stored, so there is one copy in `files/`; those deleted in the CRM move to
+  `files-deleted/<backup>` until no older backup needs them. Files the database still refers to are never moved there.
+- A restore loads into `crm_restoring` and then swaps the names; the old database stays as `crm_before_<date>`.
+- Each try is a row in `server_backups` (migration 0049). `lib/backups.ts` shows it (`GET /settings/backups`) and warns:
+  worker, every 10 minutes, notification + email once a day while there is no good backup for 26 hours. The server is
+  not a workspace, so only admins of the first workspace see and get this. Only with `NODE_ENV=production`.
+- Tests: `deploy/backup.test.sh` (the script), `deploy/restore.test.sh` (the whole way with the production compose
+  file), both in CI's `docker` job; `backups.test.ts` and `e2e/backups.spec.ts` (the CRM's side).
 
 ## 7. Key business rules (don't break these)
 
