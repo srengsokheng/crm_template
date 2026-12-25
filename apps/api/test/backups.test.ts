@@ -24,6 +24,8 @@ afterAll(async () => { config.backups.expected = false; await (await getApp()).c
 
 const good = (at: Date, missing = 0) => pool.query(`INSERT INTO server_backups (started_at, finished_at, ok, name, dump_bytes, files, missing_files, kept) VALUES ($1, $1, true, 'b', 2000000, 12, $2, 7)`, [at, missing]);
 const bad = (at: Date, error = 'Not enough disk space') => pool.query('INSERT INTO server_backups (started_at, finished_at, ok, error) VALUES ($1, $1, false, $2)', [at, error]);
+const copied = (at: Date) => pool.query('UPDATE server_backups SET copied_at = $1, copy_error = NULL WHERE finished_at = $1', [at]);
+const notCopied = (at: Date) => pool.query(`UPDATE server_backups SET copy_error = 'The cloud storage refuses the key.' WHERE finished_at = $1`, [at]);
 const notices = async (u = user) => (await pool.query(`SELECT title, body FROM notifications WHERE kind = 'backup' AND user_id = $1 ORDER BY id`, [u])).rows as { title: string; body: string }[];
 const mails = async () => (await pool.query(`SELECT payload->>'subject' AS subject, payload::text AS text FROM jobs WHERE type = 'email.send' AND workspace_id = $1`, [first])).rows as { subject: string; text: string }[];
 
@@ -68,6 +70,30 @@ describe('warning the admins', () => {
     expect(await warnAboutBackups(new Date(T.getTime() + 24 * HOUR))).toBe(0);
   });
 
+  it('warns when backups are no longer copied to the cloud storage, but gives the first copy time', async () => {
+    config.backups.copied = true;
+    try {
+      await good(ago(30)); await good(ago(6));
+      expect(await warnAboutBackups(T)).toBe(0);
+      await notCopied(ago(6));
+      expect(await warnAboutBackups(T)).toBe(0);
+      await copied(ago(30));
+      expect(await warnAboutBackups(T)).toBeGreaterThan(0);
+      expect((await notices())[0]).toMatchObject({ title: 'Backups are no longer copied to the cloud storage', body: expect.stringContaining('refuses the key') });
+      await copied(ago(6));
+      expect(await warnAboutBackups(new Date(T.getTime() + HOUR))).toBe(0);
+    } finally { config.backups.copied = false; }
+  });
+
+  it('also warns when no copy has ever worked, a day after the first try', async () => {
+    config.backups.copied = true;
+    try {
+      for (const h of [27, 3]) { await good(ago(h)); await notCopied(ago(h)); }
+      expect(await warnAboutBackups(T)).toBeGreaterThan(0);
+      expect((await notices())[0].body).toContain('none could be copied');
+    } finally { config.backups.copied = false; }
+  });
+
   it('tells only active admins of the first workspace', async () => {
     const other = await signup(); const otherId = (await other.c.get('/auth/me')).body.user.id;
     const viewer = await signup(); const viewerId = (await viewer.c.get('/auth/me')).body.user.id;
@@ -104,6 +130,19 @@ describe('GET /settings/backups', () => {
     expect(await status()).toBe('late');
     await pool.query('DELETE FROM server_backups');
     expect((await c.get('/settings/backups')).body).toMatchObject({ shown: false, status: 'waiting', last: null });
+  });
+
+  it('shows the copy in the cloud storage when one is set up', async () => {
+    const [a, b] = [now(29), now(5)];
+    await good(a); await good(b); await copied(a);
+    expect((await c.get('/settings/backups')).body).toMatchObject({ status: 'ok', copy: null });
+    config.backups.copied = true;
+    try {
+      await notCopied(b);
+      expect((await c.get('/settings/backups')).body).toMatchObject({ status: 'not_copied', copy: { lastAt: a.toISOString(), error: 'The cloud storage refuses the key.', late: true } });
+      await copied(b);
+      expect((await c.get('/settings/backups')).body).toMatchObject({ status: 'ok', copy: { lastAt: b.toISOString(), error: null, late: false } });
+    } finally { config.backups.copied = false; }
   });
 
   it('is for admins of the first workspace only', async () => {

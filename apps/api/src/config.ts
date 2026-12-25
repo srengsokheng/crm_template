@@ -52,8 +52,8 @@ export const config = {
     /** ClamAV daemon for scanning uploads (off when CLAMAV_HOST is empty). */
     clamav: { host: env.CLAMAV_HOST ?? '', port: Number(env.CLAMAV_PORT ?? 3310) },
   },
-  /** The daily backup (deploy/backup.sh) is expected on a production server, unless BACKUPS=off. */
-  backups: { expected: env.NODE_ENV === 'production' && env.BACKUPS !== 'off' },
+  /** The daily backup (deploy/backup.sh) is expected on a production server, unless BACKUPS=off; its copy in cloud storage when a bucket is set. */
+  backups: { expected: env.NODE_ENV === 'production' && env.BACKUPS !== 'off', copied: Boolean(env.BACKUP_S3_BUCKET) },
   webDist: env.WEB_DIST ?? fileURLToPath(new URL('../../web/dist/', import.meta.url)),
   /**
    * Key for credentials stored in the database (e.g. Telegram bot tokens): 32 bytes, base64 or hex. Required in

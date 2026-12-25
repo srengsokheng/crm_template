@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The whole way with the real docker-compose.prod.yml: start the CRM, let it make its first backup, lose data, restore,
-# then restore again on a "new server". Uses a project, volumes and a folder of its own. From the repository's folder:
+# then restore again on a "new server", once with the backups folder and once with only the copy in cloud storage (an S3
+# server started here). Uses a project, volumes and a folder of its own. From the repository's folder:
 #   docker build -t acme-crm . && IMAGE=acme-crm bash deploy/restore.test.sh
 set -euo pipefail
 P=crmrestoretest
@@ -12,13 +13,27 @@ cat > .env <<ENV
 DOMAIN=localhost
 POSTGRES_PASSWORD=$(od -An -tx1 -N12 /dev/urandom | tr -d ' \n')
 SECRETS_KEY=$(head -c 32 /dev/urandom | base64)
+BACKUP_PASSPHRASE=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
+BACKUP_S3_ENDPOINT=http://s3:9000
+BACKUP_S3_BUCKET=bucket
+BACKUP_S3_ACCESS_KEY_ID=key
+BACKUP_S3_SECRET_ACCESS_KEY=secret
 ENV
-dc() { docker compose -p $P -f docker-compose.prod.yml "$@"; }
+mkdir -p s3/bucket
+cat > s3.yml <<'YML'
+services:
+  s3:
+    image: acme-crm-backup
+    init: true
+    command: ["rclone", "serve", "s3", "--addr", ":9000", "--auth-key", "key,secret", "/s3"]
+    volumes: ["./s3:/s3"]
+YML
+dc() { docker compose -p $P -f docker-compose.prod.yml -f s3.yml "$@"; }
 finish() {
   local status=$?
   if [ $status != 0 ]; then echo "FAILED"; dc ps -a || true; dc logs --tail 40 app backup || true; fi
   dc --profile restore down -v --timeout 2 >/dev/null 2>&1 || true
-  docker run --rm -v "${W:?}":/w --entrypoint bash postgres:16 -c 'rm -rf /w/backups' || true   # made by root in the container
+  docker run --rm -v "${W:?}":/w --entrypoint bash postgres:16 -c 'rm -rf /w/backups /w/s3' || true   # made by root in the container
   cd /; rm -rf "${W:?}"
 }
 trap finish EXIT
@@ -58,7 +73,7 @@ JS
 }
 
 step 'Starts, and makes the first backup by itself'
-dc up -d db app backup 2>&1 | tail -n 1; healthy; crm make
+dc build -q backup; dc up -d s3 db app backup 2>&1 | tail -n 1; healthy; crm make
 for i in $(seq 1 90); do [ "$(backups_ok)" -ge 1 ] && break; sleep 1; done
 [ "$(backups_ok)" = 1 ] || { echo 'There was no automatic backup'; exit 1; }
 dc logs --no-log-prefix backup | tail -n 3
@@ -83,4 +98,13 @@ docker run --rm -v "$W/backups":/b --entrypoint chown postgres:16 -R 4321:4321 /
 dc up -d db 2>&1 | tail -n 1
 dc run --rm -T restore "$NAME" --yes
 dc up -d db app backup 2>&1 | tail -n 1; healthy; crm check
+
+step 'A new server: only .env is left, the backup comes from the cloud storage'
+dc --profile restore down -v --timeout 2 2>&1 | tail -n 1
+docker run --rm -v "$W":/w --entrypoint bash postgres:16 -c 'rm -r /w/backups'
+dc up -d s3 db 2>&1 | tail -n 1
+dc run --rm -T restore fetch
+NAME=$(docker run --rm -v "$W/backups":/b --entrypoint sh postgres:16 -c 'ls /b | grep ^20')   # only the newest
+dc run --rm -T restore "$NAME" --yes
+dc up -d s3 db app backup 2>&1 | tail -n 1; healthy; crm check
 echo 'All good'

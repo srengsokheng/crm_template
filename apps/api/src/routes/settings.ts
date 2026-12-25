@@ -304,7 +304,7 @@ export async function settingsRoutes(app: FastifyInstance) {
     requireAdmin(ctx);
     if (!(await isFirstWorkspace(ctx.workspaceId))) return { shown: false };
     const s = await backupState();
-    return { shown: config.isProd || s.last !== null || s.error !== null, status: s.status, last: s.last ? camel(s.last) : null, error: s.error, coversFiles: config.files.storage === 'disk' };
+    return { shown: config.isProd || s.last !== null || s.error !== null, status: s.status, last: s.last ? camel(s.last) : null, error: s.error, copy: s.copy, coversFiles: config.files.storage === 'disk' };
   });
 
   // ─────────────── Email delivery (status + test) ───────────────
