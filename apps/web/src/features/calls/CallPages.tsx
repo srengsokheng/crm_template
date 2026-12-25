@@ -6,6 +6,7 @@ import { api, errorMessage } from '../../lib/api.ts';
 import { useMe } from '../../lib/hooks.ts';
 import { Button, EmptyState, ErrorState, Field, Input, Skeleton } from '../../components/ui/primitives.tsx';
 import { CallRoom } from './CallRoom.tsx';
+import { PageTitle } from '../../components/ui/PageTitle.tsx';
 import type { Transport } from './useCallRoom.ts';
 import { ct, type CustomerLanguage } from '@crm/shared';
 
@@ -30,13 +31,14 @@ export function CallPage() {
     return <EmptyState title="This call has ended" description={c.minutes ? `It lasted ${c.minutes} minute${c.minutes === 1 ? '' : 's'}.` : 'Nobody joined it.'}
       action={c.activityId ? <Link className="text-brand-600 hover:underline dark:text-brand-200" to="/activities">Go to activities</Link> : undefined} />;
   }
-  return (
+  return <>
+    <PageTitle text={c.title} />
     <CallRoom transport={transport} title={c.title} myName={me?.user.name ?? 'You'} guestUrl={c.guestUrl}
       canEnd={!!me && (me.role.isAdmin || c.createdBy === me.user.id)}
       onEnd={async () => {
         try { await api.post(`/calls/${id}/end`); qc.invalidateQueries({ queryKey: ['call', id] }); toast.success('Call ended for everyone'); } catch (e) { toast.error(errorMessage(e)); }
       }} />
-  );
+  </>;
 }
 
 /** The customer's page (/join/:token): no account needed, just a name. */
@@ -70,6 +72,7 @@ export function GuestCallPage() {
         : (
           <>
             <p className="mb-2 text-sm text-muted" lang={info.data!.lang === 'en' ? 'en' : 'km'}>{ct(info.data!.lang, 'callWith', { host: info.data!.host })}</p>
+            <PageTitle text={info.data!.title} company={info.data!.host} />
             <CallRoom transport={transport} title={info.data!.title} myName={name.trim() || '…'} lang={info.data!.lang}
               extra={<Field label={ct(info.data!.lang, 'callYourName')} htmlFor="guest-name" required><Input id="guest-name" autoComplete="name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} /></Field>}
               joinLabel={name.trim() ? ct(info.data!.lang, 'callJoin') : ct(info.data!.lang, 'callEnterName')} />

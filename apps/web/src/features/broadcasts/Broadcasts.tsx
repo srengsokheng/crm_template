@@ -11,6 +11,7 @@ import { useDebounced, useDict, useMe } from '../../lib/hooks.ts';
 import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, PageHeader, Segmented, Select, Skeleton, Spinner, Textarea } from '../../components/ui/primitives.tsx';
 import { ConfirmDialog, Dialog } from '../../components/ui/overlays.tsx';
 import { FeedList, useFeed } from '../../components/ui/FeedList.tsx';
+import { PageTitle } from '../../components/ui/PageTitle.tsx';
 
 type Kind = 'telegram_bot' | 'whatsapp' | 'email';
 type Status = 'draft' | 'scheduled' | 'sending' | 'sent' | 'canceled';
@@ -414,6 +415,7 @@ export function UnsubscribePage() {
           : info.isError ? <p className="text-sm" role="alert">{(info.error as Error).message === 'bad' ? `${ct('km', 'unsubBadLink')} ${ct('en', 'unsubBadLink')}` : `${ct('km', 'somethingWrong')} ${ct('en', 'somethingWrong')}`}</p>
           : (
             <div className="space-y-4">
+              <PageTitle text="" company={info.data!.company} />
               <h1 className="text-lg font-semibold">{t('unsubTitle', { company: info.data!.company })}</h1>
               {out ? <p className="text-sm" role="status">{t('unsubDone')}</p>
                 : state === 'in' ? <p className="text-sm" role="status">{t('unsubResubscribed')}</p>

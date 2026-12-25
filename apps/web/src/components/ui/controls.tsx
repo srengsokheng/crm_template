@@ -1,4 +1,4 @@
-import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { cn } from '../../lib/cn.ts';
 
 /**
@@ -19,6 +19,33 @@ export function useRovingKeys<T extends string>(values: T[], value: T, onChange:
   };
   const ref = (v: T) => (el: HTMLButtonElement | null) => { refs.current.set(v, el); };
   return { onKeyDown, ref };
+}
+
+/**
+ * A search box with a list of results under it (WAI-ARIA combobox): the cursor stays in the box, Up/Down move through
+ * the list, Enter picks. Spread `input` on the box, `list` on the <ul> and `option(i)` on each <li>.
+ */
+export function useListKeys(count: number, onPick: (i: number) => void, resetOn: unknown) {
+  const id = useId();
+  const ref = useRef<HTMLUListElement>(null);
+  const [wanted, setActive] = useState(0);
+  const active = Math.max(0, Math.min(wanted, count - 1));
+  useEffect(() => { setActive(0); }, [resetOn]);
+  useEffect(() => { ref.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [active]);
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setActive(Math.min(active + 1, count - 1)); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); setActive(Math.max(active - 1, 0)); }
+    if (e.key === 'Enter') { e.preventDefault(); if (count) onPick(active); }
+  };
+  return {
+    active,
+    input: { role: 'combobox', 'aria-expanded': count > 0, 'aria-controls': id, 'aria-autocomplete': 'list', 'aria-activedescendant': count > 0 ? `${id}-${active}` : undefined, onKeyDown } as const,
+    list: { id, ref, role: 'listbox', hidden: count === 0 } as const,
+    option: (i: number) => ({
+      id: `${id}-${i}`, role: 'option', 'aria-selected': i === active,
+      onMouseMove: () => setActive(i), onMouseDown: (e: MouseEvent) => e.preventDefault(), onClick: () => onPick(i),
+    } as const),
+  };
 }
 
 export interface TabItem<T extends string> { value: T; label: ReactNode; icon?: ReactNode; badge?: ReactNode }

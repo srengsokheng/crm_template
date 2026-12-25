@@ -2,6 +2,7 @@ import { forwardRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type R
 import { Loader2 } from 'lucide-react';
 import { cn } from '../../lib/cn.ts';
 import { useRovingKeys } from './controls.tsx';
+import { PageTitle } from './PageTitle.tsx';
 import { initials } from '../../lib/format.ts';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'success';
@@ -125,6 +126,7 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
 export function PageHeader({ title, subtitle, actions, children }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
   return (
     <div className="mb-4 space-y-3">
+      {typeof title === 'string' && <PageTitle text={title} />}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="truncate text-xl font-semibold tracking-tight">{title}</h1>

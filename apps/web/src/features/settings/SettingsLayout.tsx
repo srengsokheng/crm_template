@@ -3,6 +3,7 @@ import { Lock } from 'lucide-react';
 import { cn } from '../../lib/cn.ts';
 import { useCurrentInView, useMe } from '../../lib/hooks.ts';
 import { EmptyState, PageHeader } from '../../components/ui/primitives.tsx';
+import { PageTitle } from '../../components/ui/PageTitle.tsx';
 
 const LINKS = [
   { to: 'account', label: 'Your account', everyone: true }, { to: 'workspace', label: 'Workspace' }, { to: 'pipelines', label: 'Pipelines & stages' }, { to: 'fields', label: 'Custom fields' },
@@ -13,10 +14,13 @@ const LINKS = [
 export function SettingsLayout() {
   const { data: me } = useMe();
   const admin = !!me?.role.isAdmin;
-  const menu = useCurrentInView<HTMLElement>(`${useLocation().pathname} ${admin}`);
+  const { pathname } = useLocation();
+  const section = LINKS.find((l) => l.to === pathname.split('/')[2]);
+  const menu = useCurrentInView<HTMLElement>(`${pathname} ${admin}`);
   return (
     <div>
       <PageHeader title="Settings" />
+      <PageTitle text={section ? `${section.label} · Settings` : 'Settings'} />
       <div className="grid gap-5 lg:grid-cols-[220px_minmax(0,1fr)]">
         <nav ref={menu} aria-label="Settings" className="flex gap-1 overflow-x-auto md:flex-wrap md:overflow-visible lg:flex-col lg:flex-nowrap">
           {LINKS.filter((l) => admin || l.everyone).map((l) => (

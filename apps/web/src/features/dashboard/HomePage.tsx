@@ -15,6 +15,7 @@ import { useIsDark } from '../../app/theme.ts';
 import { ACTIVITY_ICON } from '../records/Timeline.tsx';
 import { TargetsCard } from '../targets/Targets.tsx';
 import { FeedbackCard } from '../feedback/Feedback.tsx';
+import { PageTitle } from '../../components/ui/PageTitle.tsx';
 
 interface Dashboard {
   period: { from: string; to: string };
@@ -79,6 +80,7 @@ export function HomePage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
+          <PageTitle text="Home" />
           <h1 className="text-xl font-semibold tracking-tight">{greet}, {me?.user.name.split(' ')[0]}</h1>
           <p className="text-sm text-muted">Here’s where things stand · {rangeText(range.from, range.to)}.</p>
         </div>

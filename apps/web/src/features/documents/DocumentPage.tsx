@@ -78,7 +78,7 @@ export function DocumentPage() {
 
   return (
     <RecordShell back={{ to: `/deals/${d.dealId}`, label: d.dealTitle }}
-      title={<span className="flex flex-wrap items-center gap-2">{docTitle(d)} <DocStatus status={d.status} paidAmount={d.paidAmount} overdue={overdue} /></span>}
+      tabTitle={docTitle(d)} title={<span className="flex flex-wrap items-center gap-2">{docTitle(d)} <DocStatus status={d.status} paidAmount={d.paidAmount} overdue={overdue} /></span>}
       subtitle={<span className="text-muted">{money(d.total, d.currency)}{d.kind === 'invoice' && Number(d.paidAmount) > 0 && d.status === 'sent' ? ` · ${money(d.balance, d.currency)} due` : ''} · {d.issueDate ? `issued ${dateOnly(d.issueDate)}` : 'not sent yet'}{d.lastEmailedAt ? ` · emailed ${dateOnly(d.lastEmailedAt)}` : ''}</span>}
       actions={<div className="flex flex-wrap gap-2">
         {d.canEdit && d.status !== 'void' && <Button variant="primary" icon={<Mail className="size-4" />} onClick={() => setDialog('email')}>{draft ? 'Send by email' : 'Email'}</Button>}

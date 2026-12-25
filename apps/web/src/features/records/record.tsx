@@ -9,13 +9,15 @@ import type { FieldDef } from '../../lib/types.ts';
 import { Button, Card, EmptyState, ErrorState, IconButton, Skeleton } from '../../components/ui/primitives.tsx';
 import { Dialog } from '../../components/ui/overlays.tsx';
 import { CustomFieldInput, customDisplay, useRequiredAt } from './form.tsx';
+import { PageTitle } from '../../components/ui/PageTitle.tsx';
 
-export function RecordShell({ back, title, subtitle, actions, stageBar, left, right, tabs }: {
-  back: { to: string; label: string }; title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; stageBar?: ReactNode;
+export function RecordShell({ back, title, tabTitle, subtitle, actions, stageBar, left, right, tabs }: {
+  back: { to: string; label: string }; title: ReactNode; /** For the browser tab, when `title` isn't plain text. */ tabTitle?: string; subtitle?: ReactNode; actions?: ReactNode; stageBar?: ReactNode;
   left: ReactNode; right: ReactNode; tabs?: ReactNode;
 }) {
   return (
     <div className="space-y-4">
+      <PageTitle text={tabTitle ?? (typeof title === 'string' ? title : back.label)} />
       <div className="space-y-3">
         <Link to={back.to} className="inline-flex items-center gap-1 text-[13px] text-muted hover:text-[var(--text)]"><ArrowLeft className="size-3.5" />{back.label}</Link>
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -56,6 +58,7 @@ export function RecordError({ error, back }: { error: unknown; back: string }) {
   const gone = error instanceof ApiError && error.status === 404;
   return (
     <Card>
+      <PageTitle text={gone ? 'Record not found' : 'Error'} />
       <h1 className="pt-6 text-center text-lg font-semibold">{gone ? 'Record not found' : 'This page could not be loaded'}</h1>
       <ErrorState message={gone ? 'It may have been deleted, or you may not have access to it.' : errorMessage(error)} />
       <div className="flex justify-center pb-6"><Button onClick={() => nav(back)}>Back to list</Button></div>

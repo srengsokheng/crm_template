@@ -43,7 +43,34 @@ test('global search and command palette navigate to records', async ({ page }) =
   // The shortcut listener comes with the app shell; page.goto can return before it is mounted.
   await expect(page.getByRole('button', { name: /^Search…/ })).toBeVisible();
   await page.keyboard.press('Control+k');
-  await page.getByRole('textbox', { name: 'Search' }).fill('globex');
+  await page.getByRole('combobox', { name: 'Search' }).fill('globex');
   await page.getByRole('option').filter({ hasText: 'Globex Corporation' }).click();
   await expect(page.getByRole('heading', { name: 'Globex Corporation' })).toBeVisible();
+});
+
+test('quick search and record picker work from the keyboard', async ({ page }) => {
+  await signUp(page);
+  await api(page, 'POST', '/companies', { name: 'Globex Corporation' });
+  await page.goto('/contacts');
+  await expect(page.getByRole('button', { name: /^Search…/ })).toBeVisible();
+  await page.keyboard.press('Control+k');
+  const box = page.getByRole('combobox', { name: 'Search' });
+  // Every page of the menu can be opened from here, also the ones it used to miss.
+  await box.fill('invoic');
+  await expect(page.getByRole('option', { name: /Invoices/ })).toHaveAttribute('aria-selected', 'true');
+  await box.press('Enter');
+  await expect(page).toHaveURL(/\/documents$/);
+
+  await page.goto('/deals');
+  await page.getByRole('button', { name: /New deal/ }).first().click();
+  const dlg = page.getByRole('dialog', { name: /deal/i });
+  const picker = dlg.getByLabel('Company');
+  await picker.focus();
+  await page.keyboard.press('Enter');
+  await box.fill('Globex');
+  await expect(page.getByRole('option', { name: /Globex Corporation/ }).first()).toBeVisible();
+  await box.press('Enter');
+  await expect(picker).toContainText('Globex Corporation');
+  await dlg.getByRole('button', { name: 'Clear' }).click();
+  await expect(picker).not.toContainText('Globex');
 });

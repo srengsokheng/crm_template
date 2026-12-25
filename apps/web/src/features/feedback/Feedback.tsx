@@ -10,6 +10,7 @@ import { dateTime, relative } from '../../lib/format.ts';
 import { useMe } from '../../lib/hooks.ts';
 import { Button, Card, Checkbox, EmptyState, ErrorState, Field, Select, Skeleton, Spinner, Textarea } from '../../components/ui/primitives.tsx';
 import { AdminOnly } from '../settings/SettingsLayout.tsx';
+import { PageTitle } from '../../components/ui/PageTitle.tsx';
 
 /** Five stars, filled up to `value` (read-only display). */
 export function Stars({ value, className }: { value: number; className?: string }) {
@@ -200,6 +201,7 @@ export function RatePage() {
     return shell(p.lang, (
       <div className="space-y-3 text-center" role="status">
         <Stars value={rating ?? 0} className="justify-center [&_svg]:size-7" />
+        <PageTitle text="" company={p.company} />
         <h1 className="text-lg font-semibold">{t('fbThanks')}</h1>
         {rating && rating <= 2 && <p className="text-sm text-muted">{t('fbThanksLow', { owner: p.owner })}</p>}
         {!p.expired && <Button size="sm" variant="ghost" onClick={() => setState('form')}>{t('fbChange')}</Button>}
@@ -208,6 +210,7 @@ export function RatePage() {
   }
   return shell(p.lang, (
     <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+      <PageTitle text="" company={p.company} />
       <h1 className="text-lg font-semibold">{t('fbTitle', { company: p.company })}</h1>
       <fieldset>
         <legend className="sr-only">{t('fbTitle', { company: p.company })}</legend>

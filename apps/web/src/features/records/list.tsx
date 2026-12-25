@@ -131,7 +131,7 @@ export function columnChoice<T>(lp: ReturnType<typeof useListParams>, columns: C
 function ColumnPicker<T>({ columns, fixed, visible, onChange }: { columns: Column<T>[]; fixed: number; visible: string[]; onChange: (keys: string[]) => void }) {
   const hidden = columns.length - visible.length;
   return (
-    <Popover align="end" className="w-60"
+    <Popover label="Columns" align="end" className="w-60"
       trigger={<Button icon={<Columns3 className="size-4" />} aria-label={`Columns${hidden ? ` (${hidden} hidden)` : ''}`}>Columns{hidden ? <span className="text-muted">· {hidden} hidden</span> : null}</Button>}>
       <fieldset className="space-y-2">
         <legend className="mb-1 text-[13px] font-medium">Show columns</legend>

@@ -6,33 +6,29 @@ import { Building2, Handshake, Search, Users, Zap } from 'lucide-react';
 import { api } from '../lib/api.ts';
 import { cn } from '../lib/cn.ts';
 import { useDebounced } from '../lib/hooks.ts';
+import { useListKeys } from '../components/ui/controls.tsx';
 import { Spinner } from '../components/ui/primitives.tsx';
 
 const ICON: Record<string, typeof Users> = { deal: Handshake, lead: Zap, contact: Users, company: Building2 };
 const PATH: Record<string, string> = { deal: 'deals', lead: 'leads', contact: 'contacts', company: 'companies' };
-const PAGES = [
-  { title: 'Home', to: '/' }, { title: 'Deals', to: '/deals' }, { title: 'Leads', to: '/leads' }, { title: 'Contacts', to: '/contacts' },
-  { title: 'Companies', to: '/companies' }, { title: 'Activities', to: '/activities' }, { title: 'Products', to: '/products' },
-  { title: 'Reports', to: '/reports' }, { title: 'Settings', to: '/settings' },
-];
-
-export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+/** Quick search. `pages` are the entries of this person's own menu, so it never offers a page they can't open. */
+export function CommandPalette({ open, onOpenChange, pages: menu }: { open: boolean; onOpenChange: (v: boolean) => void; pages: { to: string; label: string }[] }) {
   const [q, setQ] = useState('');
-  const [active, setActive] = useState(0);
   const dq = useDebounced(q, 180);
   const nav = useNavigate();
-  useEffect(() => { if (!open) { setQ(''); setActive(0); } }, [open]);
+  useEffect(() => { if (!open) setQ(''); }, [open]);
   const { data, isFetching } = useQuery({
     queryKey: ['search', dq], enabled: open && dq.trim().length >= 2,
     queryFn: () => api.get<{ data: { type: string; id: number; title: string; subtitle: string | null }[] }>(`/search?q=${encodeURIComponent(dq.trim())}`),
   });
   const records = dq.trim().length >= 2 ? data?.data ?? [] : [];
-  const pages = PAGES.filter((p) => !q || p.title.toLowerCase().includes(q.toLowerCase()));
+  const pages = [...menu, { to: '/settings', label: 'Settings' }].filter((p) => !q || p.label.toLowerCase().includes(q.trim().toLowerCase()));
   const items = [
     ...records.map((r) => ({ key: `${r.type}-${r.id}`, title: r.title || 'Untitled', sub: `${r.type[0].toUpperCase()}${r.type.slice(1)}${r.subtitle ? ' · ' + r.subtitle : ''}`, icon: ICON[r.type], to: `/${PATH[r.type]}/${r.id}` })),
-    ...pages.map((p) => ({ key: p.to, title: p.title, sub: 'Go to page', icon: Search, to: p.to })),
+    ...pages.map((p) => ({ key: p.to, title: p.label, sub: 'Go to page', icon: Search, to: p.to })),
   ];
   const go = (to: string) => { onOpenChange(false); nav(to); };
+  const list = useListKeys(items.length, (i) => go(items[i].to), q);
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
@@ -42,30 +38,22 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
           <D.Description className="sr-only">Search records and pages</D.Description>
           <div className="flex items-center gap-2 border-b border-base px-4">
             <Search className="size-4 text-muted" />
-            <input autoFocus value={q} onChange={(e) => { setQ(e.target.value); setActive(0); }} placeholder="Search deals, leads, contacts, companies…"
-              aria-label="Search" className="h-12 w-full bg-transparent text-[15px] outline-none"
-              onKeyDown={(e) => {
-                if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(a + 1, items.length - 1)); }
-                if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
-                if (e.key === 'Enter' && items[active]) go(items[active].to);
-              }} />
+            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search deals, leads, contacts, companies…"
+              aria-label="Search" className="h-12 w-full bg-transparent text-[15px] outline-none" {...list.input} />
             {isFetching && <Spinner className="size-4" />}
           </div>
-          <ul className="max-h-[50vh] overflow-y-auto p-2" role="listbox">
+          <ul className="max-h-[50vh] overflow-y-auto p-2" aria-label="Results" {...list.list}>
             {items.map((it, i) => {
               const Icon = it.icon;
               return (
-                <li key={it.key} role="option" aria-selected={i === active}>
-                  <button type="button" onMouseEnter={() => setActive(i)} onClick={() => go(it.to)}
-                    className={cn('flex w-full items-center gap-3 rounded-md px-3 py-2 text-left', i === active && 'bg-[var(--surface-2)]')}>
-                    <Icon className="size-4 text-muted" />
-                    <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{it.title}</span><span className="block truncate text-xs text-muted">{it.sub}</span></span>
-                  </button>
+                <li key={it.key} {...list.option(i)} className={cn('flex cursor-pointer items-center gap-3 rounded-md px-3 py-2', i === list.active && 'bg-[var(--surface-2)]')}>
+                  <Icon className="size-4 text-muted" />
+                  <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{it.title}</span><span className="block truncate text-xs text-muted">{it.sub}</span></span>
                 </li>
               );
             })}
-            {dq.trim().length >= 2 && !isFetching && records.length === 0 && <li className="px-3 py-2 text-sm text-muted">No records match “{dq}”.</li>}
           </ul>
+          {dq.trim().length >= 2 && !isFetching && records.length === 0 && <p className="border-t border-base px-5 py-3 text-sm text-muted" role="status">No records match “{dq.trim()}”.</p>}
         </D.Content>
       </D.Portal>
     </D.Root>

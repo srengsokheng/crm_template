@@ -1,8 +1,9 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, ApiError } from '../lib/api.ts';
+import { api, ApiError, errorMessage } from '../lib/api.ts';
 import { Button, Field, Input, Spinner } from '../components/ui/primitives.tsx';
+import { PageTitle } from '../components/ui/PageTitle.tsx';
 
 function AuthShell({ title, subtitle, children, footer }: { title: string; subtitle?: ReactNode; children: ReactNode; footer?: ReactNode }) {
   return (
@@ -12,6 +13,7 @@ function AuthShell({ title, subtitle, children, footer }: { title: string; subti
           <img src="/favicon.svg" alt="" className="size-8" />
           <span className="text-lg font-semibold">Acme CRM</span>
         </div>
+        <PageTitle text={title} />
         <div className="surface rounded-[14px] border border-base p-6 shadow-sm">
           <h1 className="text-lg font-semibold">{title}</h1>
           {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
@@ -36,7 +38,7 @@ function useAuthSubmit(path: string, after = '/') {
       qc.clear();
       nav(after, { replace: true });
     } catch (e) {
-      if (e instanceof ApiError) { setErrors(e.fields ?? {}); setError(e.message); } else setError('Network error, please try again');
+      if (e instanceof ApiError) { setErrors(e.fields ?? {}); setError(e.message); } else setError(errorMessage(e));
     } finally { setLoading(false); }
   };
   return { submit, errors, error, loading };
@@ -45,8 +47,9 @@ function useAuthSubmit(path: string, after = '/') {
 const formData = (e: FormEvent<HTMLFormElement>) => Object.fromEntries(new FormData(e.currentTarget).entries());
 
 export function LoginPage() {
-  const { submit, errors, error, loading } = useAuthSubmit('/auth/login');
-  const notice = (useLocation().state as { notice?: string } | null)?.notice;
+  // Back to the page that asked to sign in, e.g. the deal a reminder email links to.
+  const { notice, from } = (useLocation().state as { notice?: string; from?: string } | null) ?? {};
+  const { submit, errors, error, loading } = useAuthSubmit('/auth/login', from);
   return (
     <AuthShell title="Sign in" subtitle={notice ? <span className="text-emerald-700 dark:text-emerald-300" role="status">{notice}</span> : 'Welcome back.'} footer={<>New here? <Link className="font-medium text-brand-600 hover:underline dark:text-brand-200" to="/signup">Create a workspace</Link></>}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); submit(formData(e)); }} noValidate>

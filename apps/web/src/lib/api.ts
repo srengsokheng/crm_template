@@ -12,19 +12,24 @@ export class ApiError extends Error {
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`/api/v1${path}`, {
-    method,
-    credentials: 'same-origin',
-    headers: { 'x-requested-with': 'crm', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`/api/v1${path}`, {
+      method,
+      credentials: 'same-origin',
+      headers: { 'x-requested-with': 'crm', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch { throw new ApiError(0, 'OFFLINE', 'Can’t reach the server. Check your internet connection and try again.'); }
   if (res.status === 204) return undefined as T;
   const text = await res.text();
   let data: unknown;
   try { data = text ? JSON.parse(text) : undefined; } catch { data = text; }
   if (!res.ok) {
     const e = (data as { error?: { code: string; message: string; fields?: Record<string, string>; details?: unknown } })?.error;
-    throw new ApiError(res.status, e?.code ?? 'HTTP_ERROR', e?.message ?? `Request failed (${res.status})`, e?.fields, e?.details);
+    // Signed out elsewhere, or the session ran out: ask who is signed in again, and the app shell goes to the sign-in page.
+    if (e?.code === 'UNAUTHENTICATED' && queryClient.getQueryState(['me'])?.status === 'success') void queryClient.resetQueries({ queryKey: ['me'] });
+    throw new ApiError(res.status, e?.code ?? 'HTTP_ERROR', e?.message ?? ([502, 503, 504].includes(res.status) ? 'The server isn’t answering right now. Try again in a moment.' : `Request failed (${res.status})`), e?.fields, e?.details);
   }
   return data as T;
 }

@@ -111,7 +111,7 @@ function WebchatDetails({ c, save, busy }: { c: Channel; save: (b: Record<string
 function TelegramDetails({ c }: { c: Channel }) {
   return (
     <div className="space-y-2 text-sm">
-      {c.config.username && <p>People can message <a className="font-medium text-brand-600 hover:underline dark:text-brand-200" href={`https://t.me/${c.config.username}`} target="_blank" rel="noreferrer">@{c.config.username}</a>, or add it to a group.</p>}
+      {c.config.username && <p>People can message <a className="font-medium text-brand-600 underline underline-offset-2 dark:text-brand-200" href={`https://t.me/${c.config.username}`} target="_blank" rel="noreferrer">@{c.config.username}</a>, or add it to a group.</p>}
       <p className="text-muted">{c.config.mode === 'webhook' ? 'Telegram sends new messages to this CRM as they arrive.' : 'The CRM checks Telegram for new messages every few seconds (the server has no https address for Telegram to call).'}</p>
       <p className="text-muted">In groups, a bot only sees commands and replies to it. To receive every message in a group, open @BotFather, send /setprivacy, pick this bot and choose Disable, then add it to the group again.</p>
     </div>
@@ -151,7 +151,7 @@ function AddTelegram({ open, onOpenChange, onAdded }: { open: boolean; onOpenCha
     <Dialog open={open} onOpenChange={onOpenChange} title="Connect a Telegram bot"
       footer={<><Button onClick={() => onOpenChange(false)}>Cancel</Button><Button variant="primary" disabled={!token.trim() || saving} onClick={save}>{saving ? 'Connecting…' : 'Connect'}</Button></>}>
       <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm text-muted">
-        <li>In Telegram, open <a className="text-brand-600 hover:underline dark:text-brand-200" href="https://t.me/BotFather" target="_blank" rel="noreferrer">@BotFather</a> and send /newbot (or pick an existing bot).</li>
+        <li>In Telegram, open <a className="text-brand-600 underline underline-offset-2 dark:text-brand-200" href="https://t.me/BotFather" target="_blank" rel="noreferrer">@BotFather</a> and send /newbot (or pick an existing bot).</li>
         <li>Copy the token it gives you and paste it below.</li>
       </ol>
       <Field label="Bot token" htmlFor="tg-token" hint="Stored encrypted. Anyone with the token can control the bot, so don’t share it elsewhere.">
@@ -303,7 +303,7 @@ function AddTelegramUser({ open, onOpenChange, onAdded }: { open: boolean; onOpe
       description="Messages people send to this account arrive in the Inbox, and replies are sent as the account. The account’s owner must agree: they’ll get a login code."
       footer={<><Button onClick={() => onOpenChange(false)}>Cancel</Button><Button variant="primary" disabled={!apiId.trim() || !apiHash.trim() || !phone.trim() || saving} onClick={save}>{saving ? 'Sending code…' : 'Send login code'}</Button></>}>
       <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm text-muted">
-        <li>Sign in at <a className="text-brand-600 hover:underline dark:text-brand-200" href="https://my.telegram.org" target="_blank" rel="noreferrer">my.telegram.org</a> with the account’s phone number and open “API development tools”.</li>
+        <li>Sign in at <a className="text-brand-600 underline underline-offset-2 dark:text-brand-200" href="https://my.telegram.org" target="_blank" rel="noreferrer">my.telegram.org</a> with the account’s phone number and open “API development tools”.</li>
         <li>Create an app (any name) and copy its api_id and api_hash.</li>
       </ol>
       <div className="space-y-3">

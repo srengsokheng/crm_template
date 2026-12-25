@@ -10,6 +10,7 @@ import { dateOnly } from './common.tsx';
 import { QrSvg } from './Khqr.tsx';
 import { SignaturePad, SignatureView } from './Signature.tsx';
 import { ct, ctLabel, customerDate, type CustomerLanguage, type TextKey } from '@crm/shared';
+import { PageTitle } from '../../components/ui/PageTitle.tsx';
 
 interface PublicDoc {
   kind: 'quote' | 'invoice'; number: string; status: string; currency: string; issueDate: string | null; dueDate: string | null;
@@ -68,6 +69,7 @@ export function CustomerDocumentPage() {
   const paid = Number(d.paidAmount) > 0;
   return (
     <main className="mx-auto max-w-3xl space-y-4 px-4 py-6 sm:py-10" lang={d.lang === 'en' ? 'en' : 'km'}>
+      <PageTitle text={`${L(d.kind)} ${d.number ?? ''}`.trim()} company={d.seller.name} />
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <p className="text-lg font-semibold">{d.seller.name}</p>

@@ -6,6 +6,7 @@ import { ct, customerDate, customerWeekday, dateIn, timeIn, type CustomerLanguag
 import { cn } from '../../lib/cn.ts';
 import { Button, EmptyState, Field, Input, Skeleton, Spinner, Textarea } from '../../components/ui/primitives.tsx';
 import { Dialog } from '../../components/ui/overlays.tsx';
+import { PageTitle } from '../../components/ui/PageTitle.tsx';
 
 interface PageInfo {
   title: string; description: string; durationMinutes: number; host: string; company: string; video: boolean; location: string;
@@ -99,6 +100,7 @@ export function PublicBookingPage() {
   const header = (
     <div className="border-b border-base p-5 sm:p-6">
       <p className="text-sm text-muted">{p.company}</p>
+      <PageTitle text={p.title} company={p.company} />
       <h1 className="mt-0.5 text-xl font-semibold">{p.title}</h1>
       <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
         <li className="inline-flex items-center gap-1.5"><Clock className="size-4" aria-hidden="true" />{t('bookMinutes', { n: p.durationMinutes })} · {t('bookWith', { host: p.host })}</li>
@@ -231,6 +233,7 @@ export function ManageBookingPage() {
     <Shell lang={b.lang}>
       <div className="space-y-3 p-6">
         <p className="text-sm text-muted">{b.company}</p>
+        <PageTitle text={b.title} company={b.company} />
         <h1 className="text-xl font-semibold">{b.title}</h1>
         <p className={cn('text-sm', b.status === 'canceled' && 'line-through')}>{when(b.lang, b.start, b.tz)} · {t('bookWith', { host: b.host })}</p>
         {moved && b.status === 'booked' && <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200" role="status">{t('bookMoved', { when: when(b.lang, moved, b.tz) })}</p>}

@@ -14,7 +14,7 @@ test('deal: edit several fields at once in a drawer; only changes are saved; a c
   await dlg.getByLabel('Amount').fill('2500');
   await dlg.getByLabel('Expected close').fill('2027-01-31');
   await dlg.getByLabel('Company').click();
-  await page.getByRole('textbox', { name: 'Search' }).fill('Umbrella');
+  await page.getByRole('combobox', { name: 'Search' }).fill('Umbrella');
   await page.getByRole('option', { name: /Umbrella Foods/ }).click();
   await dlg.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('Deal saved')).toBeVisible();
