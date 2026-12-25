@@ -772,6 +772,11 @@ and dodge the login and website-chat limits).
 One process serves `/api/v1/*` and the built SPA, runs migrations on start and runs jobs inline. Serve over HTTPS
 (cookies are `Secure` in production). Health checks: `GET /api/v1/health`: 200, or 503 with `problem: database | worker`.
 
+**Check after a deployment** (for operators: the section of that name in `docs/DEPLOY.md`): `deploy/smoke.sh` looks from outside
+and at Docker, `apps/api/src/checkServer.ts` runs inside the app's container and prints `ok|warn|bad`, a tab and a text.
+Both only read. `deploy/smoke.test.sh` (CI, job `docker`) starts the production setup with HTTPS, then breaks one thing after the other
+and expects each to be noticed. A new setting that can be wrong on a server belongs in `checkServer.ts`.
+
 **Monitoring** (`lib/monitor.ts`; for operators: “Monitoring” in `docs/DEPLOY.md`):
 - The worker (`STEPS` in `automation/engine.ts`) runs each step on its own: one that fails is logged, noted in
   `server_errors` and tried again after 5, 10, 20, … 60 seconds, while the others go on. New background work = a new step.

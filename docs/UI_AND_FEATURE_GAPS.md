@@ -47,6 +47,7 @@ into `main`.
 | ~~P0~~ | ~~**Automatic backups**~~ — done: every night, each one restored once and compared; restore that keeps the old database; admins are warned when backups fail or stop (Settings → Workspace → Backups); optional encrypted copy in S3-compatible storage; see “Backups” in `docs/DEPLOY.md` |
 | ~~P0~~ | ~~**Monitoring**~~ — done: admins are told when background work stops, the disk fills up, emails fail, errors pile up or a channel is disconnected; Settings → Workspace → Server; `/api/v1/health` for a monitoring service; see “Monitoring” in `docs/DEPLOY.md` |
 | ~~P0~~ | ~~**Security and permission review**~~ — done: every route is checked for each kind of person (`access-matrix.test.ts`); see “Who may see what” in `docs/HANDOFF.md`. Open: two-step sign-in, a limit on wrong passwords per account (today per address) |
+| ~~P0~~ | ~~**Check after a deployment**~~ — done: `bash deploy/smoke.sh` on the server (or with the address from another computer); see “Check after a deployment” in `docs/DEPLOY.md` |
 
 ## How to verify UI work
 
