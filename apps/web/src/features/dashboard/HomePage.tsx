@@ -15,6 +15,7 @@ import { useIsDark } from '../../app/theme.ts';
 import { ACTIVITY_ICON } from '../records/Timeline.tsx';
 import { TargetsCard } from '../targets/Targets.tsx';
 import { FeedbackCard } from '../feedback/Feedback.tsx';
+import { GetStarted } from './GetStarted.tsx';
 import { PageTitle } from '../../components/ui/PageTitle.tsx';
 
 interface Dashboard {
@@ -97,6 +98,7 @@ export function HomePage() {
       </div>
       {badRange && <p role="alert" className="text-sm text-rose-600">Pick a start date on or before the end date.</p>}
 
+      {me?.role.isAdmin && <GetStarted />}
       <MissingRates currencies={q.data?.missingRates} base={q.data?.baseCurrency} />
       {q.error ? <Card><ErrorState message={errorMessage(q.error)} onRetry={() => q.refetch()} /></Card> : (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

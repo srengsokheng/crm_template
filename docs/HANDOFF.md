@@ -65,6 +65,9 @@ The research behind every decision is in this folder:
   the field's own choices, dates and people, and compared as numbers, dates or lists, not as text; a value that doesn't fit
   the field is refused when the rule is saved. Rules saved before this with a typed code or name should be opened once and
   the value chosen again.
+- "Get started" on Home for admins of a new workspace (first 60 days): customers, first deal, company details, team, chats.
+  Each step is ticked off by what is really there (`GET /get-started`), and the list goes away with the last one or on "Hide"
+  (for all admins; `settings.getStartedHidden`).
 - Dashboard (KPIs, pipeline by stage, won vs lost, my day, recent activity) and 8 reports with CSV export.
 - Recycle bin: 30-day soft delete, restore keeps the same id; hourly purge job.
 - Responsive layouts (sidebar / tablet rail / phone bottom tabs), dark mode, command palette (Ctrl/⌘-K).
