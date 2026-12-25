@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests deploy/smoke.sh with the real docker-compose.prod.yml, HTTPS included: a new install passes, and each thing that is
-# broken afterwards is noticed. Uses a project, volumes and a folder of its own, and the ports 80 and 443.
+# broken afterwards is noticed. Uses a project, volumes and a folder of its own, and the ports 80 and 443 of 127.0.0.1.
 #   docker build -t acme-crm . && IMAGE=acme-crm bash deploy/smoke.test.sh
 set -euo pipefail
 export COMPOSE_PROJECT_NAME=crmsmoketest
@@ -10,6 +10,9 @@ cd "$W"
 docker tag "${IMAGE:?the CRM image to test}" $COMPOSE_PROJECT_NAME-app
 printf 'DOMAIN=localhost\nPOSTGRES_PASSWORD=%s\nSECRETS_KEY=%s\n' "$(od -An -tx1 -N12 /dev/urandom | tr -d ' \n')" "$(head -c 32 /dev/urandom | base64)" >.env
 chmod 600 .env
+# Only on 127.0.0.1: some CI machines have a proxy of their own on port 443 of 127.0.0.2.
+sed -i 's/ports: \["80:80", "443:443"\]/ports: ["127.0.0.1:80:80", "127.0.0.1:443:443"]/' docker-compose.prod.yml
+grep -q '127.0.0.1:443:443' docker-compose.prod.yml
 dc() { docker compose -f docker-compose.prod.yml "$@"; }
 quiet() { "$@" >"$W/quiet" 2>&1 || { cat "$W/quiet"; return 1; }; }
 finish() {
@@ -32,15 +35,7 @@ expect() {
 step() { echo "── $*"; }
 
 step 'A new install works, and says what is left to do'
-quiet dc build -q backup; quiet dc up -d db app backup
-# Something else on a CI machine can hold the ports for a moment: say what, and wait for it.
-for i in $(seq 1 30); do
-  if dc up -d caddy >"$W/quiet" 2>&1; then break; fi
-  if ! grep -qE 'address already in use|port is already allocated' "$W/quiet" || [ "$i" = 30 ]; then cat "$W/quiet"; exit 1; fi
-  echo "Port 80 or 443 is taken, waiting:"; { sudo -n ss -Htanp '( sport = :80 or sport = :443 )' || ss -Htan '( sport = :80 or sport = :443 )'; } 2>/dev/null || true
-  dc rm -sf caddy >/dev/null 2>&1   # started again, some versions of Docker leave it without ports
-  sleep 2
-done
+quiet dc build -q backup; quiet dc up -d
 for _ in $(seq 1 60); do dc cp caddy:/data/caddy/pki/authorities/local/root.crt "$W/ca.crt" >/dev/null 2>&1 && break; sleep 1; done
 export CURL_CA_BUNDLE=$W/ca.crt   # for “localhost” Caddy makes its own certificate
 expect 0 'It works' 'its database and background work run' 'The pages open' 'The security headers are there' 'Nothing is shown without signing in' \
@@ -74,7 +69,7 @@ quiet dc stop --timeout 5 app
 expect 1 'the CRM behind it does not' '“app” does not run (exited)'
 quiet dc stop --timeout 5 caddy
 expect 1 "The CRM can't be reached: nothing answers there" '“caddy” does not run (exited)'
-docker run -d --rm --name $COMPOSE_PROJECT_NAME-other -p 443:443 --entrypoint sleep postgres:16 300 >/dev/null
+docker run -d --rm --name $COMPOSE_PROJECT_NAME-other -p 127.0.0.1:443:443 --entrypoint sleep postgres:16 300 >/dev/null
 if dc up -d --force-recreate --no-deps caddy >"$W/quiet" 2>&1; then echo 'The port should have been taken'; exit 1; fi
 expect 1 'Does another web server (nginx, Apache) use port 80 or 443?'
 docker rm -f $COMPOSE_PROJECT_NAME-other >/dev/null
