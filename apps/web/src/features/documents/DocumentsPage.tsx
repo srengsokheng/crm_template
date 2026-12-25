@@ -5,7 +5,7 @@ import { money } from '../../lib/format.ts';
 import { Card, EmptyState, PageHeader, Segmented } from '../../components/ui/primitives.tsx';
 import { RecurringList } from './Recurring.tsx';
 import { DataTable, Pagination, type Column } from '../../components/ui/DataTable.tsx';
-import { SearchBox, Toolbar, useListParams } from '../records/list.tsx';
+import { FilterSelect, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
 import { dateOnly, DocStatus, docTitle, type DocKind } from './common.tsx';
 
 interface Row {
@@ -34,9 +34,9 @@ export function DocumentsPage() {
   const t = q.data?.totals;
   const base = q.data?.baseCurrency ?? 'USD';
   const cols: Column<Row>[] = [
-    { key: 'number', header: 'Document', sortKey: 'number', cell: (r) => (
+    { key: 'number', header: 'Document', sortKey: 'number', className: 'max-md:max-w-0', cell: (r) => (
       <div>
-        <div className="font-medium">{docTitle(r)}</div>
+        <div className="truncate font-medium">{docTitle(r)}</div>
         <div className="truncate text-xs text-muted">{r.dealTitle}</div>
         {/* Phones: the amount and status columns are hidden, so show them here. */}
         <div className="mt-1 flex flex-wrap items-center gap-2 md:hidden">
@@ -52,6 +52,7 @@ export function DocumentsPage() {
       cell: (r) => (r.kind === 'invoice' && r.status === 'sent' ? <span className="font-medium tabular">{money(r.balance, r.currency)}</span> : <span className="text-muted">—</span>) },
     { key: 'status', header: 'Status', hideOnMobile: true, cell: (r) => <DocStatus status={r.status} paidAmount={r.paidAmount} overdue={r.overdue} /> },
   ];
+  const show = (v: string) => lp.set({ view: v === 'all' ? '' : v, page: '' });
   return (
     <div>
       <PageHeader title="Quotes & invoices" subtitle="Everything you've quoted and billed, across all deals. New ones are created from a deal." />
@@ -65,7 +66,11 @@ export function DocumentsPage() {
           Amounts in {t.missingRates.join(', ')} aren’t in these totals yet — add an exchange rate in Settings → Currencies.
         </p>
       )}
-      <Toolbar right={<Segmented size="sm" value={view} onChange={(v) => lp.set({ view: v === 'all' ? '' : v, page: '' })} options={Object.entries(VIEWS).map(([value, v]) => ({ value, label: v.label }))} />}>
+      {/* Phones: the seven tabs don't fit next to each other. */}
+      <Toolbar right={<>
+        <div className="max-sm:hidden"><Segmented size="sm" value={view} onChange={show} options={Object.entries(VIEWS).map(([value, v]) => ({ value, label: v.label }))} /></div>
+        <div className="sm:hidden"><FilterSelect label="Show" value={view === 'all' ? '' : view} onChange={show} options={Object.entries(VIEWS).filter(([value]) => value !== 'all').map(([value, v]) => ({ value, label: v.label }))} /></div>
+      </>}>
         {view !== 'recurring' && <SearchBox value={lp.get('q')} onChange={(v) => lp.set({ q: v })} placeholder="Search number, customer or deal" />}
       </Toolbar>
       {view === 'recurring' ? <RecurringList /> : <>

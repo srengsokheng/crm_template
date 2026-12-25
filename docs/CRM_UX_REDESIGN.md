@@ -3,6 +3,23 @@
 Goal: keep Bitrix24's **CRM power** (pipelines, conversion, timeline, automation, permissions)
 while making the product calm, obvious and fast for a first-time user.
 
+> **As built (Dec 2026).** This is the design the product started from, and the principles below still hold. These parts
+> were built differently or not at all; for how screens are built today see `UI-RULES.md`.
+>
+> | In this document | In the product |
+> |---|---|
+> | Keys `N`, `E` and `/` (§5) | Not built. `⌘K` / `Ctrl+K` opens search, `Esc` closes dialogs, arrow keys move between tabs and in pickers, and cards move with `Space` and the arrows |
+> | Onboarding checklist on Home (§6, P2) | Not built; empty screens say what to do next |
+> | Sidebar (§2) | Also has Inbox, Broadcasts, Calendar and Invoices; no workspace switcher. Phone tabs: Home, Activities, Deals, Contacts, More |
+> | Phones: stage selector + list, *Details / Timeline* switch (§3.2, §3.4, P17) | The board scrolls sideways; record pages put the cards below each other |
+> | Weighted sum when hovering a column (§3.2) | The column shows the stage's probability; the weighted total is on Home and in Reports |
+> | Bulk actions Assign, Edit field, Export (§3.3) | Change owner and Delete; Export downloads the whole filtered list |
+> | Record page tabs, "More fields (n)" (§3.4) | One page without tabs; empty fields show "—" |
+> | Pipelines: drag to reorder, "Automations (3)" per stage (§3.6) | Up/down buttons; rules are only under Settings → Automation |
+> | Roles: Duplicate, member list (§3.8) | Not built; people get their role under Settings → Users & teams |
+> | Validate on blur (§5) | On save, with the message next to the field |
+> | Combobox, DatePicker, MoneyInput (§4) | `EntityPicker`, the browser's date fields, plain inputs |
+
 Design principles:
 
 1. **One way to navigate.** A single labelled sidebar. No icon rails, no top mega-menus.

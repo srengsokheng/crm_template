@@ -20,6 +20,41 @@ test.describe('mobile', () => {
   });
 });
 
+test.describe('small phone', () => {
+  test.use({ viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true });
+  test('lists and settings fit: empty states are in view, filters and names never widen the page', async ({ page }) => {
+    // The page body clips what is too wide, so measure the main area.
+    const tooWide = () => page.evaluate(() => { const m = document.querySelector('main')!; return m.scrollWidth - m.clientWidth; });
+    await signUp(page);
+    const empty = page.getByRole('heading', { name: 'No quotes or invoices yet' });
+
+    await page.goto('/documents');
+    await expect(empty).toBeInViewport({ ratio: 1 });
+    expect(await tooWide()).toBe(0);
+    await page.getByLabel('Show').selectOption({ label: 'Show: Recurring' });
+    await expect(page.getByRole('heading', { name: 'No repeating invoices' })).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveURL(/view=recurring/);
+    await page.getByLabel('Show').selectOption({ label: 'Show: all' });
+    await expect(empty).toBeVisible();
+
+    // Every list uses the same table.
+    await page.goto('/contacts');
+    await expect(page.getByRole('heading', { name: 'No contacts yet' })).toBeInViewport({ ratio: 1 });
+    expect(await tooWide()).toBe(0);
+
+    const deal = await api(page, 'POST', '/deals', { title: 'Warehouse robots for the new distribution centre in the north, phase two', amount: '1000' });
+    await api(page, 'PUT', `/deals/${deal.id}/line-items`, { items: [{ name: 'Picker robot', unitPrice: '1000', quantity: 1, unit: 'pcs' }] });
+    await api(page, 'POST', `/deals/${deal.id}/documents`, { kind: 'invoice' });
+    await page.goto('/documents');
+    await expect(page.getByText(deal.title)).toBeInViewport({ ratio: 1 });
+    expect(await page.locator('table').evaluate((t) => t.scrollWidth - t.parentElement!.clientWidth)).toBeLessThanOrEqual(0);
+
+    await page.goto('/settings/pipelines');
+    await expect(page.getByRole('button', { name: 'Add pipeline' })).toBeInViewport({ ratio: 1 });
+    expect(await tooWide()).toBe(0);
+  });
+});
+
 test.describe('mobile import', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
   test('CSV import mapping and review fit a phone', async ({ page }) => {

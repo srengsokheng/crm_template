@@ -11,7 +11,7 @@ The research behind every decision is in this folder:
 |---|---|
 | `BITRIX24_ANALYSIS.md` | How the reference CRM works (tested in a real portal, with screenshots) |
 | `CRM_WORKFLOWS.md` | The business rules we derived (conversion, won/lost, required-at-stage, recycle bin…) |
-| `CRM_UX_REDESIGN.md` | UX principles, wireframes, design tokens — follow these for new screens |
+| `CRM_UX_REDESIGN.md` | UX principles, wireframes, design tokens; the "As built" table lists what was built differently or not at all. How screens are built today: `UI-RULES.md` |
 | `CRM_ARCHITECTURE.md` | Architecture; the "As built" table lists where we deviated from the plan and why |
 | `DATABASE_SCHEMA.md` | Tables, relations and service-layer rules |
 | `CRM_FEATURES.md` / `IMPLEMENTATION_PLAN.md` | Scope and roadmap |

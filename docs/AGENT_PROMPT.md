@@ -30,6 +30,7 @@ Act as a senior full-stack engineer, product designer and QA engineer. Work care
 4. docs/UI_AND_FEATURE_GAPS.md – the backlog
 When relevant: docs/DATABASE_SCHEMA.md, docs/CRM_ARCHITECTURE.md (the "As built" table), docs/CRM_UX_REDESIGN.md,
 docs/flows/README.md, docs/DEPLOY.md.
+Before building something, check docs/HANDOFF.md section 2, the code and the open pull requests: it may already exist.
 
 === 3. BEFORE CHANGING ANYTHING ===
 Set the project up as docs/HANDOFF.md section 5 says and run every check listed in CLAUDE.md. Report the results. If
