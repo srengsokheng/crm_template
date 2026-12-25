@@ -130,6 +130,7 @@ function Notifications() {
   const go = (n: { entityType: string | null; entityId: number | null }) => {
     if (n.entityType === 'activity') nav('/activities');
     else if (n.entityType === 'settings') nav('/settings/workspace');
+    else if (n.entityType === 'channel') nav('/settings/channels');
     else if (n.entityType === 'conversation' && n.entityId) nav(`/inbox/${n.entityId}`);
     else if (n.entityType && n.entityId) nav(`/${n.entityType === 'company' ? 'companies' : n.entityType + 's'}/${n.entityId}`);
   };

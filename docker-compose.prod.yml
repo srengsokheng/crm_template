@@ -1,10 +1,16 @@
 # Production: the CRM, PostgreSQL and Caddy (HTTPS with an automatic certificate).
 # 1. Point your domain's DNS at this server.  2. cp .env.production.example .env and fill it in.
 # 3. docker compose -f docker-compose.prod.yml up -d --build      (full guide: docs/DEPLOY.md)
+# Docker keeps logs without a limit unless told otherwise, and a full disk stops the CRM.
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
 services:
   app:
     build: .
     restart: unless-stopped
+    logging: *logging
+    stop_grace_period: 25s         # it finishes what it is sending first
     env_file: .env
     environment:
       NODE_ENV: production
@@ -17,6 +23,7 @@ services:
   db:
     image: postgres:16
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: crm
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -29,6 +36,7 @@ services:
   caddy:
     image: caddy:2
     restart: unless-stopped
+    logging: *logging
     ports: ["80:80", "443:443"]
     environment:
       DOMAIN: ${DOMAIN}
@@ -39,6 +47,7 @@ services:
     build: { context: deploy, dockerfile: backup.Dockerfile }  # the same PostgreSQL as db, for a matching pg_dump
     image: acme-crm-backup
     restart: unless-stopped
+    logging: *logging
     init: true
     entrypoint: ["bash", "/deploy/backup.sh"]
     command: ["daily"]

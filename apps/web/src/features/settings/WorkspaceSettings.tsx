@@ -60,6 +60,7 @@ export function WorkspaceSettings() {
       </Card>
       <EmailDelivery />
       <FileStorage />
+      <ServerStatus />
       <Backups />
     </AdminOnly>
   );
@@ -118,6 +119,36 @@ function FileStorage() {
           <p>Attachments are stored {q.data.storage === 's3' ? <>in the S3 bucket <span className="font-medium">{q.data.location}</span></> : <>on the <span className="font-medium">server disk</span></>}, up to {Math.round(q.data.maxBytes / 1024 / 1024)} MB per file.</p>
           <p>{q.data.scanning ? 'Every upload is checked with ClamAV first; flagged files are refused and noted in the record’s history.' : 'Uploads are not checked for viruses. Ask your server administrator to set CLAMAV_HOST to turn scanning on.'}</p>
           <p className="text-xs text-muted">Set with FILES_STORAGE, S3_* and CLAMAV_* environment variables. Credentials are never shown here.</p>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+interface ServerInfo {
+  shown: boolean; startedAt: string; workerAt: string | null; disk: { free: number; total: number } | null;
+  errors: { day: number; last: { at: string; place: string; reference: string }[] };
+  problems: { key: string; title: string; text: string }[];
+}
+
+/** How the server itself is doing (lib/monitor.ts). Only its first workspace sees this. */
+function ServerStatus() {
+  const q = useQuery({ queryKey: ['settings-server'], queryFn: () => api.get<ServerInfo>('/settings/server'), refetchInterval: 60_000 });
+  const s = q.data;
+  if (q.isLoading || s?.shown === false) return null;
+  return (
+    <Card className="mt-4" title="Server" actions={s && <Badge tone={s.problems.length ? 'red' : 'green'}>{s.problems.length ? 'Needs attention' : 'Working'}</Badge>}>
+      {q.error || !s ? <ErrorState message={errorMessage(q.error)} onRetry={() => q.refetch()} /> : (
+        <div className="max-w-xl space-y-2 text-sm">
+          {s.problems.map((p) => <p key={p.key} className="break-words"><span className="font-medium text-rose-700 dark:text-rose-300">{p.title}.</span> {p.text}</p>)}
+          <p>Running since {dateTime(s.startedAt)}.{s.workerAt && <> Background work (reminders, automation, sending) last ran {relative(s.workerAt)}.</>}{s.disk && <> Free disk space: {fileSize(s.disk.free)} of {fileSize(s.disk.total)}.</>}</p>
+          <p>Unexpected errors in the last 24 hours: {number(s.errors.day)}{s.errors.day > 0 && (s.errors.day > s.errors.last.length ? `. The last ${s.errors.last.length}:` : ':')}</p>
+          {s.errors.last.length > 0 && (
+            <ul className="space-y-1 text-xs">
+              {s.errors.last.map((e, i) => <li key={i} className="break-words"><span className="text-muted">{dateTime(e.at)}</span> {e.place} <span className="text-muted">(code {e.reference})</span></li>)}
+            </ul>
+          )}
+          <p className="text-xs text-muted">{s.errors.day > 0 && 'Search the server’s log for the code to see what happened. '}Have the CRM’s address watched from outside too: when the whole server is down, it can’t tell you. See “Monitoring” in docs/DEPLOY.md.</p>
         </div>
       )}
     </Card>

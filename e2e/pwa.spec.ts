@@ -52,13 +52,13 @@ test('offline page: when the browser says "online" too early it keeps checking, 
   await signUp(page);
   await workerTakesOver(page);
   const offline = page.getByRole('heading', { name: 'You’re offline' });
-  let checks = 0, running = 0, most = 0;
+  let checks = 0, running = 0, most = 0, problem = 'database';
   const notYet = async () => page.route('**/api/v1/health', async (route) => {
     checks++;
     most = Math.max(most, ++running);
     await new Promise((r) => setTimeout(r, 300));
     running--;
-    await route.fulfill({ status: 503, json: {} });
+    await route.fulfill({ status: 503, json: { ok: false, problem } });
   });
 
   // "online" comes while the server can't be reached yet: the page stays as it is (no reload) and asks again by itself.
@@ -85,4 +85,12 @@ test('offline page: when the browser says "online" too early it keeps checking, 
   await context.setOffline(false);
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('heading', { name: 'Contacts', exact: true })).toBeVisible();
+
+  // Only background work is stuck: the pages work, so there is no reason to wait.
+  await context.setOffline(true);
+  await page.goto('/deals').catch(() => {});
+  await expect(offline).toBeVisible();
+  problem = 'worker';
+  await context.setOffline(false);
+  await expect(page.getByRole('heading', { name: 'Deals', exact: true })).toBeVisible();
 });

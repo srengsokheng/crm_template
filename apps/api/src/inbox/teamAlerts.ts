@@ -67,6 +67,7 @@ function linkOf(n: { entity_type: string | null; entity_id: number | null }): st
   const path: Record<string, string> = { deal: '/deals/', lead: '/leads/', contact: '/contacts/', company: '/companies/', conversation: '/inbox/' };
   if (n.entity_type && n.entity_id && path[n.entity_type]) return `${base}${path[n.entity_type]}${n.entity_id}`;
   if (n.entity_type === 'activity') return `${base}/activities`;
+  if (n.entity_type === 'channel') return `${base}/settings/channels`;
   if (n.entity_type === 'settings') return `${base}/settings/workspace`;
   return base;
 }

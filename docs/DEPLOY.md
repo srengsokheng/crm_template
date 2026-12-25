@@ -213,6 +213,40 @@ docker compose -f docker-compose.prod.yml up -d --build --remove-orphans
 What was entered since the backup is then only in the old database (`crm_before_<date>`). If no migration had run
 (`logs app` says no `applied …`), the backup isn't needed: leave the second step out.
 
+## Monitoring
+
+**The CRM tells you itself** (notification and email, once a day while it lasts; Settings → Workspace → Server and
+Backups show it any time) when background work stops or falls behind, the disk is almost full, emails don't go out, there
+are many errors, or backups fail. This goes to the admins of the server's first workspace. When a channel loses its
+connection (e.g. Telegram or Meta no longer accept its token), the admins of that workspace are told.
+
+**What it can't tell you is that the whole server is down.** Let a monitoring service (UptimeRobot, Better Stack, …; the
+free plans are enough) open this address every few minutes and warn you when the answer isn't 200:
+
+```
+https://your-domain/api/v1/health
+```
+
+It answers 503 with `{"ok":false,"problem":"database"}` or `"worker"` when something behind it doesn't work.
+
+| What you are told | What to do |
+|---|---|
+| Background work has stopped | `docker compose -f docker-compose.prod.yml restart app`. (A step that hangs for 20 minutes makes the CRM restart by itself.) |
+| Background work is behind, or many errors | look for `"level":50` in the log, see below |
+| The disk is almost full | `docker system df`; `docker image prune` removes old versions of the CRM. Or fewer backups (`BACKUP_KEEP_DAYS`) |
+| Emails are not going out | the message has the mail server's answer; correct `SMTP_*` in `.env`, then `up -d`. Send the failed ones again in Settings → Workspace → Email delivery |
+| “…” is disconnected | Settings → Channels: connect it again or give it a new token |
+
+**The log:** each line is one JSON object; Docker keeps the last 50 MB per service. People who see “Something went wrong”
+get a code; this finds what happened:
+
+```bash
+docker compose -f docker-compose.prod.yml logs --no-log-prefix app | grep a1b2c3d4
+```
+
+Links with secrets and what people search for are left out of the log. Error lines can hold customers' data, and without
+SMTP whole emails are written to it, so treat the log as confidential.
+
 ## Day to day
 
 - Logs: `docker compose -f docker-compose.prod.yml logs -f app`
@@ -257,4 +291,5 @@ install [rclone](https://rclone.org/downloads/).
 - [ ] The app's port 3000 is not published; only Caddy (80/443) is.
 - [ ] **Settings → Workspace → Backups** says “Working”, there is a copy in another place (cloud storage or your own), and a restore
       has been tried once on another computer.
+- [ ] A monitoring service watches `/api/v1/health` (see “Monitoring”).
 - [ ] `.env` (with `SECRETS_KEY`) is saved somewhere other than the server and the backups.

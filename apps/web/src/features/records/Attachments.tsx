@@ -12,7 +12,7 @@ import { ConfirmDialog } from '../../components/ui/overlays.tsx';
 interface Att { id: number; fileName: string; contentType: string; sizeBytes: number; createdAt: string; uploadedByName: string | null }
 const PREVIEW = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
-export const fileSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+export const fileSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} KB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`);
 
 async function upload(entityType: RecordType, entityId: number, file: File) {
   const res = await fetch(`/api/v1/attachments?entityType=${entityType}&entityId=${entityId}&fileName=${encodeURIComponent(file.name)}`, {
