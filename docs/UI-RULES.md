@@ -68,6 +68,8 @@ one-off in the feature.
 ## 4. Forms
 
 - Every input has a visible label (`Field label=…`); placeholders are examples, not labels. Required fields are marked.
+- A refused form says what is wrong in words: the server's message names the first field ("First name: Required", see
+  `fieldLabel` in `apps/api/src/lib/validate.ts`), and `fields` has every field's exact name to mark the inputs with.
 - Validation comes from the shared zod schemas; show the API's `fields` errors next to the inputs, keep what the user
   typed, and focus the first invalid field.
 - The submit button is disabled while saving and shows progress ("Saving…"); Enter submits single-line forms.
