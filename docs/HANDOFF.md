@@ -100,6 +100,15 @@ The research behind every decision is in this folder:
   list, pick a field (lists, visibility, expected close, custom fields) and one value for all. It uses the normal update
   call per record, eight at a time, so rights, locked fields, required fields and history work as for one record; what was
   refused is counted with the reason. Moving many deals to another stage at once isn't offered.
+- **Filter lists by any field** ("Filter" on contacts, companies, leads and deals): conditions on built-in fields (owner,
+  stage, type, source, amount, dates, city…) and on every custom field: contains, at least / at most, on or after / on or
+  before, a period such as "this month", one of these options, yes / no, filled in / empty. Up to 10, and all have to hold. They
+  also apply to the board and its sums, the CSV export and "select all on this page". One URL parameter, `filter`, so links
+  and saved views keep it; the format and the list of fields are in `packages/shared/src/filters.ts`, the SQL in
+  `lib/recordFilters.ts`, the window in `features/records/RecordFilters.tsx`. Custom fields appear by themselves; a new
+  built-in field needs a line in `RECORD_FILTERS` and in `COLUMNS`. A wrong filter is an error (400), never ignored, as that
+  would show more records than asked for. A hidden custom field answers like one that doesn't exist, and views that use it
+  aren't listed. Days start and end in the reader's time zone.
 - **Saved views** on the contacts, companies, leads and deals lists: a bar of chips above the filters ("All" + views).
   A view stores the list's URL filters (search, owner, type/stage/source, sort, board/list — never the page). "Save view"
   appears when the filters don't match a view; the active view's menu renames or deletes it; "Update a view" overwrites

@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { RecordType } from '@crm/shared';
 import { pool, q, raw, sql, type Fragment } from '../db/index.ts';
 import { callMinutes } from '../calls/calls.ts';
+import { readerTimeZone } from '../lib/readerTime.ts';
 import type { Ctx } from '../lib/context.ts';
 import { badRequest } from '../lib/errors.ts';
 import { ctxOf } from '../lib/http.ts';
@@ -26,9 +27,6 @@ const RELATED = [...NEUTRAL, 'stage_changed', 'reopened', 'owner_changed',
   'quote_sent', 'quote_emailed', 'quote_viewed', 'quote_accepted', 'quote_declined',
   'invoice_sent', 'invoice_emailed', 'invoice_viewed', 'invoice_paid', 'invoice_void', 'invoice_payment', 'invoice_payment_removed',
   'invoice_recurring', 'invoice_reminder', 'feedback_requested', 'feedback_received', 'feedback_changed'];
-
-/** SQL: the reader's time zone (their own, else the workspace's), which decides where a day of chat starts and ends. */
-export const readerTimeZone = (ctx: Ctx) => sql`(SELECT coalesce((SELECT timezone FROM users WHERE id = ${ctx.userId}), timezone) FROM workspaces WHERE id = ${ctx.workspaceId})`;
 
 type Related = { type: string; id: number; open: boolean };
 /**

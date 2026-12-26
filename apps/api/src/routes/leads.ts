@@ -4,6 +4,7 @@ import {
   convertLeadSchema, disqualifySchema, LEAD_TIER_MIN, leadCreateSchema, leadUpdateSchema, lineItemsSchema, listQuerySchema, moveSchema, personName,
 } from '@crm/shared';
 import { and, pool, q, q1, sql, tx, type Db } from '../db/index.ts';
+import { recordFilters } from '../lib/recordFilters.ts';
 import { audit, diff } from '../lib/audit.ts';
 import { copyMethods, findDuplicates, loadMethods, replaceMethods } from '../lib/contactMethods.ts';
 import type { Ctx } from '../lib/context.ts';
@@ -165,7 +166,7 @@ export async function leadRoutes(app: FastifyInstance) {
     requireAny(ctx, 'lead', 'view');
     const query = parse(listQuerySchema, req.query);
     const spec: ListSpec = {
-      select: LEAD_SELECT, from: LEAD_FROM, where: leadFilters(ctx, query), search: leadSearch,
+      select: LEAD_SELECT, from: LEAD_FROM, where: [...leadFilters(ctx, query), await recordFilters(ctx, 'lead', 'l', query.filter)], search: leadSearch,
       sorts: { title: 'lower(l.title)', score: 'sc.score', amount: 'l.amount', stage: 's.sort', owner: 'u.name', source: 'src.label', createdAt: 'l.created_at', updatedAt: 'l.updated_at' },
       defaultSort: '-createdAt',
       aggregates: sql`coalesce(sum(${inBase(ctx, 'l')}), 0)::text AS amount_sum`,
@@ -186,7 +187,7 @@ export async function leadRoutes(app: FastifyInstance) {
     const query = req.query as Record<string, string>;
     const pipelineId = qs.id(query.pipelineId) ?? (await resolvePipelineStage(pool, ctx, 'lead')).pipeline_id;
     const { limit, stageIds, limits } = boardLimits(query);
-    const where = and([...leadFilters(ctx, { ...query, pipelineId: String(pipelineId) }), query.q ? leadSearch(query.q) : null]);
+    const where = and([...leadFilters(ctx, { ...query, pipelineId: String(pipelineId) }), await recordFilters(ctx, 'lead', 'l', query.filter), query.q ? leadSearch(query.q) : null]);
     const stats = await q(sql`SELECT l.stage_id, count(*)::int AS count, coalesce(sum(${inBase(ctx, 'l')}),0)::text AS sum FROM ${LEAD_FROM} WHERE ${where} GROUP BY l.stage_id`);
     const rows = await q(sql`SELECT * FROM (SELECT ${LEAD_SELECT}, row_number() OVER (PARTITION BY l.stage_id ORDER BY l.stage_changed_at DESC, l.id DESC) AS rn
       FROM ${LEAD_FROM} WHERE ${where}) x

@@ -11,6 +11,7 @@ import { Badge, Button, EmptyState, ErrorState, PageHeader, Segmented, Select, S
 import { DataTable, Pagination, type Column } from '../../components/ui/DataTable.tsx';
 import { StageBadge } from '../../components/ui/StageBadge.tsx';
 import { useCreate } from '../../app/create.tsx';
+import { RecordFilters } from '../records/RecordFilters.tsx';
 import { SavedViews } from '../records/SavedViews.tsx';
 import { columnChoice, ExportLink, BulkBar, FilterSelect, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
 import { Board, useBoardMore, type BoardCard, type BoardStat } from './Board.tsx';
@@ -34,7 +35,7 @@ export function DealsPage() {
   const pipeline = pipelines.find((p) => p.id === pipelineId);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const qc = useQueryClient();
-  const baseFilters = { q: lp.get('q'), ownerId: lp.get('ownerId'), pipelineId };
+  const baseFilters = { q: lp.get('q'), ownerId: lp.get('ownerId'), filter: lp.get('filter'), pipelineId };
   const boardMore = useBoardMore(baseFilters);
   const filters = { ...baseFilters, more: boardMore.more };
   const boardKey = ['deals-board', filters];
@@ -88,13 +89,14 @@ export function DealsPage() {
         <SearchBox value={lp.get('q')} onChange={(v) => lp.set({ q: v })} placeholder="Search deals, companies, contacts" />
         <FilterSelect label="Owner" value={lp.get('ownerId')} onChange={(v) => lp.set({ ownerId: v })} options={[{ value: 'me', label: 'Me' }]} />
         {view === 'list' && <FilterSelect label="Status" value={lp.get('status')} onChange={(v) => lp.set({ status: v })} options={statusOptions} />}
+        <RecordFilters entity="deal" value={lp.get('filter')} onChange={(v) => lp.set({ filter: v })} pipelineId={pipelineId} />
       </Toolbar>
       {view === 'board' ? (
         board.isLoading || !pipeline ? <div className="flex gap-3">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-96 w-[17rem]" />)}</div>
           : board.error ? <ErrorState message={errorMessage(board.error)} onRetry={() => board.refetch()} />
           : (
             <>
-              {cards.length === 0 && !lp.get('q') && (
+              {cards.length === 0 && !lp.get('q') && !lp.get('filter') && (
                 <div className="mb-3 rounded-lg border border-dashed border-base p-4 text-sm text-muted">No open deals in this pipeline yet. Use <b>Add</b> on a stage or <b>New deal</b> to create one.</div>
               )}
               <Board stages={pipeline.stages} cards={cards} stats={board.data?.stats ?? []} currency={currency}
