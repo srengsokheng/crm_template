@@ -99,10 +99,12 @@ export function HeaderActions({ secondary, children }: { secondary: (MenuItem & 
 }
 
 export interface MenuItem { label: ReactNode; icon?: ReactNode; onSelect: () => void; danger?: boolean; disabled?: boolean; hidden?: boolean }
-export function Menu({ trigger, items, align = 'end' }: { trigger: ReactNode; items: (MenuItem | 'separator')[]; align?: 'start' | 'end' }) {
+export function Menu({ trigger, items, align = 'end', open, onOpenChange }: {
+  trigger: ReactNode; items: (MenuItem | 'separator')[]; align?: 'start' | 'end'; /** Only to open it from elsewhere too (a shortcut). */ open?: boolean; onOpenChange?: (v: boolean) => void;
+}) {
   const visible = items.filter((i) => i === 'separator' || !i.hidden);
   return (
-    <DM.Root>
+    <DM.Root open={open} onOpenChange={onOpenChange}>
       <DM.Trigger asChild>{trigger}</DM.Trigger>
       <DM.Portal>
         <DM.Content align={align} sideOffset={4} className="z-50 min-w-44 rounded-lg border border-base surface p-1 shadow-lg">

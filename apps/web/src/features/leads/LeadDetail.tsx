@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ArrowRightCircle, Ban, Combine, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
+import { ArrowRightCircle, Ban, Combine, MoreHorizontal, Trash2 } from 'lucide-react';
 import { LeadForm } from './LeadForm.tsx';
 import { api } from '../../lib/api.ts';
 import { money, personName } from '../../lib/format.ts';
@@ -13,7 +13,7 @@ import { Badge, Button, Card, IconButton, Input, Select, Textarea } from '../../
 import { Menu } from '../../components/ui/overlays.tsx';
 import { StageBar } from '../../components/ui/StageBar.tsx';
 import { AddressEditor, addressPayload, DictSelect, formatAddress, MethodsEditor, methodsPayload, UserSelect, type Address } from '../records/form.tsx';
-import { CustomFieldsRows, EditRow, RecordError, RecordShell, RecordSkeleton, useDeleteWithUndo } from '../records/record.tsx';
+import { CustomFieldsRows, EditButton, EditRow, RecordError, RecordShell, RecordSkeleton, useDeleteWithUndo } from '../records/record.tsx';
 import { MethodsView } from '../records/MethodsView.tsx';
 import { Timeline } from '../records/Timeline.tsx';
 import { Attachments } from '../records/Attachments.tsx';
@@ -69,7 +69,7 @@ export function LeadDetail() {
         {l.status === 'lost' && <Badge tone="red">Disqualified</Badge>}
       </>}
       actions={<>
-        {edit && <Button icon={<Pencil className="size-4" />} onClick={() => setEditing(true)}>Edit</Button>}
+        {edit && <EditButton onClick={() => setEditing(true)} />}
         {edit && l.status === 'open' && <Button variant="primary" icon={<ArrowRightCircle className="size-4" />} onClick={() => setConverting(true)}>Convert</Button>}
         {edit && l.status === 'open' && lost && <Button icon={<Ban className="size-4" />} onClick={() => mover.move(id, l.title, stage, lost)}>Disqualify</Button>}
         {can('lead', 'edit', l.ownerId, l.visibility) && l.status === 'lost' && <Button onClick={reopen}>Reopen</Button>}

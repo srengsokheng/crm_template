@@ -64,6 +64,35 @@ describe('role-based access', () => {
     expect((await admin.del(`/roles/${r.body.id}`)).status).toBe(400); // has a member
   });
 
+  it('a role can be copied with its rights, field rules and pipelines; Admin can’t', async () => {
+    const { c: admin } = await signup();
+    const role = async (name: string) => (await admin.get('/roles')).body.data.find((r: any) => r.name === name);
+    const rep = await role('Sales rep');
+    await admin.patch(`/roles/${rep.id}`, { fieldRules: { deal: { amount: 'readonly' } } });
+    const vip = (await admin.post('/pipelines', { entityType: 'deal', name: 'VIP' })).body;
+    const closed = (await admin.post('/pipelines', { entityType: 'deal', name: 'Managers' })).body;
+    expect((await admin.patch(`/pipelines/${vip.id}`, { allowedRoleIds: [rep.id] })).status).toBe(200);
+    expect((await admin.patch(`/pipelines/${closed.id}`, { allowedRoleIds: [(await role('Manager')).id] })).status).toBe(200);
+
+    const made = await admin.post(`/roles/${rep.id}/copy`);
+    expect(made).toMatchObject({ status: 201, body: { name: 'Sales rep (copy)' } });
+    expect((await admin.post(`/roles/${rep.id}/copy`)).body.name).toBe('Sales rep (copy 2)');
+    const copy = await role('Sales rep (copy)');
+    expect(copy).toMatchObject({ id: made.body.id, grants: rep.grants, fieldRules: { deal: { amount: 'readonly' } }, isSystem: false, isAdmin: false, memberCount: 0 });
+    const ada = await inviteUser(admin, 'Sales rep (copy)', 'Ada');
+    expect((await ada.c.get('/meta')).body.pipelines.filter((p: any) => p.entityType === 'deal').map((p: any) => p.name)).toEqual(expect.arrayContaining(['VIP']));
+    expect((await ada.c.get('/meta')).body.pipelines.map((p: any) => p.name)).not.toContain('Managers');
+
+    // Changing the copy leaves the original alone.
+    await admin.patch(`/roles/${copy.id}`, { name: 'Trainee', grants: {} });
+    expect((await role('Sales rep')).grants).toEqual(rep.grants);
+
+    expect((await admin.post(`/roles/${(await role('Admin')).id}/copy`)).status).toBe(400);
+    expect((await ada.c.post(`/roles/${rep.id}/copy`)).status).toBe(403);
+    const other = await signup('Other');
+    expect((await other.c.post(`/roles/${rep.id}/copy`)).status).toBe(404);
+  });
+
   it('isolates workspaces completely', async () => {
     const a = await signup('A');
     const b = await signup('B');

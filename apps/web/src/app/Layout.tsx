@@ -8,6 +8,7 @@ import { api, ApiError, errorMessage } from '../lib/api.ts';
 import { cn } from '../lib/cn.ts';
 import { relative } from '../lib/format.ts';
 import { useCan, useMe } from '../lib/hooks.ts';
+import { latinKey, runShortcut, useShortcut } from '../lib/shortcuts.ts';
 import { Avatar, Button, ErrorState, IconButton, Spinner } from '../components/ui/primitives.tsx';
 import { Menu, Popover } from '../components/ui/overlays.tsx';
 import { CommandPalette } from './CommandPalette.tsx';
@@ -163,6 +164,8 @@ function Notifications() {
 }
 
 function TopBar({ onSearch }: { onSearch: () => void }) {
+  const [newOpen, setNewOpen] = useState(false);
+  useShortcut('n', () => setNewOpen(true), { fallback: true });
   const { data: me } = useMe();
   const can = useCan();
   const create = useCreate();
@@ -196,7 +199,7 @@ function TopBar({ onSearch }: { onSearch: () => void }) {
         <Search className="size-4" />Search
       </button>
       <div className="flex-1 max-md:hidden" />
-      <Menu trigger={<Button variant="primary" size="md" icon={<Plus className="size-4" />} aria-label="Create new"><span className="max-sm:hidden">New</span></Button>}
+      <Menu open={newOpen} onOpenChange={setNewOpen} trigger={<Button variant="primary" size="md" icon={<Plus className="size-4" />} aria-label="Create new"><span className="max-sm:hidden">New</span></Button>}
         items={[
           { label: 'Lead', icon: <Zap className="size-4" />, onSelect: () => create.open('lead'), hidden: !me?.workspace.useLeads || !can('lead', 'create') },
           { label: 'Deal', icon: <Handshake className="size-4" />, onSelect: () => create.open('deal'), hidden: !can('deal', 'create') },
@@ -235,7 +238,7 @@ export function AppLayout() {
   const [searchOpen, setSearchOpen] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setSearchOpen(true); }
+      if ((e.metaKey || e.ctrlKey) && latinKey(e) === 'k') { e.preventDefault(); setSearchOpen(true); } else runShortcut(e);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -253,6 +256,7 @@ export function AppLayout() {
 
 function Shell({ searchOpen, setSearchOpen }: { searchOpen: boolean; setSearchOpen: (v: boolean) => void }) {
   const onSearch = () => setSearchOpen(true);
+  useShortcut('/', onSearch, { fallback: true });
   const can = useCan();
   useInboxEvents(can('conversation', 'view'));
   const items = useNav();

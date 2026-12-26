@@ -448,6 +448,26 @@ export async function settingsRoutes(app: FastifyInstance) {
     });
     return reply.code(201).send({ id });
   });
+  /** The same rights under a new name: grants, field rules, and the pipelines that are only for some roles. */
+  app.post<IdParams>('/roles/:id/copy', async (req, reply) => {
+    const ctx = ctxOf(req);
+    requireAdmin(ctx);
+    const from = Number(req.params.id);
+    const made = await tx(async (db) => {
+      const role = await q1<{ name: string; is_admin: boolean }>(sql`SELECT name, is_admin FROM roles WHERE id = ${from} AND workspace_id = ${ctx.workspaceId}`, db);
+      if (!role) throw notFound('Role');
+      if (role.is_admin) throw badRequest('The Admin role can’t be copied: it always has full access');
+      const taken = new Set((await q<{ name: string }>(sql`SELECT name FROM roles WHERE workspace_id = ${ctx.workspaceId}`, db)).map((r) => r.name));
+      const base = role.name.slice(0, 45);
+      let name = `${base} (copy)`;
+      for (let n = 2; taken.has(name); n++) name = `${base} (copy ${n})`;
+      const row = (await q1<{ id: number }>(sql`INSERT INTO roles (workspace_id, name, field_rules) SELECT workspace_id, ${name}, field_rules FROM roles WHERE id = ${from} RETURNING id`, db))!;
+      await q(sql`INSERT INTO role_grants (role_id, entity, action, scope) SELECT ${row.id}, entity, action, scope FROM role_grants WHERE role_id = ${from}`, db);
+      await q(sql`UPDATE pipelines SET allowed_role_ids = allowed_role_ids || ${row.id}::bigint WHERE workspace_id = ${ctx.workspaceId} AND ${from}::bigint = ANY(allowed_role_ids)`, db);
+      return { id: row.id, name };
+    });
+    return reply.code(201).send(made);
+  });
   app.patch<IdParams>('/roles/:id', async (req) => {
     const ctx = ctxOf(req);
     requireAdmin(ctx);

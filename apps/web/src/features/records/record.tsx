@@ -1,20 +1,35 @@
 import { useState, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ArrowLeft, Combine, Pencil, Lock } from 'lucide-react';
 import { api, ApiError, errorMessage } from '../../lib/api.ts';
 import { useFields, useUserName, useFieldLock } from '../../lib/hooks.ts';
+import { cn } from '../../lib/cn.ts';
+import { useShortcut } from '../../lib/shortcuts.ts';
 import type { FieldDef } from '../../lib/types.ts';
-import { Button, Card, EmptyState, ErrorState, IconButton, Skeleton } from '../../components/ui/primitives.tsx';
+import { Button, Card, EmptyState, ErrorState, IconButton, Segmented, Skeleton } from '../../components/ui/primitives.tsx';
 import { Dialog } from '../../components/ui/overlays.tsx';
 import { CustomFieldInput, customDisplay, useRequiredAt } from './form.tsx';
 import { PageTitle } from '../../components/ui/PageTitle.tsx';
 
+/** The "Edit" button of a record page; E does the same. */
+export function EditButton({ onClick }: { onClick: () => void }) {
+  useShortcut('e', onClick);
+  return <Button icon={<Pencil className="size-4" />} onClick={onClick}>Edit</Button>;
+}
+
+/**
+ * A record page: details on the left, next steps and history on the right. Where there is no room for both (phones, upright
+ * tablets) a switch shows one of them; it is in the URL, so going back returns to the same part.
+ */
 export function RecordShell({ back, title, tabTitle, subtitle, actions, stageBar, left, right, tabs }: {
   back: { to: string; label: string }; title: ReactNode; /** For the browser tab, when `title` isn't plain text. */ tabTitle?: string; subtitle?: ReactNode; actions?: ReactNode; stageBar?: ReactNode;
   left: ReactNode; right: ReactNode; tabs?: ReactNode;
 }) {
+  const [sp, setSp] = useSearchParams();
+  const part = sp.get('show') === 'history' ? 'history' : 'details';
+  const show = (v: 'details' | 'history') => setSp((old) => { const next = new URLSearchParams(old); if (v === 'history') next.set('show', v); else next.delete('show'); return next; }, { replace: true });
   return (
     <div className="space-y-4">
       <PageTitle text={tabTitle ?? (typeof title === 'string' ? title : back.label)} />
@@ -30,9 +45,10 @@ export function RecordShell({ back, title, tabTitle, subtitle, actions, stageBar
         {stageBar}
       </div>
       {tabs}
+      <div className="lg:hidden"><Segmented value={part} onChange={show} options={[{ value: 'details', label: 'Details' }, { value: 'history', label: 'Next steps & history' }]} /></div>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
-        <div className="space-y-4">{left}</div>
-        <div className="min-w-0 space-y-4">{right}</div>
+        <div className={cn('min-w-0 space-y-4', part === 'history' && 'max-lg:hidden')}>{left}</div>
+        <div className={cn('min-w-0 space-y-4', part === 'details' && 'max-lg:hidden')}>{right}</div>
       </div>
     </div>
   );

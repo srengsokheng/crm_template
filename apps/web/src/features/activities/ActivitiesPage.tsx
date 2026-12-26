@@ -10,6 +10,7 @@ import { cn } from '../../lib/cn.ts';
 import { Tabs } from '../../components/ui/controls.tsx';
 import { dateTime, dueLabel, relative } from '../../lib/format.ts';
 import { useCan, useMeta } from '../../lib/hooks.ts';
+import { useShortcut } from '../../lib/shortcuts.ts';
 import type { Activity, ListResponse } from '../../lib/types.ts';
 import { Badge, Button, Card, EmptyState, ErrorState, IconButton, PageHeader, Select, Skeleton } from '../../components/ui/primitives.tsx';
 import { DeleteButton } from '../../components/ui/overlays.tsx';
@@ -27,6 +28,7 @@ export function ActivitiesPage() {
   const can = useCan();
   const nav = useNavigate();
   const create = useCreate();
+  useShortcut('n', can('activity', 'create') && (() => create.open('activity')));
   const qc = useQueryClient();
   const { data: meta } = useMeta();
   const lp = useListParams({ sort: '' });

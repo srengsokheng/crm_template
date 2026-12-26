@@ -35,6 +35,7 @@ export function Timeline({ type, id }: { type: RecordType; id: number }) {
   const key = ['timeline', type, id];
   const [filter, setFilter] = useState<keyof typeof NOTHING>('all');
   const hasChats = useCan()('conversation', 'view') && type !== 'deal'; // a deal shows no chats: they may be about other deals
+  const filters: { value: typeof filter; label: string }[] = [{ value: 'all', label: 'All' }, ...(hasChats ? [{ value: 'chat' as const, label: 'Chats' }] : []), { value: 'note', label: 'Notes' }, { value: 'activity', label: 'Activities' }, { value: 'event', label: 'Changes' }];
   // History is paged ("Load more"); the filter is applied by the server so every page is full.
   const feed = useInfiniteQuery({
     queryKey: [...key, filter], initialPageParam: '',
@@ -54,9 +55,10 @@ export function Timeline({ type, id }: { type: RecordType; id: number }) {
           : upcoming.length ? <ul className="divide-y divide-[var(--border)]">{upcoming.map((a) => <UpcomingRow key={a.id} a={a} onChange={refresh} />)}</ul>
           : <p className="px-4 py-5 text-sm text-muted">No open activities. Plan the next step so nothing slips.</p>}
       </Card>
-      <Card title="History" padded={false} actions={
-        <Segmented size="sm" value={filter} onChange={setFilter} options={[{ value: 'all', label: 'All' }, ...(hasChats ? [{ value: 'chat' as const, label: 'Chats' }] : []), { value: 'note', label: 'Notes' }, { value: 'activity', label: 'Activities' }, { value: 'event', label: 'Changes' }]} />
-      }>
+      <Card title="History" padded={false} actions={<>
+        <div className="max-sm:hidden"><Segmented size="sm" value={filter} onChange={setFilter} options={filters} /></div>
+        <Select aria-label="Show in the history" className="h-8 w-auto text-xs sm:hidden" value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)}>{filters.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}</Select>
+      </>}>
         {isLoading ? <div className="space-y-3 p-4"><Skeleton className="h-12" /><Skeleton className="h-12" /></div>
           : feed.isError && !feed.data ? <ErrorState message={errorMessage(feed.error)} onRetry={() => feed.refetch()} />
           : (
