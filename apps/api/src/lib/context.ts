@@ -16,6 +16,8 @@ export interface Ctx {
   fieldRules?: FieldRules;
   baseCurrency: string;
   useLeads: boolean;
+  /** Their workspace wants two-step sign-in and they don't have it: until they set it up they get nothing else (app.ts). */
+  needsTwoStep?: boolean;
   /** Automation nesting depth (loop guard). */
   depth?: number;
 }

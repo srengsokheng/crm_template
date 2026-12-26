@@ -1,6 +1,7 @@
 /**
  * Two-step sign-in: after the password, a 6-digit code from an app on the person's phone, or one of ten recovery codes.
- * Everyone turns it on for themselves (Settings → Your account). Whoever gives a right password without a code gets
+ * Everyone turns it on for themselves (Settings → Your account); a workspace can make it compulsory (`settings.requireTwoStep`,
+ * enforced in app.ts). Whoever gives a right password without a code gets
  * TWO_STEP_NEEDED and sends both again, so there is no half-signed-in state to protect.
  */
 import { randomInt } from 'node:crypto';
@@ -87,6 +88,12 @@ export async function newRecoveryCodes(userId: number, db: Db): Promise<string[]
   await q(sql`DELETE FROM two_step_recovery_codes WHERE user_id = ${userId}`, db);
   for (const c of codes) await q(sql`INSERT INTO two_step_recovery_codes (user_id, code_hash) VALUES (${userId}, ${sha256(c)})`, db);
   return codes.map((c) => c.match(/.{4}/g)!.join('-'));
+}
+
+/** Does a workspace they work in make it compulsory? */
+export async function twoStepRequired(userId: number): Promise<boolean> {
+  return !!(await q1(sql`SELECT 1 FROM memberships m JOIN workspaces w ON w.id = m.workspace_id
+    WHERE m.user_id = ${userId} AND m.status = 'active' AND w.settings @> '{"requireTwoStep": true}' LIMIT 1`));
 }
 
 export async function stopTwoStep(userId: number, db: Db = pool): Promise<boolean> {

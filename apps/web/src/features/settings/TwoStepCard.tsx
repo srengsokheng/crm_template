@@ -9,7 +9,7 @@ import { Dialog } from '../../components/ui/overlays.tsx';
 import { QrSvg } from '../documents/Khqr.tsx';
 import { downloadText } from '../imports/importUi.tsx';
 
-interface State { on: boolean; since: string | null; codesLeft: number }
+interface State { on: boolean; required: boolean; since: string | null; codesLeft: number }
 type Doing = 'on' | 'codes' | 'off';
 
 /** Your account → Two-step sign-in: a code from an app on your phone after the password. */
@@ -33,8 +33,9 @@ export function TwoStepCard({ email }: { email: string }) {
           </p>
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => setDoing('codes')}>New recovery codes</Button>
-            <Button onClick={() => setDoing('off')}>Turn off</Button>
+            {!s!.required && <Button onClick={() => setDoing('off')}>Turn off</Button>}
           </div>
+          {s!.required && <p className="text-muted">Everyone in your workspace uses it, so it can’t be turned off.</p>}
         </div>
       )}
       {doing === 'on' && <SetUp email={email} onClose={() => setDoing(null)} />}
@@ -81,7 +82,8 @@ const CodeField = ({ value, onChange, error, label, hint, autoFocus, numeric }: 
 
 const FormError = ({ message }: { message?: string }) => (message ? <p className="text-sm text-rose-600 dark:text-rose-400" role="alert">{message}</p> : null);
 
-function SetUp({ email, onClose }: { email: string; onClose: () => void }) {
+/** The steps to turn it on: password, QR code, recovery codes. */
+export function SetUp({ email, onClose }: { email: string; onClose: () => void }) {
   const { send, errors, busy } = useSend();
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');

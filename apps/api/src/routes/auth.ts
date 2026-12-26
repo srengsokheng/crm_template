@@ -4,7 +4,7 @@ import { config } from '../config.ts';
 import { pool, q, q1, sql, tx } from '../db/index.ts';
 import { createSession, destroySession, hashPassword, newToken, SESSION_COOKIE, sha256, verifyPassword } from '../lib/auth.ts';
 import { forgetOtherBrowsers, forgetTries, rememberBrowser, tryPassword } from '../lib/signInLimit.ts';
-import { checkCode, finishTwoStep, newRecoveryCodes, requireSecondStep, startTwoStep, stopTwoStep, twoStepState } from '../lib/twoStep.ts';
+import { checkCode, finishTwoStep, newRecoveryCodes, requireSecondStep, startTwoStep, stopTwoStep, twoStepRequired, twoStepState } from '../lib/twoStep.ts';
 import { camelAll } from '../lib/records.ts';
 import { emailChangeMail, emailNoticeMail, emailTakenMail, passwordChangedMail, queueMail, resetMail, twoStepMail } from '../lib/mailer.ts';
 import { createWorkspaceDefaults } from '../lib/bootstrap.ts';
@@ -130,6 +130,7 @@ export async function authRoutes(app: FastifyInstance) {
       role: { id: ctx.roleId, name: ctx.roleName, isAdmin: ctx.isAdmin },
       workspace: { id: ctx.workspaceId, name: ws!.name, baseCurrency: ws!.base_currency, useLeads: ctx.useLeads, timezone: ws!.timezone,
         workingHours: (ws!.settings.workingHours as WorkingHours | undefined) ?? DEFAULT_WORKING_HOURS },
+      needsTwoStep: ctx.needsTwoStep ?? false,
       permissions: permissionSummary(ctx),
       fieldRules: ctx.isAdmin ? {} : (ctx.fieldRules ?? {}),
     };
@@ -243,7 +244,7 @@ export async function authRoutes(app: FastifyInstance) {
   });
 
   // ─────────────── Two-step sign-in (lib/twoStep.ts) ───────────────
-  app.get('/auth/two-step', async (req) => twoStepState(ctxOf(req).userId));
+  app.get('/auth/two-step', async (req) => ({ ...(await twoStepState(ctxOf(req).userId)), required: await twoStepRequired(ctxOf(req).userId) }));
 
   /** The signed-in person's password, asked again before anything that weakens or strengthens the sign-in. */
   const confirmPassword = async (req: FastifyRequest, password: string) => {
@@ -280,6 +281,7 @@ export async function authRoutes(app: FastifyInstance) {
   app.post('/auth/two-step/off', limit, async (req) => {
     const ctx = ctxOf(req);
     const body = parse(twoStepChangeSchema, req.body);
+    if (await twoStepRequired(ctx.userId)) throw new AppError(409, 'CONFLICT', 'Everyone in your workspace uses two-step sign-in, so it can’t be turned off');
     await confirmPassword(req, body.currentPassword);
     await checkCode(req, ctx.userId, body.code);
     await tx(async (db) => {

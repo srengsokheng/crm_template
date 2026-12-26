@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router';
 import { toast } from 'sonner';
-import { Copy, MailCheck, MailX, Plus, UserPlus } from 'lucide-react';
+import { Copy, MailCheck, MailX, Plus, ShieldCheck, UserPlus } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api.ts';
 import { useMe, useMeta } from '../../lib/hooks.ts';
-import { Avatar, Badge, Button, Card, Checkbox, Field, Input, Select } from '../../components/ui/primitives.tsx';
+import { Avatar, Badge, Button, Card, Checkbox, ErrorState, Field, Input, Select, Skeleton } from '../../components/ui/primitives.tsx';
 import { ConfirmDialog, DeleteButton, Dialog } from '../../components/ui/overlays.tsx';
 import { AdminOnly } from './SettingsLayout.tsx';
 
@@ -33,9 +34,13 @@ export function UsersSettings() {
   const { data: me } = useMe();
   const qc = useQueryClient();
   const roles = useQuery({ queryKey: ['roles'], queryFn: () => api.get<{ data: Role[] }>('/roles') });
-  const twoStep = useQuery({ queryKey: ['users-two-step'], enabled: !!me?.role.isAdmin, queryFn: () => api.get<{ data: { userId: number }[] }>('/users/two-step') });
+  const twoStep = useQuery({ queryKey: ['users-two-step'], enabled: !!me?.role.isAdmin, queryFn: () => api.get<{ required: boolean; data: { userId: number }[] }>('/users/two-step') });
   const hasTwoStep = (id: number) => !!twoStep.data?.data.some((x) => x.userId === id);
   const [turningOff, setTurningOff] = useState<{ id: number; name: string } | null>(null);
+  const [asking, setAsking] = useState(false);
+  const active = (meta?.users ?? []).filter((u) => u.status === 'active');
+  const covered = active.filter((u) => hasTwoStep(u.id)).length;
+  const requireTwoStep = async (required: boolean) => { await call(() => api.put('/users/two-step', { required }), required ? 'Two-step sign-in is compulsory now' : 'Two-step sign-in is optional now'); qc.invalidateQueries({ queryKey: ['users-two-step'] }); qc.invalidateQueries({ queryKey: ['two-step'] }); };
   const [inviting, setInviting] = useState(false);
   const [resent, setResent] = useState<Invite | null>(null);
   const [resending, setResending] = useState<number | null>(null);
@@ -71,6 +76,20 @@ export function UsersSettings() {
             ))}
           </ul>
         </Card>
+        <Card title={<span className="flex items-center gap-1.5"><ShieldCheck className="size-4 text-muted" />Two-step sign-in</span>}>
+          {twoStep.isLoading || !meta ? <Skeleton className="h-10" /> : twoStep.isError ? <ErrorState message={errorMessage(twoStep.error)} onRetry={() => twoStep.refetch()} /> : (
+            <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+              <p className="max-w-prose text-muted">
+                <span className="font-medium text-[var(--text)]">{twoStep.data!.required ? 'Compulsory for everyone.' : 'Everyone decides for themselves.'}</span>{' '}
+                {covered} of {active.length} {active.length === 1 ? 'person has' : 'people have'} it on.{' '}
+                {twoStep.data!.required ? 'Whoever doesn’t sees only how to set it up.' : hasTwoStep(me!.user.id) ? 'It protects your customers’ data when someone’s password is stolen.'
+                  : <>To make it compulsory, <Link to="/settings/account" className="font-medium text-brand-600 hover:underline dark:text-brand-200">set it up for yourself</Link> first.</>}
+              </p>
+              {twoStep.data!.required ? <Button onClick={() => requireTwoStep(false)}>Make optional</Button>
+                : hasTwoStep(me!.user.id) && <Button onClick={() => setAsking(true)}>Make compulsory</Button>}
+            </div>
+          )}
+        </Card>
         <Card title="Teams" padded={false} actions={<Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => setTeam({ name: '', memberIds: [] })}>New team</Button>}>
           {(meta?.teams ?? []).length ? (
             <ul className="divide-y divide-[var(--border)]">
@@ -90,6 +109,9 @@ export function UsersSettings() {
       <Dialog open={!!resent} onOpenChange={(v) => !v && setResent(null)} title="New invitation created" footer={<Button variant="primary" onClick={() => setResent(null)}>Done</Button>}>
         {resent && <InviteResult invite={resent} />}
       </Dialog>
+      <ConfirmDialog open={asking} onOpenChange={setAsking} title="Make two-step sign-in compulsory?" confirmLabel="Make compulsory"
+        description={covered < active.length ? `${active.length - covered} of ${active.length} people don’t have it yet. From their next click on they see only how to set it up, so tell them first: they need their phone, and what they are typing just then could be lost.` : 'Everyone has it already. New people set it up when they join.'}
+        onConfirm={async () => { await requireTwoStep(true); setAsking(false); }} />
       <ConfirmDialog open={!!turningOff} onOpenChange={(v) => !v && setTurningOff(null)} danger title={`Turn off two-step sign-in for ${turningOff?.name}?`} confirmLabel="Turn off"
         description="Only do this if they lost their phone and their recovery codes, and you are sure it’s them who asks. Their password alone will be enough until they set it up again. They get an email about it."
         onConfirm={async () => { await call(() => api.post(`/users/${turningOff!.id}/two-step/off`), 'Two-step sign-in turned off'); qc.invalidateQueries({ queryKey: ['users-two-step'] }); setTurningOff(null); }} />

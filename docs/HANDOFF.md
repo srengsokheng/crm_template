@@ -818,6 +818,10 @@ after 10 wrong codes in a day the account waits, or resets the password. "Don't 
 doesn't turn it off. An admin can turn it off for someone who lost everything, but only when this is their only workspace:
 otherwise one workspace's admin could weaken the way into another. For the rest there is `apps/api/src/twoStepOff.ts` on the
 server (`docs/DEPLOY.md`). The secrets are encrypted with `SECRETS_KEY`; if that key is lost, recovery codes still work.
+An admin who has it can make it compulsory for the workspace (Settings → Users & teams, `workspaces.settings.requireTwoStep`):
+`loadContext()` then sets `needsTwoStep` for people without it, and `app.ts` refuses them everything outside `/auth/…` with
+`TWO_STEP_REQUIRED`, open sessions included. The app shows `TwoStepGate` instead. So never put workspace data under `/auth/`.
+Nobody can turn it off while a workspace they work in asks for it. Reminders and Telegram notifications go on meanwhile.
 
 **Who may see what** (rules that are easy to break; most are checked by `apps/api/test/access-matrix.test.ts`):
 - That test finds every route by itself and calls it signed out, without the CSRF header, as another workspace's admin, with

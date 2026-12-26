@@ -52,6 +52,10 @@ export async function buildApp(opts: { logger?: boolean; logStream?: { write(lin
     if (!req.ctx && !PUBLIC_API.has(path) && !path.startsWith('/api/v1/auth/invite/') && !path.startsWith('/api/v1/auth/reset/')) {
       throw new AppError(401, 'UNAUTHENTICATED', 'Please sign in');
     }
+    // Their own account stays open, to set it up there.
+    if (req.ctx?.needsTwoStep && !path.startsWith('/api/v1/auth/')) {
+      throw new AppError(403, 'TWO_STEP_REQUIRED', 'Everyone in your workspace uses two-step sign-in. Set it up to go on.');
+    }
   });
 
   // Field-level permissions: hidden custom field values never leave the API on deal/lead/contact/company routes.
