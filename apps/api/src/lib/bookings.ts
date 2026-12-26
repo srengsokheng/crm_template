@@ -206,7 +206,10 @@ export async function moveBooking(db: Db, b: BookingRow, start: Date, minutes: n
   return changeBooking(db, b, { start, minutes }, by);
 }
 
-/** Cancels a booking: its meeting and call too; the host is told (unless they did it), the customer gets a cancellation file. */
+/**
+ * Cancels a booking: its meeting and call too; the host is told (unless they did it), the customer gets a cancellation
+ * file by email, and a WhatsApp message if the page has a template for it and it wasn't them who canceled.
+ */
 export async function cancelBooking(db: Db, b: BookingRow, by: Actor, reason = '') {
   const seq = (b.ics_sequence ?? 0) + 1;
   await q(sql`UPDATE bookings SET status = 'canceled', canceled_by = ${by.kind}, ics_sequence = ${seq} WHERE id = ${b.id}`, db);
@@ -225,6 +228,14 @@ export async function cancelBooking(db: Db, b: BookingRow, by: Actor, reason = '
         ${b.contact_id ? 'contact' : null}, ${b.contact_id})`, db);
   }
   const when = whenText(w.lang, b.starts_at, w.tz);
+  if (by.kind === 'team' && b.page_id && b.phone) {
+    const pg = await q1<{ slug: string; whatsapp_cancel: WaTemplateSetting | null }>(sql`SELECT slug, whatsapp_cancel FROM booking_pages WHERE id = ${b.page_id}`, db);
+    if (pg) {
+      await sendWaTemplate(db, { workspaceId: b.workspace_id, setting: pg.whatsapp_cancel, contactIds: b.contact_id ? [Number(b.contact_id)] : [], onlyPhones: true, extraPhones: [b.phone],
+        values: { name: b.name, title: b.title, when, again: `${base()}/book/${pg.slug}`, company: w.name },
+        senderName: by.ctx.userName, authorId: by.ctx.userId, title: b.name });
+    }
+  }
   const host = b.host_id ? await q1<{ email: string }>(sql`SELECT email FROM users WHERE id = ${b.host_id}`, db) : null;
   await queueMail({
     ...bookingMail({

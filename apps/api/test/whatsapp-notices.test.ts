@@ -7,11 +7,12 @@ import { runPaymentReminders } from '../src/routes/reminders.ts';
 import { forgetTemplates } from '../src/inbox/meta.ts';
 import { drainJobs, getApp, signup } from './helpers.ts';
 
-/** Fake Graph API: number 3333333, business account 4444444 with two approved templates. */
+/** Fake Graph API: number 3333333, business account 4444444 with three approved templates. */
 const WA = '3333333', WABA = '4444444', GOOD = 'GOOD_token_wa_notices_abcdefghijklmn', SECRET = '0123456789abcdef0123456789abcdef';
 const TEMPLATES = [
   { name: 'payment_due', language: 'en_US', status: 'APPROVED', category: 'UTILITY', components: [{ type: 'BODY', text: 'Hi {{1}}, {{2}} is due. Pay here: {{3}}' }] },
   { name: 'booking_confirmed', language: 'en_US', status: 'APPROVED', category: 'UTILITY', components: [{ type: 'BODY', text: 'Hi {{1}}, you are booked for {{2}}. Change or cancel: {{3}}' }] },
+  { name: 'booking_canceled', language: 'en_US', status: 'APPROVED', category: 'UTILITY', components: [{ type: 'BODY', text: 'Hi {{1}}, we had to cancel {{2}} on {{3}}. Pick a new time: {{4}}' }] },
 ];
 const fake = { sent: [] as any[], templates: TEMPLATES };
 let server: Server;
@@ -147,6 +148,51 @@ describe('WhatsApp payment reminders and booking confirmations', () => {
     await app.inject({ method: 'POST', url: `/api/v1/public/book/${quiet}`, headers: { 'content-type': 'application/json' }, payload: JSON.stringify({ start: qs[5], name: 'Bo', email: 'bo@wa.test', phone: '+855 11 111 111' }) });
     await drainJobs();
     expect(fake.sent.length).toBe(before);
+  });
+
+  it('a booking canceled by the team: told on WhatsApp too, from the list or the meeting; not when the customer cancels', async () => {
+    const { c, me } = await signup();
+    const ch = await whatsappChannel(c);
+    const slug = `wa-cancel-${Date.now().toString(36)}`;
+    const page = { title: 'Showroom visit', slug, hostId: me.user.id, durationMinutes: 30, days: [1, 2, 3, 4, 5, 6, 7], start: '00:00', end: '23:30', minNoticeHours: 1, daysAhead: 3, video: false };
+    // A template must be picked with the channel, and only what is known about a cancellation can fill the blanks.
+    expect((await c.post('/booking-pages', { ...page, whatsappCancel: { channelId: ch.id } })).status).toBe(400);
+    expect((await c.post('/booking-pages', { ...page, whatsappCancel: { channelId: ch.id, name: 'booking_canceled', language: 'en_US', params: ['link'] } })).status).toBe(400);
+    const whatsappCancel = { channelId: ch.id, name: 'booking_canceled', language: 'en_US', params: ['name', 'title', 'when', 'again'] };
+    const p = (await c.post('/booking-pages', { ...page, whatsappCancel })).body;
+    expect([p.whatsapp, p.whatsappCancel]).toEqual([null, whatsappCancel]);
+
+    const app = await getApp();
+    const slots = (await app.inject({ method: 'GET', url: `/api/v1/public/book/${slug}` })).json().days.flatMap((d: any) => d.slots);
+    const book = async (i: number, email: string, phone?: string) => expect((await app.inject({ method: 'POST', url: `/api/v1/public/book/${slug}`, headers: { 'content-type': 'application/json' },
+      payload: JSON.stringify({ start: slots[i], name: 'Vanna Chea', email, ...(phone ? { phone } : {}) }) })).statusCode).toBe(201);
+    fake.sent.length = 0;
+    await book(0, 'one@wac.test', '+855 98 100 001');
+    await book(2, 'two@wac.test', '+855 98 100 002');
+    await book(4, 'three@wac.test', '+855 98 100 003');
+    await book(6, 'four@wac.test');
+    const rows = (await pool.query(`SELECT id::int, activity_id::int AS activity, email FROM bookings WHERE page_id = $1 ORDER BY starts_at`, [p.id])).rows;
+    expect(rows).toHaveLength(4);
+    expect((await c.post(`/bookings/${rows[0].id}/cancel`, { reason: 'Ill today' })).status).toBeLessThan(300);
+    expect((await c.del(`/activities/${rows[1].activity}`)).status).toBeLessThan(300);
+    const mail = (await pool.query(`SELECT payload->>'text' AS text FROM jobs WHERE type = 'email.send' AND payload->>'to' = 'three@wac.test'`)).rows[0].text;
+    const token = mail.match(/\/booking\/([\w-]+)/)[1];
+    expect((await app.inject({ method: 'POST', url: `/api/v1/public/bookings/${token}/cancel`, headers: { 'content-type': 'application/json' }, payload: '{}' })).statusCode).toBeLessThan(300);
+    expect((await c.post(`/bookings/${rows[3].id}/cancel`, {})).status).toBeLessThan(300);
+    await drainJobs();
+    expect(fake.sent.map((m) => [m.to, m.template.name])).toEqual([['85598100001', 'booking_canceled'], ['85598100002', 'booking_canceled']]);
+    const [name, title, when, again] = params(fake.sent[0]);
+    expect([name, title]).toEqual(['Vanna Chea', 'Showroom visit']);
+    expect(when).toMatch(/\d\d:\d\d$/);
+    expect(again).toMatch(new RegExp(`/book/${slug}$`));
+    // In the Inbox it's written by whoever canceled.
+    expect((await pool.query(`SELECT author_id::int AS author, sender_name FROM messages m JOIN conversations v ON v.id = m.conversation_id WHERE v.external_id = '85598100001'`)).rows)
+      .toEqual([{ author: me.user.id, sender_name: me.user.name }]);
+    // Everyone still gets the email with the cancellation file.
+    const mails = (await pool.query(`SELECT payload->>'to' AS to FROM jobs WHERE type = 'email.send' AND payload->>'to' LIKE '%@wac.test' AND payload->>'subject' ILIKE '%cancel%'`)).rows;
+    expect(mails.map((m) => m.to).sort()).toEqual(['four@wac.test', 'one@wac.test', 'three@wac.test', 'two@wac.test']);
+    // Turned off again.
+    expect((await c.put(`/booking-pages/${p.id}`, { ...page, whatsappCancel: null })).body.whatsappCancel).toBeNull();
   });
 
   it('booking pages can’t be used to message other people: only the typed number, a few a day', async () => {
