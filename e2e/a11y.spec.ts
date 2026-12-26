@@ -60,10 +60,14 @@ test('phone layouts, dialogs and menus pass the accessibility scan', async ({ pa
   for (const theme of ['light', 'dark'] as const) {
     await page.evaluate((t) => localStorage.setItem('crm-theme', t), theme);
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const [name, path] of [['home', '/'], ['deals', '/deals'], ['deal', `/deals/${s.deal.id}`], ['inbox', `/inbox/${s.conv.id}`], ['contacts', '/contacts']] as const) {
+    for (const [name, path] of [['home', '/'], ['deals', '/deals'], ['leads', '/leads'], ['deal', `/deals/${s.deal.id}`], ['inbox', `/inbox/${s.conv.id}`], ['contacts', '/contacts']] as const) {
       await page.goto(path);
       await scan(page, `${theme} phone ${name}`);
     }
+    await page.goto('/deals');
+    await page.getByRole('button', { name: /^Move / }).first().click();
+    await scan(page, `${theme} phone "Move to" dialog`);
+    await page.keyboard.press('Escape');
     await page.goto('/');
     await page.getByRole('button', { name: 'More' }).click();
     await scan(page, `${theme} phone "More" menu`);

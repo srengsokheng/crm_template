@@ -10,7 +10,7 @@ while making the product calm, obvious and fast for a first-time user.
 > |---|---|
 > | Keys `N`, `E` and `/` (§5) | Not built. `⌘K` / `Ctrl+K` opens search, `Esc` closes dialogs, arrow keys move between tabs and in pickers, and cards move with `Space` and the arrows |
 > | Sidebar (§2) | Also has Inbox, Broadcasts, Calendar and Invoices; no workspace switcher. Phone tabs: Home, Activities, Deals, Contacts, More |
-> | Phones: stage selector + list, *Details / Timeline* switch (§3.2, §3.4, P17) | The board scrolls sideways; record pages put the cards below each other |
+> | Phones: *Details / Timeline* switch (§3.4, P17) | Record pages put the cards below each other. The stage selector + list (§3.2) is built |
 > | Weighted sum when hovering a column (§3.2) | The column shows the stage's probability; the weighted total is on Home and in Reports |
 > | Bulk actions Assign, Edit field, Export (§3.3) | Change owner, Edit field and Delete; Export downloads the whole filtered list |
 > | Record page tabs, "More fields (n)" (§3.4) | One page without tabs; empty fields show "—" |

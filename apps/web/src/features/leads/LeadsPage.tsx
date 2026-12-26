@@ -8,14 +8,14 @@ import { api, errorMessage, qsOf } from '../../lib/api.ts';
 import { money, personName, relative } from '../../lib/format.ts';
 import { useCan, useDict, useMe, usePipelines } from '../../lib/hooks.ts';
 import type { ListResponse, NextActivity } from '../../lib/types.ts';
-import { Button, EmptyState, ErrorState, PageHeader, Segmented, Skeleton } from '../../components/ui/primitives.tsx';
+import { Button, EmptyState, ErrorState, PageHeader, Segmented } from '../../components/ui/primitives.tsx';
 import { HeaderActions } from '../../components/ui/overlays.tsx';
 import { DataTable, Pagination, type Column } from '../../components/ui/DataTable.tsx';
 import { StageBadge } from '../../components/ui/StageBadge.tsx';
 import { useCreate } from '../../app/create.tsx';
 import { SavedViews } from '../records/SavedViews.tsx';
 import { columnChoice, ExportLink, BulkBar, FilterSelect, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
-import { Board, useBoardMore, type BoardCard, type BoardStat } from '../deals/Board.tsx';
+import { Board, BoardSkeleton, useBoardMore, type BoardCard, type BoardStat } from '../deals/Board.tsx';
 import { useStageMove } from '../deals/useStageMove.tsx';
 
 interface LeadRow {
@@ -82,10 +82,10 @@ export function LeadsPage() {
         <FilterSelect label="Score" value={lp.get('tier')} onChange={(v) => lp.set({ tier: v })} options={LEAD_TIERS.map((t) => ({ value: t, label: `${LEAD_TIER_LABEL[t]} (${LEAD_TIER_MIN[t]}+)` }))} />
       </Toolbar>
       {view === 'board' ? (
-        board.isLoading || !pipeline ? <div className="flex gap-3">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-96 w-[17rem]" />)}</div>
+        board.isLoading || !pipeline ? <BoardSkeleton />
           : board.error ? <ErrorState message={errorMessage(board.error)} onRetry={() => board.refetch()} />
           : <Board stages={pipeline.stages} cards={cards} stats={board.data?.stats ?? []} currency={me?.workspace.baseCurrency ?? 'USD'}
-              canDrag={(c) => can('lead', 'edit', c.ownerId)}
+              canDrag={(c) => can('lead', 'edit', c.ownerId)} shownStage={Number(lp.get('stage')) || null} onShowStage={(id) => lp.set({ stage: id }, false)}
                 onLoadMore={boardMore.loadMore} loadingStage={board.isFetching ? boardMore.pending : null}
               onMove={(card, to) => mover.move(card.id, card.title, pipeline.stages.find((s) => s.id === card.stageId), to)}
               onQuickAdd={can('lead', 'create') ? (s) => create.open('lead', { stageId: s.id, stay: true }) : undefined}

@@ -2,18 +2,18 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Menu } from '../../components/ui/overlays.tsx';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Handshake, KanbanSquare, List, Plus, Upload } from 'lucide-react';
+import { Handshake, KanbanSquare, List, MoreHorizontal, Plus, Upload } from 'lucide-react';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
 import { date, money, relative } from '../../lib/format.ts';
 import { useCan, useMe, usePipelines } from '../../lib/hooks.ts';
 import type { ListResponse, NextActivity } from '../../lib/types.ts';
-import { Badge, Button, EmptyState, ErrorState, PageHeader, Segmented, Select, Skeleton } from '../../components/ui/primitives.tsx';
+import { Badge, Button, EmptyState, ErrorState, IconButton, PageHeader, Segmented, Select } from '../../components/ui/primitives.tsx';
 import { DataTable, Pagination, type Column } from '../../components/ui/DataTable.tsx';
 import { StageBadge } from '../../components/ui/StageBadge.tsx';
 import { useCreate } from '../../app/create.tsx';
 import { SavedViews } from '../records/SavedViews.tsx';
 import { columnChoice, ExportLink, BulkBar, FilterSelect, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
-import { Board, useBoardMore, type BoardCard, type BoardStat } from './Board.tsx';
+import { Board, BoardSkeleton, useBoardMore, type BoardCard, type BoardStat } from './Board.tsx';
 import { useStageMove } from './useStageMove.tsx';
 
 interface DealRow {
@@ -70,8 +70,12 @@ export function DealsPage() {
     <div>
       <PageHeader title="Deals" actions={<>
         <Segmented value={view} onChange={(v) => lp.set({ view: v === 'board' ? null : v })} options={[{ value: 'board', label: 'Board', icon: <KanbanSquare className="size-4" /> }, { value: 'list', label: 'List', icon: <List className="size-4" /> }]} />
-        {can('deal', 'import') && <Menu trigger={<Button icon={<Upload className="size-4" />}>Import</Button>}
-          items={[{ label: 'Deals', onSelect: () => nav('/import/deal') }, { label: 'Products on existing deals', onSelect: () => nav('/import/deal_line') }]} />}
+        {can('deal', 'import') && <>
+          <span className="max-sm:hidden"><Menu trigger={<Button icon={<Upload className="size-4" />}>Import</Button>}
+            items={[{ label: 'Deals', onSelect: () => nav('/import/deal') }, { label: 'Products on existing deals', onSelect: () => nav('/import/deal_line') }]} /></span>
+          <span className="sm:hidden"><Menu trigger={<IconButton label="More actions"><MoreHorizontal className="size-4" /></IconButton>}
+            items={[{ label: 'Import deals', icon: <Upload className="size-4" />, onSelect: () => nav('/import/deal') }, { label: 'Import products on existing deals', icon: <Upload className="size-4" />, onSelect: () => nav('/import/deal_line') }]} /></span>
+        </>}
         {can('deal', 'create') && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => create.open('deal', { pipelineId })}>New deal</Button>}
       </>} />
       <SavedViews entity="deal" />
@@ -90,7 +94,7 @@ export function DealsPage() {
         {view === 'list' && <FilterSelect label="Status" value={lp.get('status')} onChange={(v) => lp.set({ status: v })} options={statusOptions} />}
       </Toolbar>
       {view === 'board' ? (
-        board.isLoading || !pipeline ? <div className="flex gap-3">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-96 w-[17rem]" />)}</div>
+        board.isLoading || !pipeline ? <BoardSkeleton />
           : board.error ? <ErrorState message={errorMessage(board.error)} onRetry={() => board.refetch()} />
           : (
             <>
@@ -98,7 +102,7 @@ export function DealsPage() {
                 <div className="mb-3 rounded-lg border border-dashed border-base p-4 text-sm text-muted">No open deals in this pipeline yet. Use <b>Add</b> on a stage or <b>New deal</b> to create one.</div>
               )}
               <Board stages={pipeline.stages} cards={cards} stats={board.data?.stats ?? []} currency={currency}
-                canDrag={(c) => can('deal', 'edit', c.ownerId)}
+                canDrag={(c) => can('deal', 'edit', c.ownerId)} shownStage={Number(lp.get('stage')) || null} onShowStage={(id) => lp.set({ stage: id }, false)}
                 onLoadMore={boardMore.loadMore} loadingStage={board.isFetching ? boardMore.pending : null}
                 onMove={(card, to) => mover.move(card.id, card.title, pipeline.stages.find((s) => s.id === card.stageId), to)}
                 onQuickAdd={can('deal', 'create') ? (s) => create.open('deal', { pipelineId, stageId: s.id, stay: true }) : undefined}

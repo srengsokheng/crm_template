@@ -11,10 +11,10 @@ import { ConfirmDialog, Dialog, Menu } from '../../components/ui/overlays.tsx';
 type Entity = 'lead' | 'deal' | 'contact' | 'company';
 interface View { id: number; name: string; query: Record<string, string>; shared: boolean }
 
-/** Current list filters from the URL (without the page number). */
+/** Current list filters from the URL (without the page number and the stage a phone shows: they aren't filters). */
 function currentQuery(sp: URLSearchParams): Record<string, string> {
   const out: Record<string, string> = {};
-  sp.forEach((v, k) => { if (k !== 'page' && v !== '') out[k] = v; });
+  sp.forEach((v, k) => { if (k !== 'page' && k !== 'stage' && v !== '') out[k] = v; });
   return out;
 }
 const same = (a: Record<string, string>, b: Record<string, string>) => {

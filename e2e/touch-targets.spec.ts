@@ -26,7 +26,8 @@ test('phone: every control has a 44px tap area (checkboxes 24px), without horizo
   await signUp(page);
   const d = await api(page, 'POST', '/deals', { title: 'Touch deal', amount: '1234' });
   const c = await api(page, 'POST', '/contacts', { firstName: 'Touch' });
-  for (const path of ['/', '/deals', `/deals/${d.id}`, '/contacts', `/contacts/${c.id}`, '/activities', '/inbox', '/settings']) {
+  await api(page, 'POST', '/leads', { title: 'Touch lead' });
+  for (const path of ['/', '/deals', '/leads', `/deals/${d.id}`, '/contacts', `/contacts/${c.id}`, '/activities', '/inbox', '/settings']) {
     await page.goto(path);
     await expect(page.locator('main')).toBeVisible();
     await page.waitForLoadState('networkidle');
