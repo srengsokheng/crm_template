@@ -11,9 +11,9 @@ import { Badge, Button, EmptyState, ErrorState, PageHeader, Segmented, Select, S
 import { DataTable, Pagination, type Column } from '../../components/ui/DataTable.tsx';
 import { StageBadge } from '../../components/ui/StageBadge.tsx';
 import { useCreate } from '../../app/create.tsx';
+import { RecordFilters } from '../records/RecordFilters.tsx';
 import { SavedViews } from '../records/SavedViews.tsx';
 import { columnChoice, ExportLink, BulkBar, FilterSelect, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
-import { RecordFilters } from '../records/RecordFilters.tsx';
 import { Board, useBoardMore, type BoardCard, type BoardStat } from './Board.tsx';
 import { useStageMove } from './useStageMove.tsx';
 
