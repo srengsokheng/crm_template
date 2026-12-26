@@ -10,7 +10,7 @@ test.describe('mobile', () => {
     await expect(page.locator('aside')).toBeHidden();
     await page.getByRole('navigation', { name: 'Main navigation' }).last().getByRole('link', { name: 'Deals' }).click();
     await expect(page.getByRole('heading', { name: 'Deals' })).toBeVisible();
-    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('button', { name: 'More', exact: true }).click();
     await page.getByRole('dialog', { name: 'More navigation' }).getByRole('link', { name: 'Reports' }).click();
     await expect(page.getByRole('heading', { name: 'Reports' })).toBeVisible();
     await page.goto(`/deals/${d.id}`);

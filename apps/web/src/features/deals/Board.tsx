@@ -26,11 +26,14 @@ export const jumpToDropArea: KeyboardCoordinateGetter = (event, { context: { dro
   return best ? { x: best.x, y: best.y } : undefined;
 };
 import { Link } from 'react-router';
-import { Plus, CheckCircle2, XCircle, Clock, AlertTriangle, GripVertical } from 'lucide-react';
+import { ArrowRight, Plus, CheckCircle2, XCircle, Clock, AlertTriangle, GripVertical } from 'lucide-react';
 import { cn } from '../../lib/cn.ts';
 import { dueLabel, money } from '../../lib/format.ts';
+import { useMediaQuery } from '../../lib/hooks.ts';
 import type { NextActivity, Stage } from '../../lib/types.ts';
-import { Avatar, Button } from '../../components/ui/primitives.tsx';
+import { Avatar, Button, Skeleton } from '../../components/ui/primitives.tsx';
+import { Tabs } from '../../components/ui/controls.tsx';
+import { Dialog } from '../../components/ui/overlays.tsx';
 import { STAGE_SOLID } from '../../components/ui/stageColors.ts';
 
 export interface BoardCard {
@@ -62,13 +65,105 @@ export function useBoardMore(resetKey: unknown) {
   return { more, loadMore, pending };
 }
 
-/** Generic pipeline board used for deals and leads. */
-export function Board({ stages, cards, stats, currency, onMove, onQuickAdd, closedZones, canDrag, onLoadMore, loadingStage }: {
+interface BoardProps {
   stages: Stage[]; cards: BoardCard[]; stats: BoardStat[]; currency: string;
   /** "Show more" in a column that has more cards than it shows. */ onLoadMore?: (stageId: number) => void; loadingStage?: number | null;
   onMove: (card: BoardCard, target: Stage) => void; onQuickAdd?: (stage: Stage) => void;
   closedZones: { won?: Stage; lost?: Stage; wonLabel?: string; lostLabel?: string }; canDrag: (c: BoardCard) => boolean;
-}) {
+  /** Phones show one stage at a time: the one picked (kept in the URL, so "back" from a record returns to it). */
+  shownStage: number | null; onShowStage: (stageId: number) => void;
+}
+
+/** Generic pipeline board used for deals and leads: columns to drag cards between, or on phones one stage at a time. */
+export function Board(props: BoardProps) {
+  return useMediaQuery('(max-width: 767.98px)') ? <PhoneBoard {...props} /> : <WideBoard {...props} />;
+}
+
+export function BoardSkeleton() {
+  return <div className="flex gap-3 max-md:flex-col">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-96 w-[17rem] max-md:h-28 max-md:w-full" />)}</div>;
+}
+
+/** Tabs for the stages, the cards of one stage under each other, and a "Move" button on each card instead of dragging. */
+function PhoneBoard({ stages, cards, stats, currency, onMove, onQuickAdd, closedZones, canDrag, onLoadMore, loadingStage, shownStage, onShowStage }: BoardProps) {
+  const [moving, setMoving] = useState<BoardCard | null>(null);
+  const open = stages.filter((s) => s.kind === 'open');
+  const stat = (s: Stage) => stats.find((x) => x.stageId === s.id);
+  // Until somebody picks one: the first stage with something in it.
+  const stage = open.find((s) => s.id === shownStage) ?? open.find((s) => stat(s)?.count) ?? open[0];
+  if (!stage) return null;
+  const list = cards.filter((c) => c.stageId === stage.id);
+  // A search can find cards in other stages only: say where, or it looks as if nothing was found.
+  const elsewhere = open.filter((s) => s.id !== stage.id && stat(s)?.count);
+  const moveTo = (to: Stage) => {
+    onShowStage(stage.id); // stay here, also when this was its last card
+    setMoving(null);
+    onMove(moving!, to);
+  };
+  return (
+    <>
+      <Tabs label="Stages" value={String(stage.id)} onChange={(v) => onShowStage(Number(v))}
+        items={open.map((s) => ({
+          value: String(s.id), label: <span className="max-w-48 truncate">{s.name}</span>,
+          badge: <span className="rounded-full bg-[var(--surface-2)] px-1.5 text-xs font-medium text-muted">{stat(s)?.count ?? 0}</span>,
+        }))} />
+      <section aria-label={`${stage.name} stage`} className="pt-3">
+        <div className="mb-3 flex min-h-9 items-center gap-2 text-[13px] text-muted">
+          <span className={cn('h-4 w-1 shrink-0 rounded-full', STAGE_SOLID[stage.color] ?? 'bg-slate-400')} />
+          <span className="min-w-0 flex-1 truncate tabular">{money(stat(stage)?.sum ?? 0, currency)}{stage.probability != null && ` · ${stage.probability}%`}</span>
+          {onQuickAdd && <Button icon={<Plus className="size-4" />} onClick={() => { onShowStage(stage.id); onQuickAdd(stage); }}>Add</Button>}
+        </div>
+        <div className="flex flex-col gap-2">
+          {list.map((c) => (
+            <CardBody key={c.id} card={c} wholeCard handle={canDrag(c) && (
+              <Button size="sm" variant="ghost" className="relative z-10 -mr-2 -mt-1.5 shrink-0" icon={<ArrowRight className="size-3.5" />} aria-label={`Move ${c.title}`} onClick={() => setMoving(c)}>Move</Button>
+            )} />
+          ))}
+          <MoreCards stage={stage} count={stat(stage)?.count ?? 0} shown={list.length} onLoadMore={onLoadMore} loadingStage={loadingStage} />
+          {!list.length && !stat(stage)?.count && (
+            <div className="flex flex-col items-center gap-3 py-10 text-center text-sm text-muted">
+              <p className="max-w-full break-words">Nothing in {stage.name}.</p>
+              {elsewhere[0] && <Button className="max-w-full" onClick={() => onShowStage(elsewhere[0]!.id)}><span className="truncate">Show {elsewhere[0].name} ({stat(elsewhere[0])!.count})</span></Button>}
+            </div>
+          )}
+        </div>
+      </section>
+      <Dialog open={!!moving} onOpenChange={(v) => !v && setMoving(null)} title="Move to" description={<span className="line-clamp-2 break-words">{moving?.title}</span>} size="sm">
+        <div className="-mx-2 flex flex-col gap-1">
+          {open.map((s) => (
+            <MoveOption key={s.id} current={s.id === moving?.stageId} onClick={() => moveTo(s)} icon={<span className={cn('m-0.5 block size-3 rounded-full', STAGE_SOLID[s.color] ?? 'bg-slate-400')} />}>{s.name}</MoveOption>
+          ))}
+          <div className="my-1 h-px bg-[var(--border)]" />
+          {closedZones.won && <MoveOption onClick={() => moveTo(closedZones.won!)} className="text-emerald-600" icon={<CheckCircle2 className="size-4" />}>{closedZones.wonLabel ?? 'Won'}</MoveOption>}
+          {closedZones.lost && <MoveOption onClick={() => moveTo(closedZones.lost!)} className="text-rose-600" icon={<XCircle className="size-4" />}>{closedZones.lostLabel ?? 'Lost'}</MoveOption>}
+        </div>
+      </Dialog>
+    </>
+  );
+}
+
+function MoveOption({ icon, children, current, className, onClick }: { icon: ReactNode; children: ReactNode; current?: boolean; className?: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} disabled={current}
+      className={cn('flex min-h-11 w-full items-center gap-2.5 rounded-md px-2 text-left text-sm font-medium', current ? 'bg-[var(--surface-2)]' : 'hover:bg-[var(--surface-2)]', className)}>
+      <span className="shrink-0">{icon}</span><span className="min-w-0 flex-1 break-words">{children}</span>{current && <span className="shrink-0 text-xs font-normal text-muted">Now here</span>}
+    </button>
+  );
+}
+
+/** "Show 50 more" under the cards of a stage that has more than it shows. */
+function MoreCards({ stage, count, shown, onLoadMore, loadingStage }: { stage: Stage; count: number; shown: number; onLoadMore?: (stageId: number) => void; loadingStage?: number | null }) {
+  const left = count - shown;
+  if (left <= 0) return null;
+  if (!onLoadMore || shown >= BOARD_MAX) return <p className="py-2 text-center text-xs text-muted">+{left} more — use the list view or search</p>;
+  return (
+    <Button size="sm" variant="ghost" className="w-full" loading={loadingStage === stage.id} onClick={() => onLoadMore(stage.id)}
+      aria-label={`Show more in ${stage.name} (${left} not shown)`}>
+      Show {Math.min(BOARD_PAGE, left)} more <span className="text-muted">· {left} left</span>
+    </Button>
+  );
+}
+
+function WideBoard({ stages, cards, stats, currency, onMove, onQuickAdd, closedZones, canDrag, onLoadMore, loadingStage }: BoardProps) {
   const [dragging, setDragging] = useState<BoardCard | null>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -94,12 +189,7 @@ export function Board({ stages, cards, stats, currency, onMove, onQuickAdd, clos
             return (
               <Column key={s.id} stage={s} count={st?.count ?? 0} sum={money(st?.sum ?? 0, currency, { compact: true })} onQuickAdd={onQuickAdd}>
                 {list.map((c) => <DraggableCard key={c.id} card={c} disabled={!canDrag(c)} />)}
-                {(st?.count ?? 0) > list.length && (onLoadMore && list.length < BOARD_MAX
-                  ? <Button size="sm" variant="ghost" className="w-full" loading={loadingStage === s.id} onClick={() => onLoadMore(s.id)}
-                      aria-label={`Show more in ${s.name} (${(st?.count ?? 0) - list.length} not shown)`}>
-                      Show {Math.min(BOARD_PAGE, (st?.count ?? 0) - list.length)} more <span className="text-muted">· {(st?.count ?? 0) - list.length} left</span>
-                    </Button>
-                  : <p className="py-2 text-center text-xs text-muted">+{(st?.count ?? 0) - list.length} more — use the list view or search</p>)}
+                <MoreCards stage={s} count={st?.count ?? 0} shown={list.length} onLoadMore={onLoadMore} loadingStage={loadingStage} />
                 {!list.length && <p className="py-6 text-center text-xs text-muted">Drop here</p>}
               </Column>
             );
@@ -171,14 +261,16 @@ function DraggableCard({ card, disabled }: { card: BoardCard; disabled: boolean 
   );
 }
 
-function CardBody({ card, overlay, handle }: { card: BoardCard; overlay?: boolean; handle?: ReactNode }) {
+function CardBody({ card, overlay, handle, wholeCard }: {
+  card: BoardCard; overlay?: boolean; handle?: ReactNode; /** A tap anywhere on the card opens it (phones, where cards aren't dragged). */ wholeCard?: boolean;
+}) {
   const due = card.nextActivity ? dueLabel(card.nextActivity.dueAt) : null;
   const idleDays = Math.floor((Date.now() - new Date(card.stageChangedAt).getTime()) / 864e5);
   const rotting = card.rotDays && idleDays >= card.rotDays;
   return (
-    <article className={cn('surface rounded-lg border border-base p-3 shadow-xs transition-shadow hover:shadow-md', overlay && 'rotate-1 shadow-xl')}>
+    <article className={cn('surface rounded-lg border border-base p-3 shadow-xs transition-shadow hover:shadow-md', overlay && 'rotate-1 shadow-xl', wholeCard && 'relative')}>
       <div className="flex items-start gap-1">
-        <Link to={card.href} className="block min-w-0 flex-1 text-sm font-medium leading-snug hover:text-brand-700 dark:hover:text-brand-200" onClick={(e) => overlay && e.preventDefault()}>{card.title}</Link>
+        <Link to={card.href} className={cn('block min-w-0 flex-1 text-sm font-medium leading-snug hover:text-brand-700 dark:hover:text-brand-200', wholeCard && 'break-words after:absolute after:inset-0 after:rounded-lg')} onClick={(e) => overlay && e.preventDefault()}>{card.title}</Link>
         {handle}
       </div>
       {card.subtitle && <p className="mt-0.5 truncate text-xs text-muted">{card.subtitle}</p>}

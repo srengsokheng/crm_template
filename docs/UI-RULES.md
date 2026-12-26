@@ -99,7 +99,9 @@ one-off in the feature.
 ## 7. Layout and responsiveness
 
 - Check every screen at **390, 834 and 1440 px, light and dark**. No horizontal page scroll at any width.
-- Phones: one column; side panels stack below; list/detail screens become two screens (see the Inbox).
+- Phones: one column; side panels stack below; list/detail screens become two screens (see the Inbox). Boards show one
+  stage at a time (tabs with counts) and a "Move" button on each card instead of dragging (`PhoneBoard` in
+  `features/deals/Board.tsx`).
 - Controls are at least 36px tall (`h-9`); icon-only buttons at least 28px with 8px between them; phone navigation
   items at least 44px.
 - Touch screens: `styles.css` gives every button, tab, switch and menu item an invisible 44×44px tap area

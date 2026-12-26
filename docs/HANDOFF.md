@@ -70,7 +70,10 @@ The research behind every decision is in this folder:
   (for all admins; `settings.getStartedHidden`).
 - Dashboard (KPIs, pipeline by stage, won vs lost, my day, recent activity) and 8 reports with CSV export.
 - Recycle bin: 30-day soft delete, restore keeps the same id; hourly purge job.
-- Responsive layouts (sidebar / tablet rail / phone bottom tabs), dark mode, command palette (Ctrl/⌘-K).
+- Responsive layouts (sidebar / tablet rail / phone bottom tabs), dark mode, command palette (Ctrl/⌘-K). Below 768px the
+  deal and lead boards show one stage at a time: tabs with counts, a tap on a card opens it, "Move" lists the stages and
+  Won / Lost. The stage is in the URL (`stage`), so "back" returns to it; it isn't a filter (not sent to the API, not
+  part of saved views).
 
 - **Merge duplicates** (contacts, companies): "Merge with…" in the record's ⋯ menu → suggested duplicates (same email,
   phone, website or name) or search → pick which record to keep and, per differing field, which value wins (empty

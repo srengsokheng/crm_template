@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { cn } from '../../lib/cn.ts';
+import { useCurrentInView } from '../../lib/hooks.ts';
 
 /**
  * Arrow-key movement inside a group of tabs (WAI-ARIA tabs pattern): Left/Right (and Home/End) move to the
@@ -58,12 +59,13 @@ export function Tabs<T extends string>({ value, onChange, items, label, classNam
   value: T; onChange: (v: T) => void; items: TabItem<T>[]; label: string; className?: string;
 }) {
   const keys = useRovingKeys(items.map((i) => i.value), value, onChange);
+  const bar = useCurrentInView<HTMLDivElement>(value);
   return (
-    <div role="tablist" aria-label={label} onKeyDown={keys.onKeyDown} className={cn('flex gap-1 overflow-x-auto border-b border-base', className)}>
+    <div ref={bar} role="tablist" aria-label={label} onKeyDown={keys.onKeyDown} className={cn('flex gap-1 overflow-x-auto border-b border-base', className)}>
       {items.map((it) => (
         <button key={it.value} ref={keys.ref(it.value)} type="button" role="tab" aria-selected={value === it.value} tabIndex={value === it.value ? 0 : -1}
           onClick={() => onChange(it.value)}
-          className={cn('-mb-px inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-[13px] font-medium transition-colors',
+          className={cn('-mb-px inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-[13px] font-medium transition-colors',
             value === it.value ? 'border-brand-600 text-brand-700 dark:text-brand-200' : 'border-transparent text-muted hover:text-[var(--text)]')}>
           {it.icon}{it.label}{it.badge}
         </button>
