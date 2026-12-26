@@ -2,14 +2,15 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Columns3, Download, Search, Trash2, UserRound, X } from 'lucide-react';
+import { Columns3, Download, Pencil, Search, Trash2, UserRound, X } from 'lucide-react';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
 import { plural } from '../../lib/format.ts';
-import { useDebounced } from '../../lib/hooks.ts';
+import { useDebounced, useFieldLock } from '../../lib/hooks.ts';
 import { Button, Checkbox, Input, Select } from '../../components/ui/primitives.tsx';
 import { ConfirmDialog, Dialog, Popover } from '../../components/ui/overlays.tsx';
 import type { Column } from '../../components/ui/DataTable.tsx';
 import { UserSelect } from './form.tsx';
+import { BulkEditDialog, type BulkEntity } from './BulkEdit.tsx';
 
 /** List state kept in the URL so views are shareable and survive reloads. */
 export function useListParams(defaults: { sort: string; pageSize?: number }) {
@@ -76,28 +77,36 @@ export function Toolbar({ children, right }: { children: ReactNode; right?: Reac
   );
 }
 
+const BULK_ENTITY: Record<string, BulkEntity> = { contacts: 'contact', companies: 'company', leads: 'lead', deals: 'deal' };
+
 /** Bulk actions shown when rows are selected. */
 export function BulkBar({ entityPath, selected, clear, canDelete, canEdit }: { entityPath: string; selected: Set<number>; clear: () => void; canDelete: boolean; canEdit: boolean }) {
   const qc = useQueryClient();
   const [confirm, setConfirm] = useState(false);
   const [assign, setAssign] = useState(false);
+  const [edit, setEdit] = useState(false);
   const [owner, setOwner] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const locked = useFieldLock();
+  const entity = BULK_ENTITY[entityPath];
   if (!selected.size) return null;
   const runAll = async (fn: (id: number) => Promise<unknown>, ok: string) => {
     setBusy(true);
-    const results = await Promise.allSettled([...selected].map(fn));
+    // A few at a time: a full page is 100 records, and other people are using the server too.
+    const ids = [...selected]; const results: PromiseSettledResult<unknown>[] = [];
+    for (let i = 0; i < ids.length; i += 8) results.push(...await Promise.allSettled(ids.slice(i, i + 8).map(fn)));
     const failed = results.filter((r) => r.status === 'rejected');
     setBusy(false);
     qc.invalidateQueries();
     if (failed.length) toast.error(`${failed.length} of ${results.length} failed: ${errorMessage((failed[0] as PromiseRejectedResult).reason)}`);
     else toast.success(ok);
-    clear(); setConfirm(false); setAssign(false);
+    clear(); setConfirm(false); setAssign(false); setEdit(false);
   };
   return (
     <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm dark:border-brand-600/40 dark:bg-brand-600/10">
       <span className="font-medium">{selected.size} selected</span>
-      {canEdit && <Button size="sm" icon={<UserRound className="size-3.5" />} onClick={() => setAssign(true)}>Change owner</Button>}
+      {canEdit && !(entity && locked(entity, 'ownerId')) && <Button size="sm" icon={<UserRound className="size-3.5" />} onClick={() => setAssign(true)}>Change owner</Button>}
+      {canEdit && entity && <Button size="sm" icon={<Pencil className="size-3.5" />} onClick={() => setEdit(true)}>Edit field</Button>}
       {canDelete && <Button size="sm" variant="danger" icon={<Trash2 className="size-3.5" />} onClick={() => setConfirm(true)}>Delete</Button>}
       <Button size="sm" variant="ghost" onClick={clear}>Clear</Button>
       <ConfirmDialog open={confirm} onOpenChange={setConfirm} danger loading={busy} title={`Delete ${plural(selected.size, 'record')}?`}
@@ -107,6 +116,8 @@ export function BulkBar({ entityPath, selected, clear, canDelete, canEdit }: { e
         footer={<><Button onClick={() => setAssign(false)}>Cancel</Button><Button variant="primary" loading={busy} disabled={!owner} onClick={() => runAll((id) => api.patch(`/${entityPath}/${id}`, { ownerId: owner }), 'Owner updated')}>Apply</Button></>}>
         <UserSelect value={owner} onChange={setOwner} allowEmpty emptyLabel="Choose a person" />
       </Dialog>
+      {edit && entity && <BulkEditDialog entity={entity} count={selected.size} busy={busy} onClose={() => setEdit(false)}
+        onApply={(patch, label) => runAll((id) => api.patch(`/${entityPath}/${id}`, patch), `${label} updated on ${plural(selected.size, 'record')}`)} />}
     </div>
   );
 }

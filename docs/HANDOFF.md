@@ -96,6 +96,10 @@ The research behind every decision is in this folder:
   record timeline. Filters: record name, type, action, person, date range; CSV export of the filtered rows (max 10,000).
   Phones get a stacked list instead of the table. Index `audit_workspace_created` (migration 0006).
 
+- **Edit field on selected records** (`features/records/BulkEdit.tsx`): select rows on the contacts, companies, leads or deals
+  list, pick a field (lists, visibility, expected close, custom fields) and one value for all. It uses the normal update
+  call per record, eight at a time, so rights, locked fields, required fields and history work as for one record; what was
+  refused is counted with the reason. Moving many deals to another stage at once isn't offered.
 - **Saved views** on the contacts, companies, leads and deals lists: a bar of chips above the filters ("All" + views).
   A view stores the list's URL filters (search, owner, type/stage/source, sort, board/list — never the page). "Save view"
   appears when the filters don't match a view; the active view's menu renames or deletes it; "Update a view" overwrites

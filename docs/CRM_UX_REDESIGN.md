@@ -12,7 +12,7 @@ while making the product calm, obvious and fast for a first-time user.
 > | Sidebar (§2) | Also has Inbox, Broadcasts, Calendar and Invoices; no workspace switcher. Phone tabs: Home, Activities, Deals, Contacts, More |
 > | Phones: stage selector + list, *Details / Timeline* switch (§3.2, §3.4, P17) | The board scrolls sideways; record pages put the cards below each other |
 > | Weighted sum when hovering a column (§3.2) | The column shows the stage's probability; the weighted total is on Home and in Reports |
-> | Bulk actions Assign, Edit field, Export (§3.3) | Change owner and Delete; Export downloads the whole filtered list |
+> | Bulk actions Assign, Edit field, Export (§3.3) | Change owner, Edit field and Delete; Export downloads the whole filtered list |
 > | Record page tabs, "More fields (n)" (§3.4) | One page without tabs; empty fields show "—" |
 > | Pipelines: drag to reorder, "Automations (3)" per stage (§3.6) | Up/down buttons; rules are only under Settings → Automation |
 > | Roles: Duplicate, member list (§3.8) | Not built; people get their role under Settings → Users & teams |
