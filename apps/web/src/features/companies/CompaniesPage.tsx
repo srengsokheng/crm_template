@@ -5,6 +5,7 @@ import { Building2, CopyCheck, Plus, Upload } from 'lucide-react';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
 import { plural, relative } from '../../lib/format.ts';
 import { useCan, useDict, useDictLabel } from '../../lib/hooks.ts';
+import { useShortcut } from '../../lib/shortcuts.ts';
 import type { ListResponse } from '../../lib/types.ts';
 import { Button, EmptyState, PageHeader } from '../../components/ui/primitives.tsx';
 import { HeaderActions } from '../../components/ui/overlays.tsx';
@@ -19,6 +20,7 @@ export function CompaniesPage() {
   const nav = useNavigate();
   const can = useCan();
   const create = useCreate();
+  useShortcut('n', can('company', 'create') && (() => create.open('company')));
   const label = useDictLabel();
   const types = useDict('company_type');
   const industries = useDict('industry');

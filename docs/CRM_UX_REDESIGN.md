@@ -8,14 +8,14 @@ while making the product calm, obvious and fast for a first-time user.
 >
 > | In this document | In the product |
 > |---|---|
-> | Keys `N`, `E` and `/` (§5) | Not built. `⌘K` / `Ctrl+K` opens search, `Esc` closes dialogs, arrow keys move between tabs and in pickers, and cards move with `Space` and the arrows |
+> | Keys `N`, `E` and `/` (§5) | Built, with an off switch under Your account. `⌘K` / `Ctrl+K` opens search, `Esc` closes dialogs, arrow keys move between tabs and in pickers, and cards move with `Space` and the arrows |
 > | Sidebar (§2) | Also has Inbox, Broadcasts, Calendar and Invoices; no workspace switcher. Phone tabs: Home, Activities, Deals, Contacts, More |
 > | Phones: stage selector + list, *Details / Timeline* switch (§3.2, §3.4, P17) | The board scrolls sideways; record pages put the cards below each other |
 > | Weighted sum when hovering a column (§3.2) | The column shows the stage's probability; the weighted total is on Home and in Reports |
 > | Bulk actions Assign, Edit field, Export (§3.3) | Change owner, Edit field and Delete; Export downloads the whole filtered list |
-> | Record page tabs, "More fields (n)" (§3.4) | One page without tabs; empty fields show "—" |
+> | Record page tabs, "More fields (n)" (§3.4) | One page without tabs; phones and upright tablets have a *Details / Next steps & history* switch. Empty fields show "—" |
 > | Pipelines: drag to reorder, "Automations (3)" per stage (§3.6) | Up/down buttons; rules are only under Settings → Automation |
-> | Roles: Duplicate, member list (§3.8) | Not built; people get their role under Settings → Users & teams |
+> | Roles: Duplicate, member list (§3.8) | Built: "Copy" and "Who has it"; people get their role under Settings → Users & teams |
 > | Validate on blur (§5) | On save, with the message next to the field |
 > | Combobox, DatePicker, MoneyInput (§4) | `EntityPicker`, the browser's date fields, plain inputs |
 
@@ -270,8 +270,8 @@ DataTable, KanbanBoard, StageBar, EmptyState, Skeleton, Timeline, FilterChips, C
 - Destructive actions: confirm dialog **or** undo toast (prefer undo for single items).
 - Every list and board has: loading skeleton, empty state with a single CTA, error state with retry.
 - Forms validate on blur and on submit; server errors map to fields.
-- Keyboard: `⌘K`/`Ctrl K` quick search (records and pages), arrows and Enter in every search list, `Esc` closes. Single-letter
-  shortcuts (`N`, `E`, `/`) were planned and not built.
+- Keyboard: `⌘K`/`Ctrl K` quick search (records and pages), arrows and Enter in every search list, `Esc` closes. Single
+  keys: `N` new, `E` edit, `/` search (can be turned off).
 - Accessibility: WCAG 2.1 AA contrast, focus rings, ARIA for Kanban drag (keyboard move with
   arrow keys), labelled icons.
 

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -6,6 +6,7 @@ import { Columns3, Download, Pencil, Search, Trash2, UserRound, X } from 'lucide
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
 import { plural } from '../../lib/format.ts';
 import { useDebounced, useFieldLock } from '../../lib/hooks.ts';
+import { useShortcut } from '../../lib/shortcuts.ts';
 import { Button, Checkbox, Input, Select } from '../../components/ui/primitives.tsx';
 import { ConfirmDialog, Dialog, Popover } from '../../components/ui/overlays.tsx';
 import type { Column } from '../../components/ui/DataTable.tsx';
@@ -38,10 +39,12 @@ export function SearchBox({ value, onChange, placeholder = 'Search…' }: { valu
   const deb = useDebounced(local, 300);
   useEffect(() => { if (deb !== value) onChange(deb); }, [deb]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setLocal(value); }, [value]);
+  const input = useRef<HTMLInputElement>(null);
+  useShortcut('/', () => { input.current?.focus(); input.current?.select(); });
   return (
     <div className="relative w-full sm:w-72">
       <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
-      <Input aria-label="Search" value={local} onChange={(e) => setLocal(e.target.value)} placeholder={placeholder} className="pl-8 pr-8" />
+      <Input ref={input} aria-label="Search" value={local} onChange={(e) => setLocal(e.target.value)} placeholder={placeholder} className="pl-8 pr-8" />
       {local && <button type="button" aria-label="Clear search" onClick={() => { setLocal(''); onChange(''); }} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted"><X className="size-3.5" /></button>}
     </div>
   );

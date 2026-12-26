@@ -106,6 +106,7 @@ one-off in the feature.
   (`@media (pointer: coarse)`), and checkboxes/radios 24px — don't override `::after` on controls. New controls must be
   real `<button>`s (or carry one of those roles) to get it; `e2e/touch-targets.spec.ts` checks the main pages at 390px.
 - Content max width comes from the layout (`max-w-[1600px]`); forms in dialogs, not full-width pages.
+- Record pages (`RecordShell`) show details or history with a switch below 1024px, so neither is under a long scroll.
 
 ## 8. Accessibility (WCAG 2.1 AA)
 

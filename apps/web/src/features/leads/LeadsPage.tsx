@@ -7,6 +7,7 @@ import { KanbanSquare, List, Plus, Upload, Zap, CopyCheck } from 'lucide-react';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
 import { money, personName, relative } from '../../lib/format.ts';
 import { useCan, useDict, useMe, usePipelines } from '../../lib/hooks.ts';
+import { useShortcut } from '../../lib/shortcuts.ts';
 import type { ListResponse, NextActivity } from '../../lib/types.ts';
 import { Button, EmptyState, ErrorState, PageHeader, Segmented, Skeleton } from '../../components/ui/primitives.tsx';
 import { HeaderActions } from '../../components/ui/overlays.tsx';
@@ -29,6 +30,7 @@ export function LeadsPage() {
   const nav = useNavigate();
   const can = useCan();
   const create = useCreate();
+  useShortcut('n', can('lead', 'create') && (() => create.open('lead')));
   const qc = useQueryClient();
   const { data: me } = useMe();
   const sources = useDict('lead_source');

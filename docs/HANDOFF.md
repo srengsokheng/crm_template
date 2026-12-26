@@ -172,6 +172,14 @@ The research behind every decision is in this folder:
   typographic quotes, plus an embedded Unicode font for Khmer (see "Khmer in PDFs" below); currencies whose symbol
   can't be drawn use the ISO code (VND 1,000).
 
+- **Single-key shortcuts** (`lib/shortcuts.ts`): `N` new (a record of the open list, else the New menu), `E` edit the open
+  record, `/` search (the list's box, else everything). A page says what a key does with `useShortcut(key, run)`. They do
+  nothing while someone types or a window or menu is open, work with the keyboard set to Khmer, and can be turned off per
+  device under Your account (WCAG 2.1.4).
+- **Record pages below 1024 px** (`RecordShell`) show either the details or the next steps and history, with a switch on
+  top; it is in the URL (`show=history`).
+- **Copy a role** (`POST /roles/:id/copy`, "Copy" in Settings → Roles): same rights, field rules and restricted pipelines
+  under a new name; nobody gets it by itself. The Admin role can't be copied. The page also lists who has each role.
 - **Field-level permissions** (migration 0015, `roles.field_rules`, `lib/fieldAccess.ts`): in Settings → Roles → Field
   access an admin sets, per role and record type, standard fields to **Read-only** (`LOCKABLE_FIELDS` in shared) and
   custom fields to **Read-only** or **Hidden**. Standard fields can't be hidden on purpose: totals, boards, reports and

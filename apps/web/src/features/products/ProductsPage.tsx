@@ -5,6 +5,7 @@ import { Package, Plus, Upload } from 'lucide-react';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
 import { money, plural } from '../../lib/format.ts';
 import { useAction, useCan, useMe, useMeta } from '../../lib/hooks.ts';
+import { useShortcut } from '../../lib/shortcuts.ts';
 import type { ListResponse } from '../../lib/types.ts';
 import { Badge, Button, Checkbox, EmptyState, Field, Input, PageHeader, Select, Textarea } from '../../components/ui/primitives.tsx';
 import { Drawer } from '../../components/ui/overlays.tsx';
@@ -20,6 +21,7 @@ export function ProductsPage() {
   const { data: meta } = useMeta();
   const lp = useListParams({ sort: 'name' });
   const [editing, setEditing] = useState<Product | 'new' | null>(null);
+  useShortcut('n', can('product', 'create') && (() => setEditing('new')));
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const q = useQuery({ queryKey: ['products', lp.params], queryFn: () => api.get<ListResponse<Product>>(`/products${qsOf(lp.params)}`), placeholderData: keepPreviousData });
   const cols: Column<Product>[] = [

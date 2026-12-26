@@ -5,6 +5,7 @@ import { CopyCheck, Plus, Upload, Users } from 'lucide-react';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
 import { relative, personName } from '../../lib/format.ts';
 import { useCan, useDict } from '../../lib/hooks.ts';
+import { useShortcut } from '../../lib/shortcuts.ts';
 import type { ListResponse } from '../../lib/types.ts';
 import { Avatar, Button, EmptyState, PageHeader } from '../../components/ui/primitives.tsx';
 import { HeaderActions } from '../../components/ui/overlays.tsx';
@@ -19,6 +20,7 @@ export function ContactsPage() {
   const nav = useNavigate();
   const can = useCan();
   const create = useCreate();
+  useShortcut('n', can('contact', 'create') && (() => create.open('contact')));
   const types = useDict('contact_type');
   const lp = useListParams({ sort: '-createdAt' });
   const [selected, setSelected] = useState<Set<number>>(new Set());
