@@ -41,6 +41,63 @@ describe('codes (RFC 6238)', () => {
   });
 });
 
+describe('compulsory for the workspace', () => {
+  it('lets people without it only set it up, at once and at the next sign-in; not other workspaces', async () => {
+    const { c } = await signup();
+    const rita = await inviteUser(c, 'Sales rep'), elsewhere = (await signup()).c;
+    expect((await rita.c.get('/deals')).status).toBe(200);
+    // The admin goes first, so nobody can lock out a whole workspace by mistake.
+    expect((await c.put('/users/two-step', { required: true })).body.error.code).toBe('TWO_STEP_FIRST');
+    await turnOn(c);
+    expect((await rita.c.put('/users/two-step', { required: true })).status).toBe(403);
+    expect((await c.put('/users/two-step', { required: 'yes' })).status).toBe(400);
+    expect((await c.put('/users/two-step', { required: true })).body).toEqual({ required: true });
+    expect((await c.put('/users/two-step', { required: true })).status).toBe(200); // again: nothing new in the log
+    expect((await c.get('/users/two-step')).body).toMatchObject({ required: true, data: [{ userId: await idOf(c) }] });
+
+    for (const path of ['/deals', '/meta', '/contacts', '/search?q=a', '/inbox/events', '/users/two-step']) {
+      const r = await rita.c.get(path);
+      expect([path, r.status, r.body.error.code]).toEqual([path, 403, 'TWO_STEP_REQUIRED']);
+    }
+    expect((await rita.c.post('/contacts', { firstName: 'X' })).status).toBe(403);
+    expect((await rita.c.get('/auth/me')).body.needsTwoStep).toBe(true);
+    const again = await stranger();
+    expect((await login(again, rita.email)).status).toBe(200);
+    expect((await again.get('/deals')).status).toBe(403);
+    for (const other of [c, elsewhere]) { expect((await other.get('/deals')).status).toBe(200); expect((await other.get('/auth/me')).body.needsTwoStep).toBe(false); }
+
+    const hers = await turnOn(rita.c);
+    expect((await rita.c.get('/deals')).status).toBe(200);
+    expect((await rita.c.get('/auth/two-step')).body).toMatchObject({ on: true, required: true });
+    expect((await rita.c.post('/auth/two-step/off', { currentPassword: right, code: now(hers.secret) })).status).toBe(409);
+
+    // A lost phone: the admin turns it off, she can sign in and sets it up anew.
+    expect((await c.post(`/users/${hers.id}/two-step/off`)).status).toBe(200);
+    expect((await rita.c.get('/deals')).status).toBe(403);
+    await turnOn(rita.c);
+
+    expect((await c.put('/users/two-step', { required: false })).body).toEqual({ required: false });
+    const log = (await c.get('/audit-log?entityType=workspace')).body.data as { action: string; title: string }[];
+    expect(log.map((e) => e.action)).toEqual(['two_step_optional', 'two_step_required']);
+    expect(log[0].title).toBeTruthy();
+    expect((await rita.c.post('/auth/two-step/off', { currentPassword: right, code: hers.codes[0] })).status).toBe(400); // codes of the old set-up
+  });
+
+  it('counts for someone in several workspaces when any of them asks for it', async () => {
+    const a = await signup(), b = await signup();
+    await turnOn(a.c);
+    const { inviteUrl } = (await a.c.post('/users/invite', { email: b.email, name: 'Bo', roleId: (await a.c.get('/roles')).body.data.find((r: { name: string }) => r.name === 'Sales rep').id })).body;
+    await a.c.put('/users/two-step', { required: true });
+    const joined = await stranger();
+    expect((await joined.post('/auth/accept-invite', { token: inviteUrl.split('/').pop(), password: right })).status).toBe(200);
+    expect((await joined.get('/deals')).status).toBe(403); // here
+    expect((await b.c.get('/deals')).status).toBe(200); // still open in their own workspace
+    const { secret } = await turnOn(joined);
+    expect((await joined.get('/deals')).status).toBe(200);
+    expect((await joined.post('/auth/two-step/off', { currentPassword: right, code: now(secret) })).status).toBe(409);
+  });
+});
+
 describe('two-step sign-in', () => {
   it('turns on with the password and a code from the app, tells the owner and signs out elsewhere', async () => {
     const { c, email } = await signup();

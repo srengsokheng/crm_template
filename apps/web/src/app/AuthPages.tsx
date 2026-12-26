@@ -5,7 +5,7 @@ import { api, ApiError, errorMessage } from '../lib/api.ts';
 import { Button, Checkbox, Field, Input, Spinner } from '../components/ui/primitives.tsx';
 import { PageTitle } from '../components/ui/PageTitle.tsx';
 
-function AuthShell({ title, subtitle, children, footer }: { title: string; subtitle?: ReactNode; children: ReactNode; footer?: ReactNode }) {
+export function AuthShell({ title, subtitle, children, footer }: { title: string; subtitle?: ReactNode; children: ReactNode; footer?: ReactNode }) {
   return (
     <main className="flex min-h-dvh items-center justify-center px-4 py-10">
       <div className="w-full max-w-sm">

@@ -320,7 +320,8 @@ install [rclone](https://rclone.org/downloads/).
 
 - [ ] `.env` is only on the server (`chmod 600 .env`), never in git.
 - [ ] `SIGNUP` is `first` or `closed` (default `first`).
-- [ ] Admins have turned on two-step sign-in (**Settings → Your account**) and saved their recovery codes.
+- [ ] Admins have turned on two-step sign-in (**Settings → Your account**) and saved their recovery codes. To ask it of
+      everyone: **Settings → Users & teams → Two-step sign-in → Make compulsory**. Tell people first; they need their phone.
 - [ ] The app's port 3000 is not published; only Caddy (80/443) is.
 - [ ] **Settings → Workspace → Backups** says “Working”, there is a copy in another place (cloud storage or your own), and a restore
       has been tried once on another computer.

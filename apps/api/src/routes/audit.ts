@@ -20,6 +20,7 @@ const TITLE = sql`CASE e.entity_type
   WHEN 'product' THEN (SELECT name FROM products WHERE id = e.entity_id)
   WHEN 'import' THEN (SELECT file_name FROM imports WHERE id = e.entity_id)
   WHEN 'user' THEN (SELECT u.name FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.user_id = e.entity_id AND m.workspace_id = e.workspace_id)
+  WHEN 'workspace' THEN (SELECT name FROM workspaces WHERE id = e.entity_id)
 END`;
 const GONE = sql`CASE e.entity_type
   WHEN 'deal' THEN NOT EXISTS (SELECT 1 FROM deals WHERE id = e.entity_id AND deleted_at IS NULL)

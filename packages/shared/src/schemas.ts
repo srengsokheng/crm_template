@@ -71,6 +71,8 @@ export const signupSchema = z.object({
 const secondStep = { code: z.string().trim().max(40).optional(), trust: z.boolean().optional() };
 export const loginSchema = z.object({ email: z.email('Invalid email address'), password: z.string().min(1, 'Required'), ...secondStep });
 export const twoStepStartSchema = z.object({ currentPassword: z.string().min(1, 'Required') });
+/** Compulsory for the whole workspace, or everyone's own choice. */
+export const twoStepRequiredSchema = z.object({ required: z.boolean() });
 export const twoStepCodeSchema = z.object({ code: z.string().trim().min(1, 'Required').max(40) });
 /** Turning it off, or new recovery codes. */
 export const twoStepChangeSchema = twoStepStartSchema.extend(twoStepCodeSchema.shape);
