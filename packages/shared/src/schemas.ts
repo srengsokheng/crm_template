@@ -441,6 +441,13 @@ export const documentEmailSchema = z.object({
   subject: trimmed(200).min(1, 'Required'),
   message: z.string().max(5000).default(''),
 });
+/** A customer's statement of account: from a day (or from the beginning) until a day. */
+const statementPeriod = { from: z.union([dateSchema, z.literal('').transform(() => undefined)]).optional(), until: dateSchema };
+const inOrder = (v: { from?: string; until: string }) => !v.from || v.from <= v.until;
+const notInOrder = { message: 'Must be on or before the last day', path: ['from'] };
+export const statementQuerySchema = z.object(statementPeriod).refine(inOrder, notInOrder);
+export type StatementQuery = z.infer<typeof statementQuerySchema>;
+export const statementEmailSchema = documentEmailSchema.extend(statementPeriod).refine(inOrder, notInOrder);
 /** Banks show these KHQR fields as typed: plain English letters, digits and punctuation. */
 const khqrText = (max: number) => z.string().trim().max(max, `At most ${max} characters`).regex(/^[\x20-\x7E]*$/, 'Use English letters, digits and punctuation only — banks show this as typed');
 export const khqrSettingsSchema = z.object({

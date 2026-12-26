@@ -14,6 +14,7 @@ import { AddressEditor, addressPayload, DictSelect, formatAddress, MethodsEditor
 import { CustomFieldsRows, EditRow, RecordError, RecordShell, RecordSkeleton, useDeleteWithUndo } from '../records/record.tsx';
 import { MethodsView } from '../records/MethodsView.tsx';
 import { RelatedDeals, type RelatedDeal } from '../records/RelatedDeals.tsx';
+import { CustomerBalance } from '../documents/CustomerBalance.tsx';
 import { Timeline } from '../records/Timeline.tsx';
 import { Attachments } from '../records/Attachments.tsx';
 import { MergeDialog } from '../records/MergeDialog.tsx';
@@ -92,6 +93,7 @@ export function CompanyDetail() {
           ) : <p className="px-4 py-4 text-sm text-muted">No people linked yet.</p>}
         </Card>
         <RelatedDeals deals={c.deals} total={c.dealsTotal} filter={{ companyId: id }} onAdd={can('deal', 'create') ? () => create.open('deal', { company: asPicker, stay: true }) : undefined} />
+        {can('deal', 'view') && <CustomerBalance party="company" id={id} name={c.name} />}
         <Attachments entityType="company" entityId={id} canEdit={edit} />
       </>}
       right={<>{editing && <CompanyForm open record={c} onClose={() => setEditing(false)} />}<Timeline type="company" id={id} /></>} />

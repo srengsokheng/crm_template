@@ -31,6 +31,7 @@ import { assertOnRecord, canOnRecord, requireAdmin, requireAny, scopeWhere } fro
 import { assertRefs, camel, camelAll } from '../lib/records.ts';
 import { parse } from '../lib/validate.ts';
 import { invoiceKhqr } from '../lib/invoiceKhqr.ts';
+import { billedDeals } from '../lib/billing.ts';
 
 type Kind = 'quote' | 'invoice';
 interface Doc {
@@ -301,7 +302,11 @@ export async function documentRoutes(app: FastifyInstance) {
     const query = parse(listQuerySchema, req.query);
     const kind = qs.str(query.kind);
     const status = qs.str(query.status);
-    const visible = [sql`d.workspace_id = ${ctx.workspaceId}`, sql`dl.deleted_at IS NULL`, scopeWhere(ctx, 'deal', 'view', 'dl')];
+    const companyId = qs.id(query.companyId);
+    const contactId = qs.id(query.contactId);
+    const visible = [sql`d.workspace_id = ${ctx.workspaceId}`, sql`dl.deleted_at IS NULL`, scopeWhere(ctx, 'deal', 'view', 'dl'),
+      // One customer's documents; the totals below are then theirs too.
+      companyId ? billedDeals('company', companyId) : null, contactId ? billedDeals('contact', contactId) : null];
     const r = await runList({
       select: sql`d.id, d.kind, d.number, d.status, d.currency, d.total, d.paid_amount, (d.total - d.paid_amount)::text AS balance,
         d.issue_date, d.due_date, d.bill_to_name, d.deal_id, dl.title AS deal_title, d.created_at, d.last_emailed_at,

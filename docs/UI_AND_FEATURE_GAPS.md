@@ -49,6 +49,7 @@ into `main`.
 | ~~P0~~ | ~~**Security and permission review**~~ — done: every route is checked for each kind of person (`access-matrix.test.ts`); see “Who may see what” in `docs/HANDOFF.md`. Wrong passwords are limited per account too (`lib/signInLimit.ts`), and everyone can turn on two-step sign-in (`lib/twoStep.ts`); an admin can make it compulsory for the workspace |
 | ~~P0~~ | ~~**Check after a deployment**~~ — done: `bash deploy/smoke.sh` on the server (or with the address from another computer); see “Check after a deployment” in `docs/DEPLOY.md` |
 | ~~P1~~ | ~~**Payment receipts**~~ — done: a numbered receipt for every payment (PDF in the customer's language), emailed from the invoice or while recording the payment, and on the customer's invoice page |
+| ~~P1~~ | ~~**What a customer owes**~~ — done: balance per currency and unpaid invoices on company and contact pages, and a statement of account (PDF) to preview, download or email |
 
 ## How to verify UI work
 

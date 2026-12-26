@@ -30,6 +30,7 @@ import { leadRoutes } from './leads.ts';
 import { mergeRoutes } from './merge.ts';
 import { metaRoutes } from './meta.ts';
 import { partyRoutes } from './parties.ts';
+import { statementRoutes } from './statements.ts';
 import { productRoutes } from './products.ts';
 import { rateRoutes } from './rates.ts';
 import { recycleRoutes } from './recycle.ts';
@@ -60,6 +61,7 @@ export async function registerRoutes(app: FastifyInstance) {
   await app.register(rateRoutes);
   await app.register(attachmentRoutes);
   await app.register(documentRoutes);
+  await app.register(statementRoutes);
   await app.register(inboxRoutes);
   await app.register(channelRoutes);
   await app.register(publicChannelRoutes);

@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { FileText } from 'lucide-react';
+import { FileText, X } from 'lucide-react';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
-import { money } from '../../lib/format.ts';
+import { money, personName } from '../../lib/format.ts';
 import { Card, EmptyState, PageHeader, Segmented } from '../../components/ui/primitives.tsx';
 import { RecurringList } from './Recurring.tsx';
 import { DataTable, Pagination, type Column } from '../../components/ui/DataTable.tsx';
@@ -32,6 +32,11 @@ export function DocumentsPage() {
   const params = { ...lp.params, view: undefined, ...VIEWS[view].params };
   const q = useQuery({ queryKey: ['documents-list', params], queryFn: () => api.get<ListRes>(`/documents${qsOf(params)}`), placeholderData: keepPreviousData });
   const t = q.data?.totals;
+  // Opened from a customer's page: only theirs, until the filter is removed.
+  const party = lp.get('companyId') ? 'company' as const : lp.get('contactId') ? 'contact' as const : null;
+  const partyId = Number(party && lp.get(`${party}Id`));
+  const customer = useQuery({ queryKey: [party, partyId], enabled: !!party,
+    queryFn: () => api.get<{ name?: string; firstName?: string | null; lastName?: string | null }>(`/${party === 'company' ? 'companies' : 'contacts'}/${partyId}`) }).data;
   const base = q.data?.baseCurrency ?? 'USD';
   const cols: Column<Row>[] = [
     { key: 'number', header: 'Document', sortKey: 'number', className: 'max-md:max-w-0', cell: (r) => (
@@ -72,6 +77,12 @@ export function DocumentsPage() {
         <div className="sm:hidden"><FilterSelect label="Show" value={view === 'all' ? '' : view} onChange={show} options={Object.entries(VIEWS).filter(([value]) => value !== 'all').map(([value, v]) => ({ value, label: v.label }))} /></div>
       </>}>
         {view !== 'recurring' && <SearchBox value={lp.get('q')} onChange={(v) => lp.set({ q: v })} placeholder="Search number, customer or deal" />}
+        {party && view !== 'recurring' && (
+          <span className="inline-flex h-9 min-w-0 max-w-full items-center gap-1.5 rounded-full bg-[var(--surface-2)] pl-3 pr-1.5 text-sm">
+            <span className="truncate">Customer: <span className="font-medium">{customer ? customer.name ?? personName(customer.firstName, customer.lastName) : '…'}</span></span>
+            <button type="button" aria-label="Show all customers" className="rounded-full p-1 hover:bg-[var(--border)]" onClick={() => lp.set({ companyId: '', contactId: '' })}><X className="size-3.5" /></button>
+          </span>
+        )}
       </Toolbar>
       {view === 'recurring' ? <RecurringList /> : <>
       <DataTable columns={cols} rows={q.data?.data ?? []} loading={q.isLoading} error={q.error ? errorMessage(q.error) : null} onRetry={() => q.refetch()}
