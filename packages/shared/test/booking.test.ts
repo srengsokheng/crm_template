@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bookingSlots, customerWeekday, dateIn, icsEvent, slotStep, timeIn } from '../src/index.ts';
+import { bookingSlots, icsCalendar, customerWeekday, dateIn, icsEvent, slotStep, timeIn } from '../src/index.ts';
 
 const hours = { days: [1, 2, 3, 4, 5], start: '09:00', end: '12:00' };
 
@@ -30,5 +30,24 @@ describe('booking slots', () => {
     expect(ics).toContain('SUMMARY:Demo\\, robots\\; arms');
     expect(ics).toContain('DESCRIPTION:a\\nb');
     expect(icsEvent({ uid: 'x', start: new Date(), end: new Date(), title: '', description: '', location: '', status: 'CANCELLED' })).toContain('METHOD:CANCEL');
+  });
+
+  it('writes a whole calendar: long lines go on without cutting a letter, texts can’t add fields', () => {
+    const at = new Date('2026-11-20T02:00:00Z'), end = new Date('2026-11-20T03:00:00Z');
+    const title = 'ការប្រជុំជាមួយអតិថិជនថ្មីនៅភ្នំពេញ '.repeat(4).trim();
+    const ics = icsCalendar('Mekong, Ltd', [
+      { uid: '1@x', start: at, end, title, description: 'one\r\nEND:VEVENT\rtwo\u0000', location: '', changed: at },
+      { uid: '2@x', start: at, end, title: 'Task', description: '', location: '', free: true },
+    ]);
+    const bytes = (l: string) => new TextEncoder().encode(l).length;
+    expect(ics.split('\r\n').filter((l) => bytes(l) > 75)).toEqual([]);
+    expect(ics).not.toContain('\uFFFD');
+    const lines = ics.replace(/\r\n /g, '').split('\r\n');
+    expect(lines).toContain(`SUMMARY:${title}`);
+    expect(lines).toContain('X-WR-CALNAME:Mekong\\, Ltd');
+    expect(lines).toContain('DESCRIPTION:one\\nEND:VEVENT\\ntwo ');
+    expect(lines).toContain('DTSTAMP:20261120T020000Z');
+    expect(lines.filter((l) => l === 'END:VEVENT')).toHaveLength(2);
+    expect(lines.filter((l) => l.startsWith('TRANSP'))).toEqual(['TRANSP:OPAQUE', 'TRANSP:TRANSPARENT']);
   });
 });

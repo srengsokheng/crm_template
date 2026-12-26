@@ -299,6 +299,8 @@ export function describeEvent(d: Record<string, any>, userName: (id: number) => 
     case 'two_step_required': return { icon: History, text: 'Made two-step sign-in compulsory' };
     case 'two_step_optional': return { icon: History, text: 'Made two-step sign-in optional' };
     case 'owner_changed': return { icon: Users, text: `Owner changed to ${userName(Number(ch.owner?.[1]))}` };
+    case 'calendar_link_made': return { icon: History, text: 'Made a calendar link for themselves' };
+    case 'calendar_link_removed': return { icon: History, text: 'Turned off their calendar link' };
     case 'updated': {
       const parts = Object.entries(ch).filter(([k]) => !k.startsWith('_')).map(([k, v]) => {
         const label = FIELD_LABELS[k] ?? k;

@@ -98,6 +98,10 @@ Wrong passwords and codes per account (`key PK, tries, since, told_at`) and the 
 `user_id PK → users, secret (encrypted), enabled_at (NULL while it is being set up), last_step, created_at`;
 `user_id → two_step, code_hash, used_at`. See "Two-step sign-in" in `HANDOFF.md`.
 
+### `calendar_links` (migration 0056)
+`workspace_id, user_id` (PK), `token_hash` (unique), `token_sealed` (encrypted), `tasks, created_at, read_at`: the private
+address calendar apps read. See "Calendar link" in `HANDOFF.md`.
+
 ### `sessions`
 `id text PK (random 32 bytes, hashed)`, `user_id → users`, `workspace_id → workspaces`,
 `expires_at`, `ip`, `user_agent`, `created_at`. Index on `user_id`.
