@@ -142,6 +142,7 @@ const body = (r: Route, i: Ids): unknown => {
     'POST /merge/:entity': { survivorId: i.contact, mergedId: i.contact2 }, 'POST /views': { entityType: 'deal', name: 'X', query: {}, shared: true }, 'PATCH /views/:id': { name: 'Taken' },
     'POST /duplicates/dismiss': { entityType: 'contact', ids: [i.contact, i.contact2] }, 'POST /exchange-rates': { currency: 'GBP', rate: '1.2', validFrom: today },
     'POST /deals/:id/documents': { kind: 'quote' }, 'POST /documents/:id/payments': { amount: '1', paidOn: today }, 'POST /documents/:id/email': { to: ['x@example.com'], subject: 'X' },
+    'POST /documents/:id/payments/:pid/email': { to: ['x@example.com'], subject: 'X' },
     'PATCH /documents/:id': { notes: 'Taken' }, 'POST /documents/:id/status': { status: 'void' }, 'PUT /settings/documents': { footer: 'Taken' }, 'POST /documents/:id/reminders': { off: true },
     'POST /inbox/conversations/:id/messages': { body: 'X' }, 'POST /inbox/conversations/:id/templates': { name: 'x', language: 'en', params: [] }, 'PATCH /inbox/conversations/:id': { status: 'closed' },
     'POST /inbox/conversations/:id/contact': { firstName: 'X' }, 'POST /channels': { kind: 'webchat', name: 'X' }, 'PATCH /channels/:id': { name: 'Taken' }, 'POST /calls': { conversationId: i.conversation },

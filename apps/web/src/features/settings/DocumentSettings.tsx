@@ -9,7 +9,7 @@ import { WA_REMINDER_FIELDS, type WaTemplateSetting } from '@crm/shared';
 
 interface K { enabled: boolean; accountId: string; merchantName: string; city: string; accountType: 'individual' | 'merchant'; merchantId: string; acquiringBank: string; validDays: number }
 interface R { enabled: boolean; beforeDays: number | null; onDue: boolean; afterDays: number[]; telegram: boolean; whatsapp: WaTemplateSetting }
-interface S { companyDetails: string; footer: string; quotePrefix: string; invoicePrefix: string; quoteValidDays: number; paymentTermsDays: number; khqr: K; customerLanguage: 'en' | 'km' | 'both'; reminders: R; requireSignature: boolean }
+interface S { companyDetails: string; footer: string; quotePrefix: string; invoicePrefix: string; receiptPrefix: string; quoteValidDays: number; paymentTermsDays: number; khqr: K; customerLanguage: 'en' | 'km' | 'both'; reminders: R; requireSignature: boolean }
 
 /** What appears on quote and invoice PDFs, and how they are numbered. */
 export function DocumentSettings() {
@@ -40,7 +40,7 @@ export function DocumentSettings() {
           : f && (
             <div className="space-y-4">
               <p className="text-sm text-muted">The workspace name is printed at the top of every quote and invoice. Numbers are given when a document is first marked as sent, so deleted drafts never leave gaps.</p>
-              <Field label="Language for customers" htmlFor="ds-lang" hint="Quote and invoice PDFs, the customer’s page, the email button, the website chat and video calls. The team’s screens stay in English.">
+              <Field label="Language for customers" htmlFor="ds-lang" hint="Quote, invoice and receipt PDFs, the customer’s page, the email button, the website chat and video calls. The team’s screens stay in English.">
                 <Select id="ds-lang" value={f.customerLanguage} onChange={(e) => set({ customerLanguage: e.target.value as S['customerLanguage'] })}>
                   <option value="en">English</option>
                   <option value="km">ខ្មែរ (Khmer)</option>
@@ -58,6 +58,7 @@ export function DocumentSettings() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Quote number prefix" htmlFor="ds-qp" hint={`Next looks like ${f.quotePrefix}0001`} error={errors.quotePrefix}><Input id="ds-qp" value={f.quotePrefix} onChange={(e) => set({ quotePrefix: e.target.value })} /></Field>
                 <Field label="Invoice number prefix" htmlFor="ds-ip" hint={`Next looks like ${f.invoicePrefix}0001`} error={errors.invoicePrefix}><Input id="ds-ip" value={f.invoicePrefix} onChange={(e) => set({ invoicePrefix: e.target.value })} /></Field>
+                <Field label="Receipt number prefix" htmlFor="ds-rp" hint={`Every payment gets one, like ${f.receiptPrefix}0001`} error={errors.receiptPrefix}><Input id="ds-rp" value={f.receiptPrefix} onChange={(e) => set({ receiptPrefix: e.target.value })} /></Field>
                 <Field label="Quotes are valid for (days)" htmlFor="ds-qv" error={errors.quoteValidDays}><Input id="ds-qv" type="number" min={1} max={365} value={f.quoteValidDays} onChange={(e) => set({ quoteValidDays: Number(e.target.value) })} /></Field>
                 <Field label="Invoices are due after (days)" htmlFor="ds-pt" error={errors.paymentTermsDays}><Input id="ds-pt" type="number" min={0} max={365} value={f.paymentTermsDays} onChange={(e) => set({ paymentTermsDays: Number(e.target.value) })} /></Field>
               </div>

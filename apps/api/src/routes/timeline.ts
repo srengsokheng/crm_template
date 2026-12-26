@@ -24,7 +24,7 @@ const NEUTRAL = ['created', 'won', 'lost', 'converted', 'disqualified'];
 /** What happened on a related deal or lead that tells the customer's story; the rest stays on that record's own page. */
 const RELATED = [...NEUTRAL, 'stage_changed', 'reopened', 'owner_changed',
   'quote_sent', 'quote_emailed', 'quote_viewed', 'quote_accepted', 'quote_declined',
-  'invoice_sent', 'invoice_emailed', 'invoice_viewed', 'invoice_paid', 'invoice_void', 'invoice_payment', 'invoice_payment_removed',
+  'invoice_sent', 'invoice_emailed', 'invoice_viewed', 'invoice_paid', 'invoice_void', 'invoice_payment', 'invoice_payment_removed', 'receipt_emailed',
   'invoice_recurring', 'invoice_reminder', 'feedback_requested', 'feedback_received', 'feedback_changed'];
 
 /** SQL: the reader's time zone (their own, else the workspace's), which decides where a day of chat starts and ends. */

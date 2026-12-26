@@ -503,6 +503,8 @@ export const documentSettingsSchema = z.object({
   footer: z.string().max(1000).default(''),
   quotePrefix: trimmed(12).default('Q-'),
   invoicePrefix: trimmed(12).default('INV-'),
+  /** Payment receipts: one number per payment. */
+  receiptPrefix: trimmed(12).default('R-'),
   quoteValidDays: z.coerce.number().int().min(1).max(365).default(30),
   paymentTermsDays: z.coerce.number().int().min(0).max(365).default(14),
   /** KHQR (Bakong) payment QR on invoices in KHR or USD. */
