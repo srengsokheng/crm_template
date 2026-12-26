@@ -9,7 +9,7 @@ import { Button, Card, Field, Input, Textarea, IconButton } from '../../componen
 import { ConfirmDialog, Menu } from '../../components/ui/overlays.tsx';
 import { RecordError, RecordShell, RecordSkeleton } from '../records/record.tsx';
 import { itemsPayload, LineItemsEditor } from '../products/LineItemsEditor.tsx';
-import { dateOnly, DocStatus, docTitle, kindLabel, type DocFull } from './common.tsx';
+import { dateOnly, DocStatus, docTitle, kindLabel, type DocFull, type Payment } from './common.tsx';
 import { EmailDialog, PaymentDialog, PaymentsCard } from './DocumentExtras.tsx';
 import { KhqrCard } from './Khqr.tsx';
 import { CustomerLinkCard } from './CustomerPage.tsx';
@@ -31,7 +31,7 @@ export function DocumentPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<'delete' | 'void' | null>(null);
   const [repeat, setRepeat] = useState(false);
-  const [dialog, setDialog] = useState<'email' | 'payment' | null>(null);
+  const [dialog, setDialog] = useState<'email' | 'payment' | { receipt: Payment } | null>(null);
   const [form, setForm] = useState({ billToName: '', billToDetails: '', notes: '', dueDate: '' });
   const d = q.data;
   useEffect(() => { if (d) setForm({ billToName: d.billToName, billToDetails: d.billToDetails, notes: d.notes, dueDate: d.dueDate ?? '' }); }, [d]);
@@ -128,7 +128,7 @@ export function DocumentPage() {
         {d.kind === 'invoice' && <RepeatsCard docId={d.id} canEdit={d.canEdit} />}
         {d.customerUrl && <CustomerLinkCard url={d.customerUrl} viewedAt={d.viewedAt} kind={d.kind} status={d.status} respondedByName={d.respondedByName} customerNote={d.customerNote} signature={d.signature} signedIp={d.signedIp} />}
         {d.kind === 'invoice' && d.status === 'sent' && <KhqrCard docId={d.id} balance={d.balance} />}
-        {d.kind === 'invoice' && d.status !== 'draft' && <PaymentsCard doc={d} onChange={refresh} onRecord={() => setDialog('payment')} />}
+        {d.kind === 'invoice' && d.status !== 'draft' && <PaymentsCard doc={d} onChange={refresh} onRecord={() => setDialog('payment')} onEmailReceipt={(receipt) => setDialog({ receipt })} />}
         {d.kind === 'invoice' && d.status !== 'draft' && <RemindersCard docId={d.id} canEdit={d.canEdit} currency={d.currency} />}
         <LineItemsEditor title="Items" items={d.items} currency={d.currency} canEdit={editable}
           onSave={async (items) => { await api.patch(`/documents/${id}`, { items: itemsPayload(items) }); await refresh(); toast.success('Items saved'); }} />
@@ -139,7 +139,8 @@ export function DocumentPage() {
         <ConfirmDialog open={confirm === 'void'} onOpenChange={(o) => !o && setConfirm(null)} danger title={`Void invoice ${d.number}?`}
           description="The invoice stays on record with its number but no longer counts as owed. This can’t be undone." confirmLabel="Void invoice" onConfirm={() => setStatus('void')} />
         {dialog === 'email' && <EmailDialog doc={d} open onOpenChange={(o) => !o && setDialog(null)} onSent={refresh} />}
-        {dialog === 'payment' && <PaymentDialog doc={d} open onOpenChange={(o) => !o && setDialog(null)} onSaved={refresh} />}
+        {dialog === 'payment' && <PaymentDialog doc={d} open onOpenChange={(o) => !o && setDialog(null)} onSaved={refresh} onEmailReceipt={(receipt) => setDialog({ receipt })} />}
+        {dialog !== null && typeof dialog === 'object' && <EmailDialog doc={d} receipt={dialog.receipt} open onOpenChange={(o) => !o && setDialog(null)} onSent={refresh} />}
       </>} />
   );
 }

@@ -1,10 +1,10 @@
 /**
  * The customer's page for a quote or invoice (/d/<token>, link in the email): view it, download the PDF, accept or
- * decline a quote (typing their name), pay an invoice by KHQR. No sign-in; the long random token is the key.
+ * decline a quote (typing their name), pay an invoice by KHQR, download the receipts of their payments. No sign-in; the long random token is the key.
  * The team is notified the first time the customer opens it and when they answer.
  */
 import { createHash } from 'node:crypto';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { pool, q, q1, sql, tx, type Db } from '../db/index.ts';
 import { audit } from '../lib/audit.ts';
@@ -14,7 +14,7 @@ import { ct, signatureSchema } from '@crm/shared';
 import { invoiceKhqr } from '../lib/invoiceKhqr.ts';
 import { camelAll } from '../lib/records.ts';
 import { parse } from '../lib/validate.ts';
-import { documentSettings, loadItems, renderPdf, type Doc } from './documents.ts';
+import { customerMethod, documentSettings, loadItems, renderPdf, renderReceipt, sendPdf, type Doc } from './documents.ts';
 
 type TokenParams = { Params: { token: string } };
 const acceptSchema = z.object({
@@ -62,11 +62,16 @@ export async function publicDocumentRoutes(app: FastifyInstance) {
     const s = await documentSettings(d.workspace_id);
     const balance = (Number(d.total) - Number(d.paid_amount ?? 0)).toFixed(2);
     const k = d.kind === 'invoice' ? invoiceKhqr(d, s.khqr) : null;
+    const payments = d.kind === 'invoice'
+      ? await q<{ id: number; receipt_no: string; amount: string; paid_on: string; method: string }>(sql`SELECT id, receipt_no, amount, paid_on, method
+          FROM document_payments WHERE document_id = ${d.id} ORDER BY paid_on, id`) : [];
     return {
       kind: d.kind, number: d.number, status: d.status, currency: d.currency, issueDate: d.issue_date, dueDate: d.due_date,
       billToName: d.bill_to_name, billToDetails: d.bill_to_details, notes: d.notes,
       listTotal: d.list_total, discount: d.discount, tax: d.tax, total: d.total, paidAmount: d.paid_amount, balance,
       items: camelAll(await loadItems(d.id)).map((i) => ({ name: i.name, quantity: i.quantity, unit: i.unit, unitPrice: i.unitPrice, discountType: i.discountType, discountValue: i.discountValue, taxRate: i.taxRate, lineTotal: i.lineTotal })),
+      // Each with its receipt; notes about a payment are for the team.
+      payments: payments.map((p) => ({ id: p.id, receiptNo: p.receipt_no, amount: p.amount, paidOn: p.paid_on, method: customerMethod(p.method) })),
       seller: { name: s.sellerName, details: s.companyDetails },
       lang: s.customerLanguage,
       expired: expired(d), canRespond: d.kind === 'quote' && d.status === 'sent' && !expired(d),
@@ -76,11 +81,13 @@ export async function publicDocumentRoutes(app: FastifyInstance) {
     };
   });
 
-  app.get<TokenParams>('/public/documents/:token/pdf', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply: FastifyReply) => {
+  app.get<TokenParams>('/public/documents/:token/pdf', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
     const d = await byToken(req.params.token);
-    const pdf = await renderPdf(systemCtx(d.workspace_id, 0), d);
-    return reply.header('content-type', 'application/pdf').header('content-disposition', `attachment; filename="${pdf.filename}"`)
-      .header('cache-control', 'private, no-store').send(pdf.buffer);
+    return sendPdf(reply, await renderPdf(systemCtx(d.workspace_id, 0), d));
+  });
+  app.get<{ Params: { token: string; pid: string } }>('/public/documents/:token/payments/:pid/receipt', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const d = await byToken(req.params.token);
+    return sendPdf(reply, await renderReceipt(d, Number(req.params.pid)));
   });
 
   /** The customer accepts a quote: their typed name and an optional note are kept with it. */

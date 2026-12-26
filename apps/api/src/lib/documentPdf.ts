@@ -26,10 +26,41 @@ export interface PdfInput {
   acceptance?: { name: string; at: string; signature: number[][] | null };
 }
 
-const GREY: [number, number, number] = [0.42, 0.44, 0.5];
-const BRAND: [number, number, number] = [0.31, 0.27, 0.9];
-const M = 48; // page margin
-const RIGHT = A4.width - M;
+export const GREY: [number, number, number] = [0.42, 0.44, 0.5];
+export const BRAND: [number, number, number] = [0.31, 0.27, 0.9];
+export const M = 48; // page margin
+export const RIGHT = A4.width - M;
+
+/** Small section headings: capitals in English; Khmer has no case. */
+export const heading = (lang: CustomerLanguage, k: TextKey) =>
+  (lang === 'en' ? ct('en', k).toUpperCase() : lang === 'km' ? ct('km', k) : `${ct('km', k)} / ${ct('en', k).toUpperCase()}`);
+
+/** The top of a document: the seller on the left, its title and facts on the right. Returns where the page goes on. */
+export function drawHeader(pdf: PdfDoc, o: { seller: PdfInput['seller']; title: TextKey; facts: [string, string][]; lang: CustomerLanguage }): number {
+  pdf.text(M, M, o.seller.name, { size: 16, bold: true });
+  let ly = M + 22;
+  for (const line of wrapText(o.seller.details, 9, 260)) { pdf.text(M, ly, line, { size: 9, color: GREY }); ly += 12; }
+  pdf.text(RIGHT, M, heading(o.lang, o.title), { size: o.lang === 'both' ? 17 : 20, bold: true, color: BRAND, align: 'right' });
+  let ry = M + 28;
+  for (const [label, value] of o.facts) {
+    pdf.text(RIGHT - 110, ry, label, { size: fitSize(label, 9, 180), color: GREY, align: 'right' });
+    pdf.text(RIGHT, ry, value, { size: fitSize(value, 9, 104, true), bold: true, align: 'right' });
+    ry += 13;
+  }
+  return Math.max(ly, ry) + 18;
+}
+
+/** The seller's footer and "Page 1 of 2" on every page. */
+export function drawFooter(pdf: PdfDoc, text: string, lang: CustomerLanguage) {
+  const footer = wrapText(text, 8, RIGHT - M - 70).slice(0, 2);
+  for (let p = 0; p < pdf.pageCount; p++) {
+    pdf.goToPage(p);
+    const fy = A4.height - M - 6;
+    pdf.line(M, fy - 8, RIGHT, fy - 8);
+    footer.forEach((l, i) => pdf.text(M, fy + i * 10, l, { size: 8, color: GREY }));
+    pdf.text(RIGHT, fy, ct(lang, 'page', { n: p + 1, total: pdf.pageCount }), { size: 8, color: GREY, align: 'right' });
+  }
+}
 
 /** Currency symbol when the PDF font can draw it ($, €, £, ¥), otherwise the ISO code (VND, INR, KRW…). */
 export function formatMoney(v: string | number, currency: string): string {
@@ -49,31 +80,16 @@ const qty = (v: string | number) => String(Number(v));
 export function renderDocumentPdf(d: PdfInput): Buffer {
   const lang: CustomerLanguage = d.lang ?? 'en';
   const L = (k: TextKey, vars?: Record<string, string | number>) => ctLabel(lang, k, vars);
-  /** Small section headings: capitals in English; Khmer has no case. */
-  const H = (k: TextKey) => (lang === 'en' ? ct('en', k).toUpperCase() : lang === 'km' ? ct('km', k) : `${ct('km', k)} / ${ct('en', k).toUpperCase()}`);
+  const H = (k: TextKey) => heading(lang, k);
   const date = (v: string | null) => customerDate(lang, v);
   const title = ct('en', d.kind);
   const pdf = new PdfDoc(`${title} ${d.number ?? '(draft)'}`);
   const money = (v: string | number) => formatMoney(v, d.currency);
 
   // ── Header: seller on the left, document facts on the right ──
-  let y = M;
-  pdf.text(M, y, d.seller.name, { size: 16, bold: true });
-  let ly = y + 22;
-  for (const line of wrapText(d.seller.details, 9, 260)) { pdf.text(M, ly, line, { size: 9, color: GREY }); ly += 12; }
-
-  pdf.text(RIGHT, y, H(d.kind), { size: lang === 'both' ? 17 : 20, bold: true, color: BRAND, align: 'right' });
-  let ry = y + 28;
-  const fact = (label: string, value: string) => {
-    pdf.text(RIGHT - 110, ry, label, { size: fitSize(label, 9, 180), color: GREY, align: 'right' });
-    pdf.text(RIGHT, ry, value, { size: 9, bold: true, align: 'right' });
-    ry += 13;
-  };
-  fact(L('number'), d.number ?? ct(lang, 'draft'));
-  fact(L('date'), date(d.issueDate));
-  fact(L(d.kind === 'quote' ? 'validUntil' : 'dueDate'), date(d.dueDate));
-  if (d.status !== 'sent' && ['draft', 'accepted', 'declined', 'paid', 'void'].includes(d.status)) fact(L('status'), ct(lang, d.status as TextKey));
-  y = Math.max(ly, ry) + 18;
+  const facts: [string, string][] = [[L('number'), d.number ?? ct(lang, 'draft')], [L('date'), date(d.issueDate)], [L(d.kind === 'quote' ? 'validUntil' : 'dueDate'), date(d.dueDate)]];
+  if (d.status !== 'sent' && ['draft', 'accepted', 'declined', 'paid', 'void'].includes(d.status)) facts.push([L('status'), ct(lang, d.status as TextKey)]);
+  let y = drawHeader(pdf, { seller: d.seller, title: d.kind, facts, lang });
 
   // ── Bill to ──
   pdf.text(M, y, H(d.kind === 'quote' ? 'preparedFor' : 'billTo'), { size: 8, bold: true, color: GREY });
@@ -215,13 +231,6 @@ export function renderDocumentPdf(d: PdfInput): Buffer {
   }
 
   // ── Footer on every page ──
-  const footer = wrapText(d.seller.footer, 8, RIGHT - M - 70).slice(0, 2);
-  for (let p = 0; p < pdf.pageCount; p++) {
-    pdf.goToPage(p);
-    const fy = A4.height - M - 6;
-    pdf.line(M, fy - 8, RIGHT, fy - 8);
-    footer.forEach((l, i) => pdf.text(M, fy + i * 10, l, { size: 8, color: GREY }));
-    pdf.text(RIGHT, fy, ct(lang, 'page', { n: p + 1, total: pdf.pageCount }), { size: 8, color: GREY, align: 'right' });
-  }
+  drawFooter(pdf, d.seller.footer, lang);
   return pdf.toBuffer();
 }

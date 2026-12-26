@@ -23,6 +23,7 @@ interface PublicDoc {
   requireSignature: boolean;
   khqr: { payload: string; amount: string; currency: string; expiresAt: string; merchantName: string; accountId: string } | null;
   lang: CustomerLanguage;
+  payments: { id: number; receiptNo: string; amount: string; paidOn: string; method: string }[];
 }
 
 async function call<T>(token: string, path = '', body?: unknown): Promise<T> {
@@ -145,6 +146,23 @@ export function CustomerDocumentPage() {
               <p className="text-muted">{t('scanHelp')}</p>
             </div>
           </div>
+        </Card>
+      )}
+
+      {d.payments.length > 0 && (
+        <Card padded={false} title={L('payments')}>
+          <ul className="divide-y divide-[var(--border)]">
+            {d.payments.map((p) => (
+              <li key={p.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium tabular">{m(p.amount)}</div>
+                  <div className="truncate text-xs text-muted">{day(p.paidOn)}{p.method ? ` · ${p.method}` : ''}</div>
+                </div>
+                <a href={`/api/v1/public/documents/${encodeURIComponent(token)}/payments/${p.id}/receipt`} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 text-sm font-medium hover:bg-[var(--surface-2)]">
+                  <Download className="size-4" />{t('receipt')} {p.receiptNo}</a>
+              </li>
+            ))}
+          </ul>
         </Card>
       )}
 

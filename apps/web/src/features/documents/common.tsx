@@ -7,8 +7,11 @@ export interface DocFull extends DocSummary {
   dealId: number; dealTitle: string; canEdit: boolean; billToName: string; billToDetails: string; notes: string;
   listTotal: string; discount: string; tax: string; items: (LineItem & { id: number })[];
   paidAmount: string; balance: string; customerUrl: string | null; viewedAt: string | null; respondedByName: string | null; customerNote: string | null; signature: number[][] | null; signedIp: string | null; lastEmailedAt: string | null; suggestedRecipients: string[];
-  payments: { id: number; amount: string; paidOn: string; method: string; note: string; createdByName: string | null }[];
+  /** Invoices: who it was last emailed to. */
+  emailTo?: string[] | null;
+  payments: Payment[];
 }
+export interface Payment { id: number; receiptNo: string; amount: string; paidOn: string; method: string; note: string; createdByName: string | null }
 
 const TONES: Record<string, 'slate' | 'blue' | 'green' | 'red' | 'amber'> = { draft: 'slate', sent: 'blue', accepted: 'green', paid: 'green', declined: 'red', void: 'red' };
 export const kindLabel = (k: DocKind) => (k === 'quote' ? 'Quote' : 'Invoice');
