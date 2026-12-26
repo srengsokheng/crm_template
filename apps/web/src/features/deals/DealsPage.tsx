@@ -6,6 +6,7 @@ import { Handshake, KanbanSquare, List, Plus, Upload } from 'lucide-react';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
 import { date, money, relative } from '../../lib/format.ts';
 import { useCan, useMe, usePipelines } from '../../lib/hooks.ts';
+import { useShortcut } from '../../lib/shortcuts.ts';
 import type { ListResponse, NextActivity } from '../../lib/types.ts';
 import { Badge, Button, EmptyState, ErrorState, PageHeader, Segmented, Select, Skeleton } from '../../components/ui/primitives.tsx';
 import { DataTable, Pagination, type Column } from '../../components/ui/DataTable.tsx';
@@ -33,6 +34,7 @@ export function DealsPage() {
   const pipelineId = Number(lp.get('pipelineId')) || pipelines.find((p) => p.isDefault)?.id || pipelines[0]?.id;
   const pipeline = pipelines.find((p) => p.id === pipelineId);
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  useShortcut('n', can('deal', 'create') && (() => create.open('deal', { pipelineId })));
   const qc = useQueryClient();
   const baseFilters = { q: lp.get('q'), ownerId: lp.get('ownerId'), pipelineId };
   const boardMore = useBoardMore(baseFilters);

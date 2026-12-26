@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Combine, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Combine, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
 import { CompanyForm } from './CompanyForm.tsx';
 import { api } from '../../lib/api.ts';
 import { money, personName } from '../../lib/format.ts';
@@ -11,7 +11,7 @@ import { Avatar, Button, Card, IconButton, Input, Select, Textarea } from '../..
 import { Menu } from '../../components/ui/overlays.tsx';
 import { useCreate } from '../../app/create.tsx';
 import { AddressEditor, addressPayload, DictSelect, formatAddress, MethodsEditor, methodsPayload, UserSelect, type Address } from '../records/form.tsx';
-import { CustomFieldsRows, EditRow, RecordError, RecordShell, RecordSkeleton, useDeleteWithUndo } from '../records/record.tsx';
+import { CustomFieldsRows, EditButton, EditRow, RecordError, RecordShell, RecordSkeleton, useDeleteWithUndo } from '../records/record.tsx';
 import { MethodsView } from '../records/MethodsView.tsx';
 import { RelatedDeals, type RelatedDeal } from '../records/RelatedDeals.tsx';
 import { Timeline } from '../records/Timeline.tsx';
@@ -53,7 +53,7 @@ export function CompanyDetail() {
     <RecordShell back={{ to: '/companies', label: 'Companies' }} title={c.name}
       subtitle={<>{c.industryId && <span>{label(c.industryId)}</span>}{c.typeId && <span>{label(c.typeId)}</span>}<span>Owner: {userName(c.ownerId)}</span></>}
       actions={<>
-        {edit && <Button icon={<Pencil className="size-4" />} onClick={() => setEditing(true)}>Edit</Button>}
+        {edit && <EditButton onClick={() => setEditing(true)} />}
         {can('deal', 'create') && <Button icon={<Plus className="size-4" />} onClick={() => create.open('deal', { company: asPicker })}>New deal</Button>}
         <Menu trigger={<IconButton label="More actions"><MoreHorizontal className="size-4" /></IconButton>}
           items={[

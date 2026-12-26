@@ -8,6 +8,7 @@ import { relative } from '../../lib/format.ts';
 import { CalendarLinkCard } from './CalendarLinkCard.tsx';
 import { TelegramAlertsCard } from './TelegramAlertsCard.tsx';
 import { InstallAppCard } from './InstallAppCard.tsx';
+import { ShortcutsCard } from './ShortcutsCard.tsx';
 import { TwoStepCard } from './TwoStepCard.tsx';
 
 /** Settings → Your account (everyone): name, email, password, two-step sign-in, devices. */
@@ -24,6 +25,7 @@ export function AccountSettings() {
       <SessionsCard />
       <TelegramAlertsCard />
       <CalendarLinkCard />
+      <ShortcutsCard />
       <InstallAppCard />
     </div>
   );

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Building2, CheckCircle2, MoreHorizontal, Pencil, RotateCcw, Trash2, XCircle } from 'lucide-react';
+import { Building2, CheckCircle2, MoreHorizontal, RotateCcw, Trash2, XCircle } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api.ts';
 import { date, money, personName } from '../../lib/format.ts';
 import { useCan, useDictLabel, usePipelines, useUserName, useFieldLock } from '../../lib/hooks.ts';
@@ -12,7 +12,7 @@ import { Menu } from '../../components/ui/overlays.tsx';
 import { StageBar } from '../../components/ui/StageBar.tsx';
 import { EntityPicker, MultiEntityPicker, type PickerItem } from '../../components/ui/EntityPicker.tsx';
 import { DictSelect, UserSelect } from '../records/form.tsx';
-import { CustomFieldsRows, EditRow, RecordError, RecordShell, RecordSkeleton, useDeleteWithUndo } from '../records/record.tsx';
+import { CustomFieldsRows, EditButton, EditRow, RecordError, RecordShell, RecordSkeleton, useDeleteWithUndo } from '../records/record.tsx';
 import { MethodsView } from '../records/MethodsView.tsx';
 import { Timeline } from '../records/Timeline.tsx';
 import { Attachments } from '../records/Attachments.tsx';
@@ -74,7 +74,7 @@ export function DealDetail() {
         {d.status === 'lost' && <Badge tone="red">Lost{d.lostReason ? ` · ${d.lostReason.label}` : ''}</Badge>}
       </>}
       actions={<>
-        {edit && <Button icon={<Pencil className="size-4" />} onClick={() => setEditing(true)}>Edit</Button>}
+        {edit && <EditButton onClick={() => setEditing(true)} />}
         {edit && d.status === 'open' && won && <Button variant="success" icon={<CheckCircle2 className="size-4" />} onClick={() => mover.move(id, d.title, stage, won)}>Won</Button>}
         {edit && d.status === 'open' && lost && <Button variant="danger" icon={<XCircle className="size-4" />} onClick={() => mover.move(id, d.title, stage, lost)}>Lost</Button>}
         {edit && d.status !== 'open' && <Button icon={<RotateCcw className="size-4" />} onClick={reopen}>Reopen</Button>}

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Combine, MoreHorizontal, Pencil, Plus, Trash2, Building2 } from 'lucide-react';
+import { Combine, MoreHorizontal, Plus, Trash2, Building2 } from 'lucide-react';
 import { ContactForm } from './ContactForm.tsx';
 import { api } from '../../lib/api.ts';
 import { date, personName } from '../../lib/format.ts';
@@ -12,7 +12,7 @@ import { Menu } from '../../components/ui/overlays.tsx';
 import { MultiEntityPicker, type PickerItem } from '../../components/ui/EntityPicker.tsx';
 import { useCreate } from '../../app/create.tsx';
 import { AddressEditor, addressPayload, DictSelect, formatAddress, MethodsEditor, methodsPayload, UserSelect, type Address } from '../records/form.tsx';
-import { CustomFieldsRows, EditRow, RecordError, RecordShell, RecordSkeleton, useDeleteWithUndo } from '../records/record.tsx';
+import { CustomFieldsRows, EditButton, EditRow, RecordError, RecordShell, RecordSkeleton, useDeleteWithUndo } from '../records/record.tsx';
 import { MethodsView } from '../records/MethodsView.tsx';
 import { RelatedDeals, type RelatedDeal } from '../records/RelatedDeals.tsx';
 import { Timeline } from '../records/Timeline.tsx';
@@ -57,7 +57,7 @@ export function ContactDetail() {
     <RecordShell back={{ to: '/contacts', label: 'Contacts' }} title={name}
       subtitle={<>{c.jobTitle && <span>{c.jobTitle}</span>}{c.companies[0] && <Link to={`/companies/${c.companies[0].id}`} className="inline-flex items-center gap-1 hover:underline"><Building2 className="size-3.5" />{c.companies[0].name}</Link>}<span>Owner: {userName(c.ownerId)}</span></>}
       actions={<>
-        {edit && <Button icon={<Pencil className="size-4" />} onClick={() => setEditing(true)}>Edit</Button>}
+        {edit && <EditButton onClick={() => setEditing(true)} />}
         {can('deal', 'create') && <Button icon={<Plus className="size-4" />} onClick={() => create.open('deal', { contacts: [{ id, label: name }], company: c.companies[0] ? { id: c.companies[0].id, label: c.companies[0].name } : undefined })}>New deal</Button>}
         <Menu trigger={<IconButton label="More actions"><MoreHorizontal className="size-4" /></IconButton>}
           items={[

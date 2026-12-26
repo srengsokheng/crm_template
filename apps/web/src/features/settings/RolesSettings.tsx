@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Plus } from 'lucide-react';
+import { Copy, Plus } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api.ts';
 import { cn } from '../../lib/cn.ts';
+import { useMeta } from '../../lib/hooks.ts';
 import type { Scope } from '../../lib/types.ts';
 import { Badge, Button, Card, Input, Select } from '../../components/ui/primitives.tsx';
 import { DeleteButton } from '../../components/ui/overlays.tsx';
@@ -21,6 +23,22 @@ const SWITCH_ACTIONS = new Set(['create', 'import']);
 const IMPORTABLE = new Set(['lead', 'deal', 'contact', 'company', 'product']);
 const SCOPE_LABEL: Record<Scope, string> = { none: 'None', own: 'Own', team: 'Team', all: 'All' };
 
+const STATUS: Record<string, string> = { invited: 'invited', disabled: 'turned off' };
+/** Who has the role; people get one under Users & teams. */
+function RoleMembers({ roleId }: { roleId: number }) {
+  const { data } = useMeta();
+  if (!data) return null;
+  const people = data.users.filter((u) => u.roleId === roleId);
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-1.5 text-[13px]">
+      <span className="font-medium">Who has it:</span>
+      {people.map((u) => <Badge key={u.id} className="max-w-full"><span className="truncate">{u.name}{STATUS[u.status] && ` (${STATUS[u.status]})`}</span></Badge>)}
+      {!people.length && <span className="text-muted">nobody yet.</span>}
+      <Link to="/settings/users" className="ml-1 text-brand-600 underline underline-offset-2 dark:text-brand-200">Users & teams</Link>
+    </div>
+  );
+}
+
 export function RolesSettings() {
   const qc = useQueryClient();
   const roles = useQuery({ queryKey: ['roles'], queryFn: () => api.get<{ data: Role[] }>('/roles') });
@@ -36,6 +54,10 @@ export function RolesSettings() {
     try { const r = await api.post<{ id: number }>('/roles', { name: 'New role', grants: {} }); await qc.invalidateQueries({ queryKey: ['roles'] }); setActiveId(r.id); }
     catch (e) { toast.error(errorMessage(e)); }
   };
+  const copyRole = async (r: Role) => {
+    try { const made = await api.post<{ id: number; name: string }>(`/roles/${r.id}/copy`, {}); await qc.invalidateQueries({ queryKey: ['roles'] }); qc.invalidateQueries({ queryKey: ['meta'] }); setActiveId(made.id); toast.success(`Copied as “${made.name}”. Give it a name of its own.`); }
+    catch (e) { toast.error(errorMessage(e)); }
+  };
   return (
     <AdminOnly>
       <div className="grid gap-4 md:grid-cols-[220px_minmax(0,1fr)]">
@@ -48,8 +70,12 @@ export function RolesSettings() {
           <Button size="sm" variant="ghost" icon={<Plus className="size-3.5" />} onClick={createRole}>New role</Button>
         </div>
         {active && (
-          <Card className="min-w-0" title={<div className="flex items-center gap-2"><Input aria-label="Role name" value={name} disabled={active.isSystem} onChange={(e) => setName(e.target.value)} className="h-8 w-48 font-semibold" />{active.isSystem && <Badge>Built-in</Badge>}</div>}
-            actions={!active.isSystem && <DeleteButton label={`Delete the role ${active.name}`} title={`Delete the role ${active.name}?`} onDelete={() => call(() => api.del(`/roles/${active.id}`), 'Role deleted').then(() => setActiveId(null))} />}>
+          <Card className="min-w-0" title={<div className="flex items-center gap-2"><Input aria-label="Role name" value={name} disabled={active.isSystem} onChange={(e) => setName(e.target.value)} className="h-8 w-48 min-w-0 font-semibold" />{active.isSystem && <Badge>Built-in</Badge>}</div>}
+            actions={<>
+              {!active.isAdmin && <Button size="sm" variant="ghost" icon={<Copy className="size-3.5" />} aria-label={`Copy the role ${active.name}`} onClick={() => copyRole(active)}>Copy</Button>}
+              {!active.isSystem && <DeleteButton label={`Delete the role ${active.name}`} title={`Delete the role ${active.name}?`} onDelete={() => call(() => api.del(`/roles/${active.id}`), 'Role deleted').then(() => setActiveId(null))} />}
+            </>}>
+            <RoleMembers roleId={active.id} />
             {active.isAdmin ? <p className="text-sm text-muted">Admins can see and change everything, including settings.</p> : (
               <>
                 <div className="overflow-x-auto">
@@ -62,7 +88,7 @@ export function RolesSettings() {
                           {ACTIONS.map(([a]) => (
                             <td key={a} className="px-1 py-1.5">
                               {(a === 'import' && !IMPORTABLE.has(e)) || (ONLY_VIEW_EDIT.has(e) && a !== 'view' && a !== 'edit') ? <span className="block px-2 text-xs text-muted" title="Not available for this record type">—</span> : (
-                                <Select aria-label={`${l} ${a}`} className="h-8 min-w-[4.75rem] pl-2 text-xs" value={grants[e]?.[a] ?? 'none'}
+                                <Select aria-label={`${l} ${a}`} className="h-8 min-w-[4.75rem] pl-2 pr-1! text-xs" value={grants[e]?.[a] ?? 'none'}
                                   onChange={(ev) => setGrants({ ...grants, [e]: { ...(grants[e] ?? {}), [a]: ev.target.value as Scope } })}>
                                   {(SWITCH_ACTIONS.has(a) ? (['none', 'all'] as Scope[]) : (['none', 'own', 'team', 'all'] as Scope[])).map((s) => <option key={s} value={s}>{SWITCH_ACTIONS.has(a) ? (s === 'all' ? 'Yes' : 'No') : SCOPE_LABEL[s]}</option>)}
                                 </Select>
