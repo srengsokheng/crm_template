@@ -7,15 +7,17 @@ import { jumpToDropArea } from '../deals/Board.tsx';
 import { toast } from 'sonner';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
 import { cn } from '../../lib/cn.ts';
-import { money } from '../../lib/format.ts';
+import { dateTime, money } from '../../lib/format.ts';
 import { useCan, useLocalStorage } from '../../lib/hooks.ts';
 import { Button, EmptyState, ErrorState, IconButton, PageHeader, Segmented, Skeleton } from '../../components/ui/primitives.tsx';
+import { ConfirmDialog } from '../../components/ui/overlays.tsx';
 import { STAGE_SOLID } from '../../components/ui/stageColors.ts';
 import { ACTIVITY_ICON } from '../records/Timeline.tsx';
 
 interface CalActivity {
   id: number; kind: keyof typeof ACTIVITY_ICON; subject: string; dueAt: string; status: 'open' | 'done'; assigneeId: number; assigneeName: string | null;
   links: { entityType: 'deal' | 'lead' | 'contact' | 'company'; entityId: number; title: string }[];
+  booking: { name: string } | null;
 }
 interface CalDeal { id: number; title: string; amount: string; currency: string; expectedCloseDate: string; ownerId: number; version: number; stageName: string; stageColor: string }
 interface CalData { activities: CalActivity[]; activitiesTotal: number; deals: CalDeal[]; dealsTotal: number; cap: number }
@@ -38,7 +40,8 @@ type Item = { key: string; day: string; kind: 'activity'; a: CalActivity } | { k
 
 /**
  * Calendar of the user's activities (by due time) and open deals (by expected close date), month or week. Drag an item
- * to another day to move it (activities keep their time of day); the toast offers Undo. Phones get the same range as
+ * to another day to move it (activities keep their time of day); the toast offers Undo. A meeting that a customer booked
+ * asks first instead, because the customer is emailed. Phones get the same range as
  * an agenda list. Each item links to its record, where the date can also be changed without dragging.
  */
 export function CalendarPage() {
@@ -71,6 +74,10 @@ export function CalendarPage() {
   const truncated = q.data && (q.data.activitiesTotal > q.data.activities.length || q.data.dealsTotal > q.data.deals.length);
 
   const canMove = (it: Item) => it.kind === 'activity' ? it.a.status === 'open' && can('activity', 'edit', it.a.assigneeId) : can('deal', 'edit', it.d.ownerId);
+  const [asking, setAsking] = useState<{ it: Item & { kind: 'activity' }; day: string } | null>(null);
+  const [moving, setMoving] = useState(false);
+  /** The same time of day on another day. */
+  const onDay = (iso: string, day: string) => { const t = new Date(iso), d = parseYmd(day); d.setHours(t.getHours(), t.getMinutes(), 0, 0); return d; };
   /** Moves an item to another day and offers Undo. */
   const moveTo = async (it: Item, day: string) => {
     if (it.day === day) return;
@@ -78,11 +85,11 @@ export function CalendarPage() {
     try {
       if (it.kind === 'activity') {
         const before = new Date(it.a.dueAt);
-        const target = parseYmd(day);
-        target.setHours(before.getHours(), before.getMinutes(), 0, 0);
+        const target = onDay(it.a.dueAt, day);
         await api.patch(`/activities/${it.a.id}`, { dueAt: target.toISOString() });
         refresh();
-        toast.success(`Moved “${it.a.subject}” to ${target.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}`, {
+        if (it.a.booking) toast.success(`Moved — ${it.a.booking.name} gets an email with the new time`);
+        else toast.success(`Moved “${it.a.subject}” to ${target.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}`, {
           action: { label: 'Undo', onClick: async () => { await api.patch(`/activities/${it.a.id}`, { dueAt: before.toISOString() }); refresh(); } },
         });
       } else {
@@ -107,11 +114,16 @@ export function CalendarPage() {
   const onDragEnd = (e: DragEndEvent) => {
     const it = items.find((x) => x.key === e.active.id);
     const day = e.over ? String(e.over.id).replace(/^day-/, '') : null;
-    if (it && day) void moveTo(it, day);
+    if (!it || !day || it.day === day) return;
+    if (it.kind === 'activity' && it.a.booking) setAsking({ it, day });
+    else void moveTo(it, day);
   };
 
   return (
     <div>
+      <ConfirmDialog open={!!asking} onOpenChange={(v) => !v && setAsking(null)} title={`Move ${asking?.it.a.booking?.name}’s booking?`} confirmLabel="Move and email" loading={moving}
+        description={asking && <>From {dateTime(asking.it.a.dueAt)} to {dateTime(onDay(asking.it.a.dueAt, asking.day).toISOString())}. They booked this meeting online and get an email with the new time.</>}
+        onConfirm={async () => { setMoving(true); await moveTo(asking!.it, asking!.day); setMoving(false); setAsking(null); }} />
       <PageHeader title="Calendar" subtitle="Activities by due date and open deals by expected close" actions={<>
         <Segmented value={show} onChange={setShow} options={[{ value: 'both', label: 'All' }, { value: 'activities', label: 'Activities' }, { value: 'deals', label: 'Deals' }]} />
         <Segmented value={who} onChange={setWho} options={[{ value: 'me', label: 'Mine' }, { value: 'all', label: 'Everyone' }]} />

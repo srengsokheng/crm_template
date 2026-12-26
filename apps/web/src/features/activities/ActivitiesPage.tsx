@@ -15,7 +15,7 @@ import { Badge, Button, Card, EmptyState, ErrorState, IconButton, PageHeader, Se
 import { DeleteButton } from '../../components/ui/overlays.tsx';
 import { Pagination } from '../../components/ui/DataTable.tsx';
 import { useCreate } from '../../app/create.tsx';
-import { ACTIVITY_ICON } from '../records/Timeline.tsx';
+import { ACTIVITY_ICON, deleteTexts } from '../records/Timeline.tsx';
 import { FilterSelect, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
 
 const BUCKETS = [
@@ -46,7 +46,7 @@ export function ActivitiesPage() {
       if (status === 'done') toast.success('Marked as done', { action: { label: 'Undo', onClick: () => setStatus(a, 'open') } });
     } catch (e) { toast.error(errorMessage(e)); }
   };
-  const remove = async (a: Activity) => { try { await api.del(`/activities/${a.id}`); refresh(); toast.success('Activity deleted'); } catch (e) { toast.error(errorMessage(e)); } };
+  const remove = async (a: Activity) => { try { await api.del(`/activities/${a.id}`); refresh(); toast.success(a.booking ? `Canceled — ${a.booking.name} gets an email` : 'Activity deleted'); } catch (e) { toast.error(errorMessage(e)); } };
   return (
     <div>
       <PageHeader title="Activities" subtitle="Your calls, meetings, tasks and deadlines"
@@ -79,7 +79,7 @@ export function ActivitiesPage() {
                     </button>
                     <div className="min-w-0 flex-1">
                       <div className={cn('flex flex-wrap items-center gap-1.5 text-sm font-medium wrap-anywhere', done && 'text-muted line-through')}>
-                        <Icon className="size-3.5 text-muted" />{a.subject}{a.priority === 'high' && !done && <Badge tone="red">High</Badge>}
+                        <Icon className="size-3.5 text-muted" />{a.subject}{a.priority === 'high' && !done && <Badge tone="red">High</Badge>}{a.booking && <Badge>Booked online</Badge>}
                       </div>
                       <div className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-muted">
                         <span className={cn(!done && due.tone === 'overdue' && 'font-medium text-rose-600', !done && due.tone === 'today' && 'font-medium text-amber-600')}>{done ? `Completed ${relative(a.completedAt)}` : a.dueAt ? dateTime(a.dueAt) : 'No due date'}</span>
@@ -90,7 +90,7 @@ export function ActivitiesPage() {
                     </div>
                     {!done && a.kind === 'meeting' && <IconButton size="sm" label={`Start a video call for ${a.subject}`} onClick={async () => { try { nav(`/calls/${(await startCall({ activityId: a.id })).id}`); } catch (e) { toast.error(errorMessage(e)); } }}><Video className="size-3.5" /></IconButton>}
                     {!done && <IconButton size="sm" label="Edit activity" onClick={() => create.open('activity', { activity: a })}><Pencil className="size-3.5" /></IconButton>}
-                    <DeleteButton label="Delete activity" title="Delete this activity?" description={`“${a.subject}” disappears from the lists, the calendar and the history of its records. This can’t be undone.`} onDelete={() => remove(a)} />
+                    <DeleteButton label="Delete activity" {...deleteTexts(a)} onDelete={() => remove(a)} />
                   </li>
                 );
               })}

@@ -164,6 +164,13 @@ function Composer({ type, id, onDone }: { type: RecordType; id: number; onDone: 
   );
 }
 
+/** What deleting this activity asks and does. */
+export const deleteTexts = (a: Activity) => (a.booking ? {
+  title: 'Delete this booked meeting?', confirmLabel: 'Delete and email', description: `${a.booking.name} booked it online and gets an email that it is canceled. This can’t be undone.`,
+} : {
+  title: 'Delete this activity?', description: `“${a.subject}” disappears from the lists, the calendar and the history of its records. This can’t be undone.`,
+});
+
 export function UpcomingRow({ a, onChange, showLinks }: { a: Activity; onChange: () => void; showLinks?: boolean }) {
   const due = dueLabel(a.dueAt);
   const Icon = ACTIVITY_ICON[a.kind] ?? CheckSquare;
@@ -177,7 +184,7 @@ export function UpcomingRow({ a, onChange, showLinks }: { a: Activity; onChange:
     } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); }
   };
   const remove = async () => {
-    try { await api.del(`/activities/${a.id}`); onChange(); toast.success('Activity deleted'); } catch (e) { toast.error(errorMessage(e)); }
+    try { await api.del(`/activities/${a.id}`); onChange(); toast.success(a.booking ? `Canceled — ${a.booking.name} gets an email` : 'Activity deleted'); } catch (e) { toast.error(errorMessage(e)); }
   };
   return (
     <li className="flex items-start gap-3 px-4 py-3">
@@ -190,7 +197,7 @@ export function UpcomingRow({ a, onChange, showLinks }: { a: Activity; onChange:
           {showLinks && a.links.map((l) => <span key={`${l.entityType}${l.entityId}`} className="text-muted">· {l.title}</span>)}
         </div>
       </div>
-      <DeleteButton label="Delete activity" title="Delete this activity?" description={`“${a.subject}” disappears from the lists, the calendar and the history of its records. This can’t be undone.`} onDelete={remove} />
+      <DeleteButton label="Delete activity" {...deleteTexts(a)} onDelete={remove} />
     </li>
   );
 }
@@ -272,7 +279,11 @@ export function describeEvent(d: Record<string, any>, userName: (id: number) => 
       return { icon: History, text: `Payment reminder for ${ch.document?.number ?? 'an invoice'}${step.startsWith('manual:') ? '' : ` (${stepLabel(step).toLowerCase()})`}${to ? ` to ${to}` : ''}` };
     }
     case 'booked': return { icon: CheckCircle2, text: `Booked “${ch.page ?? 'a meeting'}” online for ${ch.start ? dateTime(String(ch.start)) : 'a time'}` };
-    case 'booking_moved': return { icon: History, text: `Moved ${ch.by === 'team' ? 'the' : 'their'} online booking “${ch.title ?? ''}” from ${ch.from ? dateTime(String(ch.from)) : '?'} to ${ch.to ? dateTime(String(ch.to)) : '?'}` };
+    case 'booking_moved': return { icon: History, text: `Moved ${ch.by === 'team' ? 'the' : 'their'} online booking “${ch.title ?? ''}” from ${ch.from ? dateTime(String(ch.from)) : '?'} to ${ch.to ? dateTime(String(ch.to)) : '?'}${ch.host ? `, now with ${userName(Number(ch.host))}` : ''}` };
+    case 'booking_changed': {
+      const now = [ch.host && `with ${userName(Number(ch.host))}`, ch.place && `at ${ch.place}`, ch.minutes && `${ch.minutes} minutes long`].filter(Boolean).join(', ');
+      return { icon: History, text: `Changed the online booking “${ch.title ?? ''}”${now ? `: now ${now}` : ''}` };
+    }
     case 'booking_canceled': if (ch.by === 'team') return { icon: Trash2, text: `Canceled the online booking “${ch.title ?? ''}” for ${ch.start ? dateTime(String(ch.start)) : 'a time'}${ch.reason ? `: “${ch.reason}”` : ''}` };
       return { icon: Trash2, text: `Canceled their online booking “${ch.title ?? ''}” for ${ch.start ? dateTime(String(ch.start)) : 'a time'}` };
     case 'feedback_requested': return { icon: History, text: `Asked ${ch.to ?? 'the customer'} for feedback` };

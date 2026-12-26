@@ -33,5 +33,7 @@ export interface Activity {
   durationMinutes: number | null; priority: 'low' | 'normal' | 'high'; assigneeId: number | null; assigneeName: string | null;
   status: 'open' | 'done' | 'canceled'; completedAt: string | null; reminderAt: string | null; direction: string | null; outcome: string | null;
   location: string | null; createdAt: string; links: { entityType: string; entityId: number; title: string }[];
+  /** Booked online by a customer, and still ahead: they are emailed when its time, person or place changes, or it's deleted. */
+  booking: { name: string } | null;
 }
 export type RecordType = 'lead' | 'deal' | 'contact' | 'company';

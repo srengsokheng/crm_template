@@ -552,6 +552,12 @@ The research behind every decision is in this folder:
   with the message) with their link and a calendar file; the host is told when someone else did it; the contact's
   timeline notes it. Team moves don't count against the customer's 3 moves (the calendar version has its own counter).
   The customer's link is now also kept encrypted, so team emails can include it (bookings made before: no link).
+  **Editing the meeting itself** (Activities, calendar; `lib/bookings.ts`, migration 0055) does the same: whoever may edit
+  the meeting changes the booking with it. A new time, length, person or place is emailed to the customer once per save;
+  deleting or canceling the meeting cancels the booking; subject, details, priority and reminder are ours alone. The form,
+  the calendar and the delete question say so first (`activity.booking`). A booked meeting can't lose its time or person,
+  and can't overlap another meeting of that person. Once it is over it is an ordinary activity. Marking it as done early
+  tells nobody and keeps the time taken. New code that changes meetings must go through `liveBooking()` + `changeBooking()`.
   **Shared pages (round-robin, migration 0042)**: "With" can be several people (`team_ids`; `host_id` stays the first).
   A time is offered when any of them is free; each booking goes to a free one, taking turns (whoever went longest
   without a booking from this page, then the page's order); the meeting, new contact and video call are theirs. The
@@ -664,8 +670,7 @@ The earlier list is done (see section 2). Known follow-ups, collected from the p
 7. Payment reminders: they stop when an invoice is paid in the CRM — record bank payments promptly. WhatsApp uses one
    template language per workspace/page (no per-customer language choice yet); cancellations aren't sent on WhatsApp.
 8. Booking: no sync with Google/Outlook calendars (only CRM meetings block times); round-robin takes turns but doesn't
-   weigh people (e.g. "Rita gets twice as many");
-   editing a booked meeting directly in Activities doesn't update the booking or email the customer (use Move).
+   weigh people (e.g. "Rita gets twice as many").
 9. KHQR: confirm payments automatically through the Bakong Open API (needs a token from the NBC); scan a printed QR
    with a real bank app before relying on it.
 

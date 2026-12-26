@@ -18,22 +18,29 @@ export function ActivityForm({ open, onClose, defaults }: { open: boolean; onClo
     reminder: editing ? '' : '15', deal: null as PickerItem | null, contact: null as PickerItem | null,
   });
   const v = f.values;
+  const tells = !!editing?.booking && ((editing.dueAt ?? '') !== v.dueAt || editing.assigneeId !== v.assigneeId);
   const save = useAction(() => {
+    // Only what was changed here: a customer may have moved their booking while this was open.
+    const same = (k: 'dueAt' | 'assigneeId') => !!editing && (editing[k] ?? null) === (v[k] || null);
     const body = {
-      kind: v.kind, subject: v.subject, description: v.description || null, dueAt: v.dueAt || null, priority: v.priority, assigneeId: v.assigneeId,
+      kind: v.kind, subject: v.subject, description: v.description || null, priority: v.priority,
+      ...(same('dueAt') ? {} : { dueAt: v.dueAt || null }), ...(same('assigneeId') ? {} : { assigneeId: v.assigneeId }),
       ...(v.reminder !== '' ? { reminderMinutesBefore: v.dueAt ? Number(v.reminder) : null } : {}),
     };
     if (editing) return api.patch(`/activities/${editing.id}`, body);
     const links = [v.deal && { entityType: 'deal', entityId: v.deal.id }, v.contact && { entityType: 'contact', entityId: v.contact.id }].filter(Boolean);
     return api.post('/activities', { ...body, links });
   }, {
-    success: editing ? 'Activity updated' : 'Activity scheduled', invalidate: [['activities'], ['activity-counts'], ['timeline'], ['dashboard']],
+    success: tells ? `Saved — ${editing!.booking!.name} gets an email` : editing ? 'Activity updated' : 'Activity scheduled', invalidate: [['activities'], ['activity-counts'], ['timeline'], ['dashboard']],
     onSuccess: () => onClose(), onError: (e) => { f.fromError(e); return false; },
   });
   return (
     <Drawer open={open} onOpenChange={(o) => !o && onClose()} title={editing ? 'Edit activity' : 'New activity'}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={save.isPending} onClick={() => save.mutate(undefined)}>{editing ? 'Save' : 'Schedule'}</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={save.isPending} onClick={() => save.mutate(undefined)}>{tells ? 'Save and email' : editing ? 'Save' : 'Schedule'}</Button></>}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined); }}>
+        {editing?.booking && (
+          <p className="rounded-md bg-[var(--surface-2)] px-3 py-2 text-sm"><span className="font-medium">{editing.booking.name} booked this online.</span> If you change the time or the person, they get an email with the new details.</p>
+        )}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Type" htmlFor="a-kind"><Select id="a-kind" value={v.kind} onChange={(e) => f.set('kind', e.target.value as Activity['kind'])}>
             {['task', 'call', 'meeting', 'email', 'deadline'].map((k) => <option key={k} value={k} className="capitalize">{k[0].toUpperCase() + k.slice(1)}</option>)}</Select></Field>
@@ -47,7 +54,7 @@ export function ActivityForm({ open, onClose, defaults }: { open: boolean; onClo
             {editing && <option value="">Keep current</option>}
             <option value="0">At due time</option><option value="15">15 min before</option><option value="60">1 hour before</option><option value="1440">1 day before</option></Select></Field>
         </div>
-        <Field label="Assigned to" htmlFor="a-user"><UserSelect id="a-user" value={v.assigneeId} onChange={(x) => f.set('assigneeId', x)} /></Field>
+        <Field label="Assigned to" htmlFor="a-user" error={f.errors.assigneeId}><UserSelect id="a-user" value={v.assigneeId} onChange={(x) => f.set('assigneeId', x)} /></Field>
         {!editing && (
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Related deal"><EntityPicker entity="deals" value={v.deal} onChange={(x) => f.set('deal', x)} placeholder="Optional" /></Field>

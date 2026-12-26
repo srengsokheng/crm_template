@@ -9,29 +9,29 @@
  * - emails the customer a confirmation in the customer language with a calendar file and a link to cancel.
  * Times are in the workspace's time zone. Bookings for the same host are serialised, so a time can't be taken twice.
  */
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import {
-  activityCreateSchema, bookingCreateSchema, bookingRescheduleSchema, bookingTeamCancelSchema, bookingPageSchema, bookingSlots, ct, customerDate, customerWeekday, dateIn, icsEvent, timeIn,
-  type CustomerLanguage,
+  activityCreateSchema, bookingCreateSchema, bookingRescheduleSchema, bookingTeamCancelSchema, bookingPageSchema, bookingSlots, ct,
 } from '@crm/shared';
 import { config } from '../config.ts';
 import { pool, q, q1, sql, tx, type Db } from '../db/index.ts';
 import { audit } from '../lib/audit.ts';
 import { systemCtx, type Ctx } from '../lib/context.ts';
 import { AppError, badRequest, conflict, notFound } from '../lib/errors.ts';
-import { openSecret, sealSecret } from '../lib/secrets.ts';
+import { sealSecret } from '../lib/secrets.ts';
 import { ctxOf, noContent } from '../lib/http.ts';
-import { bookingMail, queueMail, workspaceSender } from '../lib/mailer.ts';
 import { requireAdmin } from '../lib/permissions.ts';
 import { assertMembers, camel, camelAll } from '../lib/records.ts';
 import { parse } from '../lib/validate.ts';
+import {
+  assertFree, base, bookingWaPhones, busyOf, cancelBooking, confirmationMail, hash, manageUrl, MAX_MOVES, moveBooking, whenText, wsInfo, type BookingRow,
+} from '../lib/bookings.ts';
 import { createCall, guestUrlOf } from '../calls/calls.ts';
-import { sendWaTemplate, waNumber } from '../inbox/waNotify.ts';
+import { sendWaTemplate } from '../inbox/waNotify.ts';
 import type { WaTemplateSetting } from '@crm/shared';
 import { createActivity } from './activities.ts';
 import { createContact } from './parties.ts';
-import { documentSettings } from './documents.ts';
 
 interface PageRow {
   id: number; workspace_id: number; slug: string; title: string; description: string; host_id: number; duration_minutes: number; days: number[];
@@ -41,38 +41,8 @@ interface PageRow {
 }
 type Host = { id: number; name: string };
 type LivePage = PageRow & { hosts: Host[] };
-interface BookingRow {
-  id: number; workspace_id: number; page_id: number | null; host_id: number | null; activity_id: number | null; contact_id: number | null; call_id: number | null;
-  title: string; starts_at: Date; ends_at: Date; name: string; email: string; status: 'booked' | 'canceled'; reschedules?: number;
-  token_hash: string; token_sealed: string | null; ics_sequence: number; phone?: string;
-}
 
-const base = () => config.appUrl.replace(/\/$/, '');
-const hash = (t: string) => createHash('sha256').update(t).digest('hex');
 const pageUrl = (slug: string) => `${base()}/book/${slug}`;
-const manageUrl = (token: string) => `${base()}/booking/${token}`;
-
-/** A workspace's time zone, name and customer language. */
-async function wsInfo(workspaceId: number, db: Db = pool) {
-  const w = await q1<{ name: string; timezone: string }>(sql`SELECT name, timezone FROM workspaces WHERE id = ${workspaceId}`, db);
-  return { name: w?.name ?? '', tz: w?.timezone || 'UTC', lang: (await documentSettings(workspaceId, db)).customerLanguage as CustomerLanguage };
-}
-
-/** "Mon 24 Nov 2026, 10:30" / "ច័ន្ទ 24 វិច្ឆិកា 2026, 10:30" in the workspace's time zone. */
-export function whenText(lang: CustomerLanguage, iso: Date | string, tz: string): string {
-  const d = dateIn(iso, tz);
-  return `${customerWeekday(lang, d)} ${customerDate(lang, d)}, ${timeIn(iso, tz)}`;
-}
-
-/** The host's busy times: open meetings and calls in the CRM (default 30 minutes when no length is set). */
-async function busyOf(db: Db, workspaceId: number, hostId: number, daysAhead: number, exceptActivityId: number | null = null) {
-  const rows = await q<{ s: Date; e: Date }>(sql`SELECT due_at AS s, due_at + make_interval(mins => coalesce(nullif(duration_minutes, 0), 30)) AS e
-    FROM activities WHERE workspace_id = ${workspaceId} AND assignee_id = ${hostId} AND deleted_at IS NULL AND status = 'open'
-      AND kind IN ('meeting', 'call') AND due_at IS NOT NULL
-      AND due_at < now() + make_interval(days => ${daysAhead + 2}) AND due_at > now() - interval '1 day'
-      ${exceptActivityId ? sql`AND id <> ${exceptActivityId}` : sql``}`, db);
-  return rows.map((r) => ({ start: new Date(r.s).getTime(), end: new Date(r.e).getTime() }));
-}
 
 /** Free times per person, and all times when at least one of them is free. */
 async function slotsByHost(db: Db, p: PageRow, tz: string, hostIds: number[], now = new Date(), exceptActivityId: number | null = null) {
@@ -122,112 +92,6 @@ function dbFields(b: ReturnType<typeof bookingPageSchema.parse>) {
   };
 }
 const slugTaken = () => new AppError(409, 'SLUG_TAKEN', 'This link is already used. Pick another one.', { slug: 'Already used' });
-
-/** The customer's confirmation (or "moved") email with the calendar file; `sequence` > 0 updates the calendar entry. */
-async function confirmationMail(db: Db, o: {
-  workspaceId: number; to: string; title: string; start: Date; end: Date; durationMinutes: number; tokenHash: string; manage: string | null;
-  videoUrl: string | null; place: string; note: string; host: { name: string; email: string } | null; sequence: number; moved: boolean; movedBy?: string | null;
-}) {
-  const w = await wsInfo(o.workspaceId, db);
-  const when = whenText(w.lang, o.start, w.tz);
-  const place = o.videoUrl ? null : o.place;
-  await queueMail({
-    ...bookingMail({
-      to: o.to, replyTo: o.host?.email, subject: ct(w.lang, o.moved ? 'bookMovedSubject' : 'bookEmailSubject', { title: o.title, when }),
-      lines: [
-        ...(o.moved ? [o.movedBy ? ct(w.lang, 'bookMovedByTeam', { name: o.movedBy }) : ct(w.lang, 'bookMovedLine')] : []),
-        ct(w.lang, 'bookEmailWhen', { when, tz: w.tz.replace(/_/g, ' '), n: o.durationMinutes }), ct(w.lang, 'bookEmailWith', { host: o.host?.name ?? '', company: w.name }),
-        ...(place ? [ct(w.lang, 'bookEmailWhere', { place })] : []), ...(o.note ? [o.note] : []),
-        ct(w.lang, 'bookEmailCalendar'), ...(o.manage ? [ct(w.lang, 'bookCancelLink', { url: o.manage })] : []),
-      ],
-      ...(o.videoUrl ? { button: { label: ct(w.lang, 'bookEmailJoin'), url: o.videoUrl } } : {}),
-      footer: w.name,
-      ics: icsEvent({ uid: icsUid(o.tokenHash), start: o.start, end: o.end, title: `${o.title} — ${w.name}`,
-        description: [o.videoUrl, o.manage].filter(Boolean).join('\n'), location: o.videoUrl ?? o.place, sequence: o.sequence }),
-    }),
-    fromName: await workspaceSender(o.workspaceId, db),
-  }, db, { workspaceId: o.workspaceId });
-}
-
-/** How many times a customer may move one booking. */
-const MAX_MOVES = 3;
-/** One calendar entry per booking: the same UID in every file sent about it. */
-const icsUid = (tokenHash: string) => `booking-${tokenHash.slice(0, 16)}@acme-crm`;
-/** The customer's link to their booking (null for bookings made before links were kept). */
-const manageLinkOf = (b: BookingRow, token?: string) => (token ? manageUrl(token) : b.token_sealed ? manageUrl(openSecret(b.token_sealed)) : null);
-
-type Actor = { kind: 'customer'; token: string } | { kind: 'team'; ctx: Ctx };
-
-/**
- * Moves a booking: the booking, the host's meeting (and its reminder) and the video call; the host is told (unless they
- * moved it themselves), the contact's timeline notes it, and the customer gets an updated calendar file.
- */
-async function moveBooking(db: Db, b: BookingRow, start: Date, durationMinutes: number, place: string, by: Actor) {
-  const w = await wsInfo(b.workspace_id, db);
-  const end = new Date(start.getTime() + durationMinutes * 60_000);
-  const from = new Date(b.starts_at);
-  const seq = (b.ics_sequence ?? 0) + 1;
-  await q(sql`UPDATE bookings SET starts_at = ${start}, ends_at = ${end}, ics_sequence = ${seq},
-    reschedules = reschedules + ${by.kind === 'customer' ? 1 : 0} WHERE id = ${b.id}`, db);
-  if (b.activity_id) {
-    await q(sql`UPDATE activities SET due_at = ${start}, duration_minutes = ${durationMinutes}, reminder_at = ${new Date(start.getTime() - 15 * 60_000)},
-      reminded_at = NULL, status = 'open', updated_at = now(), version = version + 1 WHERE id = ${b.activity_id}`, db);
-  }
-  const call = b.call_id ? await q1<{ guest_token_sealed: string; status: string }>(sql`UPDATE calls SET scheduled_for = ${end} WHERE id = ${b.call_id} RETURNING guest_token_sealed, status`, db) : null;
-  const moved = { title: b.title, from: from.toISOString(), to: start.toISOString() };
-  if (b.contact_id) {
-    if (by.kind === 'team') await audit(db, by.ctx, 'contact', b.contact_id, 'booking_moved', { ...moved, by: 'team' });
-    else await audit(db, systemCtx(b.workspace_id, b.host_id ?? 0), 'contact', b.contact_id, 'booking_moved', moved, 'system');
-  }
-  if (b.host_id && !(by.kind === 'team' && by.ctx.userId === b.host_id)) {
-    const who = by.kind === 'team' ? `${by.ctx.userName} moved ${b.name}’s booking` : `${b.name} moved their booking`;
-    await q(sql`INSERT INTO notifications (workspace_id, user_id, kind, title, body, entity_type, entity_id)
-      VALUES (${b.workspace_id}, ${b.host_id}, 'booking', ${who}, ${`${b.title} · ${whenText('en', from, w.tz)} → ${whenText('en', start, w.tz)}`},
-        ${b.contact_id ? 'contact' : null}, ${b.contact_id})`, db);
-  }
-  const host = b.host_id ? await q1<{ name: string; email: string }>(sql`SELECT name, email FROM users WHERE id = ${b.host_id}`, db) : null;
-  const pg = b.page_id ? await q1<{ whatsapp: WaTemplateSetting | null }>(sql`SELECT whatsapp FROM booking_pages WHERE id = ${b.page_id}`, db) : null;
-  const manage = manageLinkOf(b, by.kind === 'customer' ? by.token : undefined);
-  await sendWaTemplate(db, { workspaceId: b.workspace_id, setting: pg?.whatsapp, contactIds: b.contact_id ? [Number(b.contact_id)] : [], onlyPhones: true,
-    extraPhones: by.kind === 'team' ? (b.phone ? [b.phone] : []) : await bookingWaPhones(db, b.workspace_id, b.phone),
-    values: { name: b.name, title: b.title, when: whenText(w.lang, start, w.tz), link: manage ?? '', company: w.name },
-    senderName: by.kind === 'team' ? by.ctx.userName : w.name, authorId: by.kind === 'team' ? by.ctx.userId : null, title: b.name });
-  await confirmationMail(db, { workspaceId: b.workspace_id, to: b.email, title: b.title, start, end, durationMinutes, tokenHash: b.token_hash,
-    manage: manageLinkOf(b, by.kind === 'customer' ? by.token : undefined), videoUrl: call?.status === 'open' ? guestUrlOf(call) : null, place, note: '',
-    host: host ?? null, sequence: seq, moved: true, movedBy: by.kind === 'team' ? by.ctx.userName : null });
-  return { start: start.toISOString(), end: end.toISOString() };
-}
-
-/** Cancels a booking: its meeting and call too; the host is told (unless they did it), the customer gets a cancellation file. */
-async function cancelBooking(db: Db, b: BookingRow, by: Actor, reason = '') {
-  const seq = (b.ics_sequence ?? 0) + 1;
-  await q(sql`UPDATE bookings SET status = 'canceled', canceled_by = ${by.kind}, ics_sequence = ${seq} WHERE id = ${b.id}`, db);
-  if (b.activity_id) await q(sql`UPDATE activities SET status = 'canceled', updated_at = now() WHERE id = ${b.activity_id} AND status = 'open'`, db);
-  if (b.call_id) await q(sql`UPDATE calls SET status = 'ended', ended_at = now() WHERE id = ${b.call_id} AND status = 'open' AND started_at IS NULL`, db);
-  const w = await wsInfo(b.workspace_id, db);
-  const what = { title: b.title, start: new Date(b.starts_at).toISOString() };
-  if (b.contact_id) {
-    if (by.kind === 'team') await audit(db, by.ctx, 'contact', b.contact_id, 'booking_canceled', { ...what, by: 'team', reason: reason || null });
-    else await audit(db, systemCtx(b.workspace_id, b.host_id ?? 0), 'contact', b.contact_id, 'booking_canceled', what, 'system');
-  }
-  if (b.host_id && !(by.kind === 'team' && by.ctx.userId === b.host_id)) {
-    const who = by.kind === 'team' ? `${by.ctx.userName} canceled ${b.name}’s booking` : `${b.name} canceled their booking`;
-    await q(sql`INSERT INTO notifications (workspace_id, user_id, kind, title, body, entity_type, entity_id)
-      VALUES (${b.workspace_id}, ${b.host_id}, 'booking', ${who}, ${`${b.title} · ${whenText('en', b.starts_at, w.tz)}`},
-        ${b.contact_id ? 'contact' : null}, ${b.contact_id})`, db);
-  }
-  const when = whenText(w.lang, b.starts_at, w.tz);
-  const host = b.host_id ? await q1<{ email: string }>(sql`SELECT email FROM users WHERE id = ${b.host_id}`, db) : null;
-  await queueMail({
-    ...bookingMail({
-      to: b.email, replyTo: host?.email, subject: ct(w.lang, 'bookCanceledSubject', { title: b.title, when }),
-      lines: [by.kind === 'team' ? ct(w.lang, 'bookCanceledByTeam', { name: by.ctx.userName }) : ct(w.lang, 'bookCanceled'), ...(reason ? [reason] : [])],
-      footer: w.name,
-      ics: icsEvent({ uid: icsUid(b.token_hash), start: new Date(b.starts_at), end: new Date(b.ends_at), title: `${b.title} — ${w.name}`, description: '', location: '', status: 'CANCELLED', sequence: seq }),
-    }),
-    fromName: await workspaceSender(b.workspace_id, db),
-  }, db, { workspaceId: b.workspace_id });
-}
 
 export async function bookingRoutes(app: FastifyInstance) {
   // ── Team: booking pages ──
@@ -316,17 +180,9 @@ export async function bookingRoutes(app: FastifyInstance) {
     return tx(async (db) => {
       const b = await teamBooking(db, ctx, Number(req.params.id));
       if (start.getTime() === new Date(b.starts_at).getTime()) throw badRequest('That’s the time it already has', { start: 'Pick a different time' });
-      const page = b.page_id ? await q1<{ duration_minutes: number; location: string }>(sql`SELECT duration_minutes, location FROM booking_pages WHERE id = ${b.page_id}`, db) : null;
-      const minutes = page?.duration_minutes ?? Math.round((new Date(b.ends_at).getTime() - new Date(b.starts_at).getTime()) / 60_000);
-      const end = start.getTime() + minutes * 60_000;
-      if (b.host_id) {
-        await q(sql`SELECT 1 FROM users WHERE id = ${b.host_id} FOR UPDATE`, db);
-        const busy = await busyOf(db, b.workspace_id, b.host_id, 400, b.activity_id);
-        if (busy.some((x) => start.getTime() < x.end && end > x.start)) {
-          throw new AppError(409, 'BUSY', 'The person already has a meeting or call at that time. Pick another time.', { start: 'Busy then' });
-        }
-      }
-      return moveBooking(db, b, start, minutes, page?.location ?? '', { kind: 'team', ctx });
+      const minutes = Math.round((new Date(b.ends_at).getTime() - new Date(b.starts_at).getTime()) / 60_000);
+      if (b.host_id) await assertFree(db, b, b.host_id, start, minutes);
+      return moveBooking(db, b, start, minutes, { kind: 'team', ctx });
     });
   });
 
@@ -343,27 +199,6 @@ export async function bookingRoutes(app: FastifyInstance) {
 }
 
 // ───────────────────────── Public ─────────────────────────
-
-/** Most booking WhatsApp messages one number gets a day, and one workspace sends a day (each one costs money). */
-export const BOOKING_WA_PER_NUMBER = 3;
-export const BOOKING_WA_PER_WORKSPACE = 100;
-
-/**
- * The number to send a booking's WhatsApp message to: the one typed on the booking form, and only while it and the
- * workspace are under the daily limits. Anyone can book, so without them a page could be used to send paid messages to
- * any number. Never the saved numbers of a contact matched by email (anyone can type someone else's email).
- */
-async function bookingWaPhones(db: Db, workspaceId: number, phone: string | null | undefined): Promise<string[]> {
-  const n = phone ? waNumber(phone) : null;
-  if (!n) return [];
-  const sent = await q1<{ to_number: number; workspace: number }>(sql`SELECT
-      (SELECT count(*)::int FROM messages m JOIN conversations c ON c.id = m.conversation_id JOIN channels ch ON ch.id = c.channel_id
-        WHERE m.workspace_id = ${workspaceId} AND ch.kind = 'whatsapp' AND c.external_id = ${n} AND m.direction = 'out' AND m.template IS NOT NULL
-          AND m.author_id IS NULL AND m.created_at > now() - interval '1 day') AS to_number,
-      (SELECT count(*)::int FROM bookings WHERE workspace_id = ${workspaceId} AND phone IS NOT NULL AND created_at > now() - interval '1 day') AS workspace`, db);
-  if ((sent?.to_number ?? 0) >= BOOKING_WA_PER_NUMBER || (sent?.workspace ?? 0) > BOOKING_WA_PER_WORKSPACE) return [];
-  return [phone!];
-}
 
 export async function publicBookingRoutes(app: FastifyInstance) {
   const read = { config: { rateLimit: { max: config.isTest ? 1000 : 60, timeWindow: '1 minute' } } };
@@ -439,7 +274,7 @@ export async function publicBookingRoutes(app: FastifyInstance) {
       await audit(db, ctx, 'contact', contactId, 'booked', { page: p.title, start: start.toISOString(), activityId }, 'automation');
 
       await confirmationMail(db, { workspaceId: p.workspace_id, to: body.email.trim(), title: p.title, start, end, durationMinutes: p.duration_minutes,
-        tokenHash: hash(token), manage: manageUrl(token), videoUrl, place: p.location, note: body.note, host: host ?? null, sequence: 0, moved: false });
+        tokenHash: hash(token), manage: manageUrl(token), videoUrl, place: p.location, note: body.note, host: host ?? null, sequence: 0 });
       await sendWaTemplate(db, { workspaceId: p.workspace_id, setting: p.whatsapp, contactIds: [contactId], onlyPhones: true, extraPhones: await bookingWaPhones(db, p.workspace_id, body.phone),
         values: { name: body.name, title: p.title, when: whenText(w.lang, start, w.tz), link: manageUrl(token), company: w.name }, senderName: w.name, title: body.name });
       return { start: start.toISOString(), end: end.toISOString(), email: body.email.trim() };
@@ -504,7 +339,7 @@ export async function publicBookingRoutes(app: FastifyInstance) {
       const free = start.toISOString() !== new Date(b.starts_at).toISOString()
         && (await slotsOf(db, p, w.tz, new Date(), b.activity_id, [Number(b.host_id)])).some((d) => d.slots.includes(start.toISOString()));
       if (!free) throw new AppError(409, 'TAKEN', ct(w.lang, 'bookTaken'));
-      return moveBooking(db, b, start, p.duration_minutes, p.location, { kind: 'customer', token: req.params.token });
+      return moveBooking(db, b, start, p.duration_minutes, { kind: 'customer', token: req.params.token });
     });
   });
 
