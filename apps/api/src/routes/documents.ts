@@ -9,9 +9,12 @@ import { openSecret, sealSecret } from '../lib/secrets.ts';
  *   POST   /documents/:id/status               { status } sent | accepted | declined (quotes) | paid | void (invoices)
  *   DELETE /documents/:id                      drafts only
  *   GET    /documents/:id/pdf[?inline=1]
+ *   POST   /documents/:id/payments             { amount, paidOn, method, note }; DELETE …/payments/:pid
+ *   GET    /documents/:id/payments/:pid/receipt[?inline=1]   the payment's receipt as a PDF
+ *   POST   /documents/:id/payments/:pid/email  { to, subject, message } sends the receipt
  *   GET/PUT /settings/documents                admins: company details, footer, prefixes, terms
  */
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { z } from 'zod';
 import { calcLine, calcTotals, documentCreateSchema, documentEmailSchema, documentSettingsSchema, documentStatusSchema, documentUpdateSchema, lineItemSchema, listQuerySchema, moneyCompare, moneyMinus, paymentSchema, ctLabel } from '@crm/shared';
 import { config } from '../config.ts';
@@ -21,12 +24,14 @@ import { and, pool, q, q1, sql, tx, type Db } from '../db/index.ts';
 import { audit } from '../lib/audit.ts';
 import type { Ctx } from '../lib/context.ts';
 import { renderDocumentPdf } from '../lib/documentPdf.ts';
+import { renderReceiptPdf } from '../lib/receiptPdf.ts';
 import { badRequest, conflict, notFound } from '../lib/errors.ts';
 import { ctxOf } from '../lib/http.ts';
 import { assertOnRecord, canOnRecord, requireAdmin, requireAny, scopeWhere } from '../lib/permissions.ts';
 import { assertRefs, camel, camelAll } from '../lib/records.ts';
 import { parse } from '../lib/validate.ts';
 import { invoiceKhqr } from '../lib/invoiceKhqr.ts';
+import { billedDeals } from '../lib/billing.ts';
 
 type Kind = 'quote' | 'invoice';
 interface Doc {
@@ -124,13 +129,31 @@ export async function ensureLink(db: Db, doc: Doc): Promise<string> {
 
 async function present(doc: Doc, db: Db = pool) {
   const payments = doc.kind === 'invoice'
-    ? camelAll(await q(sql`SELECT p.id, p.amount, p.paid_on, p.method, p.note, p.created_at, u.name AS created_by_name
+    ? camelAll(await q(sql`SELECT p.id, p.receipt_no, p.amount, p.paid_on, p.method, p.note, p.created_at, u.name AS created_by_name
         FROM document_payments p LEFT JOIN users u ON u.id = p.created_by WHERE p.document_id = ${doc.id} ORDER BY p.paid_on, p.id`, db))
     : [];
   const balance = moneyMinus(doc.total, doc.paid_amount ?? 0);
   const { public_token_hash: _h, public_token_sealed: sealed, ...rest } = doc;
   const customerLink = doc.status !== 'draft' && sealed ? customerUrl(openSecret(sealed)) : null;
   return { ...camel(rest as unknown as Record<string, unknown>), items: camelAll(await loadItems(doc.id, db)), payments, balance, customerUrl: customerLink };
+}
+
+/** The next running number of a kind; the counter's row stays locked until the transaction ends, so numbers never repeat. */
+async function takeNumber(db: Db, workspaceId: number, kind: Kind | 'receipt', prefix: string): Promise<string> {
+  const counter = await q1<{ last_no: number }>(sql`INSERT INTO document_counters (workspace_id, kind, last_no) VALUES (${workspaceId}, ${kind}, 1)
+    ON CONFLICT (workspace_id, kind) DO UPDATE SET last_no = document_counters.last_no + 1 RETURNING last_no`, db);
+  return `${prefix}${String(counter!.last_no).padStart(4, '0')}`;
+}
+
+/** What "Mark as paid" writes as the method: a note for the team, not something for customers. */
+const MARKED_PAID = 'Marked as paid';
+export const customerMethod = (method: string) => (method === MARKED_PAID ? '' : method);
+
+/** Records a payment with its receipt number. The invoice is locked by the caller. */
+async function addPayment(db: Db, ctx: Ctx, docId: number, p: { amount: string; paidOn: string | null; method: string; note?: string }) {
+  const receiptNo = await takeNumber(db, ctx.workspaceId, 'receipt', (await documentSettings(ctx.workspaceId, db)).receiptPrefix);
+  await q(sql`INSERT INTO document_payments (workspace_id, document_id, amount, paid_on, method, note, created_by, receipt_no)
+    VALUES (${ctx.workspaceId}, ${docId}, ${p.amount}, coalesce(${p.paidOn}::date, current_date), ${p.method}, ${p.note ?? ''}, ${ctx.userId}, ${receiptNo})`, db);
 }
 
 /** Recompute paid_amount from the payments; an invoice is paid exactly when the payments cover the total. */
@@ -153,9 +176,7 @@ export async function changeStatus(db: Db, ctx: Ctx, doc: Doc, status: string): 
     const count = await q1<{ n: number }>(sql`SELECT count(*)::int AS n FROM document_items WHERE document_id = ${doc.id}`, db);
     if (!count?.n) throw badRequest(`Add at least one item before sending the ${doc.kind}`);
     const s = await documentSettings(ctx.workspaceId, db);
-    const counter = await q1<{ last_no: number }>(sql`INSERT INTO document_counters (workspace_id, kind, last_no) VALUES (${ctx.workspaceId}, ${doc.kind}, 1)
-      ON CONFLICT (workspace_id, kind) DO UPDATE SET last_no = document_counters.last_no + 1 RETURNING last_no`, db);
-    const number = `${doc.kind === 'quote' ? s.quotePrefix : s.invoicePrefix}${String(counter!.last_no).padStart(4, '0')}`;
+    const number = await takeNumber(db, ctx.workspaceId, doc.kind, doc.kind === 'quote' ? s.quotePrefix : s.invoicePrefix);
     const days = doc.kind === 'quote' ? s.quoteValidDays : s.paymentTermsDays;
     await q(sql`UPDATE documents SET number = ${number}, issue_date = coalesce(issue_date, current_date),
       due_date = coalesce(due_date, coalesce(issue_date, current_date) + ${days}::int) WHERE id = ${doc.id}`, db);
@@ -164,10 +185,7 @@ export async function changeStatus(db: Db, ctx: Ctx, doc: Doc, status: string): 
   if (status === 'paid') {
     // "Mark as paid" records the remaining balance as one payment, so the payment history stays complete.
     const balance = moneyMinus(doc.total, doc.paid_amount);
-    if (moneyCompare(balance, 0) > 0) {
-      await q(sql`INSERT INTO document_payments (workspace_id, document_id, amount, paid_on, method, created_by)
-        VALUES (${ctx.workspaceId}, ${doc.id}, ${balance}, current_date, 'Marked as paid', ${ctx.userId})`, db);
-    }
+    if (moneyCompare(balance, 0) > 0) await addPayment(db, ctx, doc.id, { amount: balance, paidOn: null, method: MARKED_PAID });
     await q(sql`UPDATE documents SET paid_amount = total WHERE id = ${doc.id}`, db);
   }
   await q(sql`UPDATE documents SET status = ${status}, status_changed_at = now(), updated_at = now() WHERE id = ${doc.id}`, db);
@@ -192,6 +210,24 @@ export async function renderPdf(ctx: Ctx, doc: Doc, db: Db = pool): Promise<{ bu
   return { buffer, filename: `${doc.number ?? `Draft ${doc.kind}`}.pdf`.replace(/[^\w .-]/g, '_') };
 }
 
+/** The receipt of one payment on an invoice, as it stood when the payment was recorded. */
+export async function renderReceipt(doc: Doc, paymentId: number, db: Db = pool): Promise<{ buffer: Buffer; filename: string; number: string; amount: string }> {
+  if (!Number.isInteger(paymentId)) throw notFound('Payment');
+  // Earlier payments count by when they were recorded, so a receipt doesn't change when a back-dated one is added.
+  const p = await q1<{ receipt_no: string; amount: string; paid_on: string; method: string; so_far: string }>(sql`SELECT p.receipt_no, p.amount, p.paid_on, p.method,
+      (SELECT sum(e.amount) FROM document_payments e WHERE e.document_id = p.document_id AND e.id <= p.id)::text AS so_far
+    FROM document_payments p WHERE p.id = ${paymentId} AND p.document_id = ${doc.id} AND p.workspace_id = ${doc.workspace_id}`, db);
+  if (!p) throw notFound('Payment');
+  const s = await documentSettings(doc.workspace_id, db);
+  const buffer = renderReceiptPdf({
+    number: p.receipt_no, paidOn: p.paid_on, amount: p.amount, method: customerMethod(p.method), currency: doc.currency,
+    invoiceNumber: doc.number ?? '', invoiceTotal: doc.total, paidSoFar: p.so_far, balance: moneyMinus(doc.total, p.so_far),
+    receivedFrom: doc.bill_to_name, receivedFromDetails: doc.bill_to_details,
+    seller: { name: s.sellerName, details: s.companyDetails, footer: s.footer }, lang: s.customerLanguage,
+  });
+  return { buffer, filename: `Receipt ${p.receipt_no}.pdf`.replace(/[^\w .-]/g, '_'), number: p.receipt_no, amount: p.amount };
+}
+
 /** Emails of the deal's company and contacts — offered as recipients. */
 async function suggestedRecipients(db: Db, dealId: number): Promise<string[]> {
   const rows = await q<{ value: string }>(sql`SELECT DISTINCT m.value FROM contact_methods m WHERE m.kind = 'email' AND (
@@ -200,6 +236,14 @@ async function suggestedRecipients(db: Db, dealId: number): Promise<string[]> {
     ORDER BY m.value LIMIT 10`, db);
   return rows.map((r) => r.value);
 }
+
+/** A PDF made for this request: never kept by browsers or proxies. */
+export const sendPdf = (reply: FastifyReply, pdf: { buffer: Buffer; filename: string }, inline = false) =>
+  reply.header('content-type', 'application/pdf')
+    .header('content-disposition', `${inline ? 'inline' : 'attachment'}; filename="${pdf.filename}"`)
+    .header('x-content-type-options', 'nosniff')
+    .header('cache-control', 'private, max-age=0, no-store')
+    .send(pdf.buffer);
 
 export async function documentRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/deals/:id/documents', async (req) => {
@@ -258,7 +302,11 @@ export async function documentRoutes(app: FastifyInstance) {
     const query = parse(listQuerySchema, req.query);
     const kind = qs.str(query.kind);
     const status = qs.str(query.status);
-    const visible = [sql`d.workspace_id = ${ctx.workspaceId}`, sql`dl.deleted_at IS NULL`, scopeWhere(ctx, 'deal', 'view', 'dl')];
+    const companyId = qs.id(query.companyId);
+    const contactId = qs.id(query.contactId);
+    const visible = [sql`d.workspace_id = ${ctx.workspaceId}`, sql`dl.deleted_at IS NULL`, scopeWhere(ctx, 'deal', 'view', 'dl'),
+      // One customer's documents; the totals below are then theirs too.
+      companyId ? billedDeals('company', companyId) : null, contactId ? billedDeals('contact', contactId) : null];
     const r = await runList({
       select: sql`d.id, d.kind, d.number, d.status, d.currency, d.total, d.paid_amount, (d.total - d.paid_amount)::text AS balance,
         d.issue_date, d.due_date, d.bill_to_name, d.deal_id, dl.title AS deal_title, d.created_at, d.last_emailed_at,
@@ -302,8 +350,7 @@ export async function documentRoutes(app: FastifyInstance) {
       if (doc.status !== 'sent') throw conflict(doc.status === 'paid' ? 'This invoice is already paid in full' : `A ${doc.status} invoice can’t receive payments`);
       const balance = moneyMinus(doc.total, doc.paid_amount);
       if (moneyCompare(body.amount, balance) > 0) throw badRequest(`More than the remaining balance (${balance} ${doc.currency})`, { amount: 'Too much' });
-      await q(sql`INSERT INTO document_payments (workspace_id, document_id, amount, paid_on, method, note, created_by)
-        VALUES (${ctx.workspaceId}, ${doc.id}, ${body.amount}, ${body.paidOn}, ${body.method}, ${body.note}, ${ctx.userId})`, db);
+      await addPayment(db, ctx, doc.id, body);
       const after = await syncPayments(db, doc.id);
       await audit(db, ctx, 'deal', doc.deal_id, 'invoice_payment', { document: { id: doc.id, number: doc.number, currency: doc.currency }, amount: body.amount, paidInFull: after.status === 'paid' });
       return after;
@@ -321,6 +368,29 @@ export async function documentRoutes(app: FastifyInstance) {
       return after;
     });
     return present(doc);
+  });
+
+  app.get<{ Params: { id: string; pid: string }; Querystring: { inline?: string } }>('/documents/:id/payments/:pid/receipt', async (req, reply) => {
+    const { doc } = await loadDoc(pool, ctxOf(req), Number(req.params.id), 'view');
+    return sendPdf(reply, await renderReceipt(doc, Number(req.params.pid)), req.query.inline === '1');
+  });
+  app.post<{ Params: { id: string; pid: string } }>('/documents/:id/payments/:pid/email', { config: { rateLimit: { max: config.isTest ? 1000 : 20, timeWindow: '1 minute' } } }, async (req) => {
+    const ctx = ctxOf(req);
+    const body = parse(documentEmailSchema, req.body);
+    return tx(async (db) => {
+      const { doc } = await loadDoc(db, ctx, Number(req.params.id), 'edit', true);
+      const receipt = await renderReceipt(doc, Number(req.params.pid), db);
+      const link = await ensureLink(db, doc);
+      const lang = (await documentSettings(ctx.workspaceId, db)).customerLanguage;
+      const ws = await q1<{ name: string }>(sql`SELECT name FROM workspaces WHERE id = ${ctx.workspaceId}`, db);
+      await queueMail({
+        ...documentMail({ to: body.to, replyTo: ctx.email, subject: body.subject, message: body.message, sender: ctx.userName, workspace: ws!.name,
+          pdf: { filename: receipt.filename, base64: receipt.buffer.toString('base64') }, button: { label: ctLabel(lang, 'viewInvoice'), url: link } }),
+        fromName: await workspaceSender(ctx.workspaceId, db),
+      }, db, { workspaceId: ctx.workspaceId });
+      await audit(db, ctx, 'deal', doc.deal_id, 'receipt_emailed', { document: { id: doc.id, number: doc.number, currency: doc.currency }, receipt: receipt.number, amount: receipt.amount, to: body.to });
+      return { receiptNo: receipt.number, to: body.to };
+    });
   });
 
   // ── Email a quote/invoice with the PDF attached (a draft is sent first, which gives it its number) ──
@@ -392,12 +462,7 @@ export async function documentRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string }; Querystring: { inline?: string } }>('/documents/:id/pdf', async (req, reply) => {
     const ctx = ctxOf(req);
     const { doc } = await loadDoc(pool, ctx, Number(req.params.id), 'view');
-    const { buffer: pdf, filename: name } = await renderPdf(ctx, doc);
-    return reply.header('content-type', 'application/pdf')
-      .header('content-disposition', `${req.query.inline === '1' ? 'inline' : 'attachment'}; filename="${name}"`)
-      .header('x-content-type-options', 'nosniff')
-      .header('cache-control', 'private, max-age=0, no-store')
-      .send(pdf);
+    return sendPdf(reply, await renderPdf(ctx, doc), req.query.inline === '1');
   });
 
   app.get('/settings/documents', async (req) => {

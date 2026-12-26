@@ -142,6 +142,7 @@ const body = (r: Route, i: Ids): unknown => {
     'POST /merge/:entity': { survivorId: i.contact, mergedId: i.contact2 }, 'POST /views': { entityType: 'deal', name: 'X', query: {}, shared: true }, 'PATCH /views/:id': { name: 'Taken' },
     'POST /duplicates/dismiss': { entityType: 'contact', ids: [i.contact, i.contact2] }, 'POST /exchange-rates': { currency: 'GBP', rate: '1.2', validFrom: today },
     'POST /deals/:id/documents': { kind: 'quote' }, 'POST /documents/:id/payments': { amount: '1', paidOn: today }, 'POST /documents/:id/email': { to: ['x@example.com'], subject: 'X' },
+    'POST /documents/:id/payments/:pid/email': { to: ['x@example.com'], subject: 'X' }, 'POST /companies/:id/statement/email': { to: ['x@example.com'], subject: 'X', until: today }, 'POST /contacts/:id/statement/email': { to: ['x@example.com'], subject: 'X', until: today },
     'PATCH /documents/:id': { notes: 'Taken' }, 'POST /documents/:id/status': { status: 'void' }, 'PUT /settings/documents': { footer: 'Taken' }, 'POST /documents/:id/reminders': { off: true },
     'POST /inbox/conversations/:id/messages': { body: 'X' }, 'POST /inbox/conversations/:id/templates': { name: 'x', language: 'en', params: [] }, 'PATCH /inbox/conversations/:id': { status: 'closed' },
     'POST /inbox/conversations/:id/contact': { firstName: 'X' }, 'POST /channels': { kind: 'webchat', name: 'X' }, 'PATCH /channels/:id': { name: 'Taken' }, 'POST /calls': { conversationId: i.conversation },
@@ -166,7 +167,7 @@ const call = (c: Client, r: Route, i: Ids) => {
   const url = fill(r, i);
   if (r.method === 'POST' && r.url === '/attachments') return c.upload(`/attachments?entityType=deal&entityId=${i.deal}&fileName=x.txt`, Buffer.from('x'), { 'x-file-type': 'text/plain' });
   if (r.method === 'POST' && r.url.endsWith('/files')) return c.upload(`${url}?fileName=x.txt`, Buffer.from('x'), { 'x-file-type': 'text/plain' });
-  const query = ({ '/attachments': `?entityType=deal&entityId=${i.deal}`, '/duplicates': `?entityType=contact&email=zebra%40example.com&name=${MARK}`, '/search': `?q=${MARK}`, '/merge/:entity': `?ids=${i.contact},${i.contact2}`,
+  const query = ({ '/attachments': `?entityType=deal&entityId=${i.deal}`, '/companies/:id/statement': `?until=${today}`, '/contacts/:id/statement': `?until=${today}`, '/duplicates': `?entityType=contact&email=zebra%40example.com&name=${MARK}`, '/search': `?q=${MARK}`, '/merge/:entity': `?ids=${i.contact},${i.contact2}`,
     '/calendar': `?from=${today}&to=${soon.slice(0, 10)}`, '/targets': `?month=${today.slice(0, 7)}`, '/broadcasts/audience': '?channelKind=email', '/broadcasts/templates': `?channelId=${i.channel}` } as Record<string, string>)[r.url] ?? '';
   return c.raw(r.method, url + (r.method === 'GET' ? query : ''), { headers: { 'x-requested-with': 'crm' }, ...(r.method === 'GET' ? {} : { body: body(r, i) }) });
 };

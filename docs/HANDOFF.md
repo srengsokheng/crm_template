@@ -217,9 +217,23 @@ The research behind every decision is in this folder:
   Overdue totals in the base currency (missing exchange rates are named). **Payments** (`document_payments`,
   `documents.paid_amount`): record partial payments (amount ≤ balance, date, method, note); covered → `paid`, removing
   a payment reopens it; "Mark as paid" records the remaining balance; invoices with payments can't be voided; the PDF
-  shows Paid / Balance due. **Email**: `POST /documents/:id/email` sends the PDF as an attachment to up to 5 recipients
+  shows Paid / Balance due. **Receipts** (migration 0058, `lib/receiptPdf.ts`): every payment gets its own number when it
+  is recorded (`document_payments.receipt_no`, prefix in Settings → Quotes & invoices, never used twice; removing a
+  payment leaves a gap). "R-0001 ▾" next to a payment downloads, previews or emails the receipt
+  (`GET /documents/:id/payments/:pid/receipt`, `POST …/email`; deal view / edit rights), "Then email the receipt" is
+  offered while recording, and the customer finds the receipts on the invoice's page (`/d/<token>`). It prints what was
+  paid and left **at that moment**, never the note, in the customer language. **Email**: `POST /documents/:id/email` sends the PDF as an attachment to up to 5 recipients
   (suggested: the deal's contact/company emails), Reply-To the sender, From the workspace sender name; emailing a draft
   issues it first. Money arithmetic via `moneyMinus` / `moneyCompare` in shared `money.ts`.
+
+- **Customer balance and statement** (`routes/statements.ts`, `lib/statementPdf.ts`, `lib/billing.ts`; no migration):
+  company and contact pages show an **Invoices** card once something was billed: owed, billed, paid and overdue per
+  currency (`GET /companies|contacts/:id/balance`), the five most urgent unpaid invoices, and a link to the Invoices page
+  filtered to the customer (`/documents?companyId=|contactId=`). **Statement** makes a PDF for a period: opening
+  balance, every invoice and payment with the balance after it, what is left and overdue; preview, download
+  (`GET …/statement?from=&until=`) or email (`POST …/statement/email`, needs edit rights on the customer). A company is billed
+  for its deals, a person for their deals without a company. Someone who can't open all the customer's deals sees their
+  part and a note, and gets **no** statement (403 `INCOMPLETE`): it would tell the customer they owe less than they do.
 
 - **Attachments: virus scanning and S3 storage** (`lib/virusScan.ts`, `lib/s3.ts`): with `CLAMAV_HOST` set, every upload
   is streamed to ClamAV (clamd INSTREAM) after the permission check; a flagged file is refused (422, `file_blocked` in the
@@ -685,7 +699,7 @@ The earlier list is done (see section 2). Known follow-ups, collected from the p
 7. Payment reminders: they stop when an invoice is paid in the CRM — record bank payments promptly. WhatsApp uses one
    template language per workspace/page (no per-customer language choice yet); a booking
    cancellation needs its own approved template.
-8. Booking: no sync with Google/Outlook calendars (only CRM meetings block times); round-robin takes turns but doesn't
+8. Booking: meetings in Google/Outlook calendars don't block booking times (the calendar link only goes out of the CRM); round-robin takes turns but doesn't
    weigh people (e.g. "Rita gets twice as many").
 9. KHQR: confirm payments automatically through the Bakong Open API (needs a token from the NBC); scan a printed QR
    with a real bank app before relying on it.
