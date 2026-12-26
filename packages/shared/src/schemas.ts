@@ -463,9 +463,11 @@ export type KhqrSettings = z.infer<typeof khqrSettingsSchema>;
  */
 export const WA_REMINDER_FIELDS = ['name', 'number', 'amount', 'dueDate', 'link', 'company'] as const;
 export const WA_BOOKING_FIELDS = ['name', 'title', 'when', 'link', 'company'] as const;
+/** When the team cancels: the link leads to the booking page, to pick a new time. */
+export const WA_CANCEL_FIELDS = ['name', 'title', 'when', 'again', 'company'] as const;
 export const WA_FIELD_LABELS: Record<string, string> = {
   name: 'Customer name', number: 'Invoice number', amount: 'Amount due', dueDate: 'Due date', link: 'Link (pay / manage)',
-  company: 'Your company name', title: 'What was booked', when: 'Date and time',
+  company: 'Your company name', title: 'What was booked', when: 'Date and time', again: 'Link to book again',
 };
 const waTemplateSetting = <T extends readonly [string, ...string[]]>(fields: T) => z.object({
   channelId: idSchema.nullable().default(null),
@@ -475,6 +477,7 @@ const waTemplateSetting = <T extends readonly [string, ...string[]]>(fields: T) 
 }).refine((v) => !v.channelId || (v.name && v.language), { message: 'Pick an approved template', path: ['name'] });
 export const waReminderSchema = waTemplateSetting(WA_REMINDER_FIELDS);
 export const waBookingSchema = waTemplateSetting(WA_BOOKING_FIELDS);
+export const waCancelSchema = waTemplateSetting(WA_CANCEL_FIELDS);
 export type WaTemplateSetting = { channelId: number | null; name: string; language: string; params: string[] };
 
 /**
@@ -601,6 +604,8 @@ export const bookingPageSchema = z.object({
   active: z.boolean().default(true),
   /** Also confirm (and confirm moves) by WhatsApp through an approved template. */
   whatsapp: waBookingSchema.nullable().default(null),
+  /** Sent when the team cancels a booking. */
+  whatsappCancel: waCancelSchema.nullable().default(null),
 }).refine((v) => v.end > v.start, { message: 'Must be after the start', path: ['end'] })
   .refine((v) => v.hostId || v.hostIds?.length, { message: 'Pick who customers meet', path: ['hostIds'] })
   .transform(({ hostId, hostIds, ...v }) => ({ ...v, hostIds: [...new Set([...(hostId ? [hostId] : []), ...(hostIds ?? [])])] }));

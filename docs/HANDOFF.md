@@ -614,10 +614,12 @@ The research behind every decision is in this folder:
   message (delivery queue, retries, errors on the message). A reminder counts as sendable when WhatsApp can reach
   someone, even without an email; the invoice card shows "1 WhatsApp chat". If the channel is off or Meta withdrew the
   template, WhatsApp is skipped and the email still goes. Booking confirmations go on booking and on every move.
+  A second template per page (migration 0057, `booking_pages.whatsapp_cancel`) goes out when the **team** cancels, with a link
+  to book again; someone who cancels their own booking only gets the email.
   Because anyone can book, booking messages go **only to the number typed on the booking form** (never to the saved
   numbers of a contact matched by email), at most **3 a day per number** and **100 bookings with a phone a day per
   workspace** (`BOOKING_WA_PER_NUMBER`, `BOOKING_WA_PER_WORKSPACE` in `routes/booking.ts`); over a limit, the booking
-  and its email still go, without WhatsApp. Moves made by the team aren't limited.
+  and its email still go, without WhatsApp. Moves and cancellations made by the team aren't limited.
 
 - **Installable app (PWA)** (`apps/web/public/manifest.webmanifest`, `sw.js`, `offline.html`, `lib/install.ts`):
   add to the home screen (Android, iPhone via Safari → Share → Add to Home Screen) or install on desktop Chrome/Edge;
@@ -681,7 +683,8 @@ The earlier list is done (see section 2). Known follow-ups, collected from the p
    platforms' limits (Telegram ~30 messages/second per bot; WhatsApp tiers by number quality) and the SMTP provider's
    bulk-mail rules (SPF/DKIM/DMARC for the sending domain).
 7. Payment reminders: they stop when an invoice is paid in the CRM — record bank payments promptly. WhatsApp uses one
-   template language per workspace/page (no per-customer language choice yet); cancellations aren't sent on WhatsApp.
+   template language per workspace/page (no per-customer language choice yet); a booking
+   cancellation needs its own approved template.
 8. Booking: no sync with Google/Outlook calendars (only CRM meetings block times); round-robin takes turns but doesn't
    weigh people (e.g. "Rita gets twice as many").
 9. KHQR: confirm payments automatically through the Bakong Open API (needs a token from the NBC); scan a printed QR

@@ -10,9 +10,9 @@ interface Template { name: string; language: string; category: string; header: s
  * "Also send on WhatsApp": a WhatsApp channel, one of its approved templates, and what fills each {{n}} blank, with a
  * preview. `value` null (or no channel) = off.
  */
-export function WhatsAppTemplateField({ id, value, onChange, fields, samples, error }: {
+export function WhatsAppTemplateField({ id, value, onChange, fields, samples, error, label = 'Also on WhatsApp', hint = 'To the customer’s WhatsApp chat, or the phone number on their contact. WhatsApp only allows approved templates here.' }: {
   id: string; value: WaTemplateSetting | null; onChange: (v: WaTemplateSetting | null) => void;
-  fields: readonly string[]; samples: Record<string, string>; error?: string;
+  fields: readonly string[]; samples: Record<string, string>; error?: string; label?: string; hint?: string;
 }) {
   const channels = useQuery({ queryKey: ['channels'], queryFn: () => api.get<{ data: Channel[] }>('/channels') });
   const wa = (channels.data?.data ?? []).filter((c) => c.kind === 'whatsapp');
@@ -28,7 +28,7 @@ export function WhatsAppTemplateField({ id, value, onChange, fields, samples, er
   if (!wa.length) return <p className="text-xs text-muted">To also send on WhatsApp, connect a WhatsApp number in Settings → Channels.</p>;
   return (
     <div className="space-y-3">
-      <Field label="Also on WhatsApp" htmlFor={`${id}-ch`} hint="To the customer’s WhatsApp chat, or the phone number on their contact. WhatsApp only allows approved templates here.">
+      <Field label={label} htmlFor={`${id}-ch`} hint={hint}>
         <Select id={`${id}-ch`} value={channelId ?? ''} onChange={(e) => onChange(e.target.value ? { channelId: Number(e.target.value), name: '', language: '', params: [] } : null)}>
           <option value="">Don’t send on WhatsApp</option>
           {wa.map((c) => <option key={c.id} value={c.id} disabled={c.status !== 'active'}>{c.name}{c.status !== 'active' ? ' (disabled)' : ''}</option>)}
