@@ -27,8 +27,9 @@ export function useListParams(defaults: { sort: string; pageSize?: number }) {
   const pageSize = Number(get('pageSize')) || defaults.pageSize || 25;
   const sort = get('sort') || defaults.sort;
   const params: Record<string, string> = {};
-  // `view` and `cols` are for the page only (not sent to the API; `cols` is still saved with saved views).
-  sp.forEach((v, k) => { if (!['view', 'cols'].includes(k)) params[k] = v; });
+  // For the page only, not sent to the API: `view`, `cols` (both saved with saved views) and `stage` (which stage the
+  // board shows on a phone).
+  sp.forEach((v, k) => { if (!['view', 'cols', 'stage'].includes(k)) params[k] = v; });
   return { sp, get, set, page, pageSize, sort, params: { ...params, page: String(page), pageSize: String(pageSize), sort } };
 }
 

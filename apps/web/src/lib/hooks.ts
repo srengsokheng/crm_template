@@ -84,13 +84,13 @@ export function useLocalStorage<T>(key: string, initial: T): [T, (v: T) => void]
 }
 
 /**
- * For a menu that scrolls sideways on phones: put the returned ref on it, and the entry with `aria-current` is scrolled
- * into view when `current` changes. Only the menu moves, never the page.
+ * For a menu or tab bar that scrolls sideways on phones: put the returned ref on it, and the entry with `aria-current`
+ * (or the selected tab) is scrolled into view when `current` changes. Only the menu moves, never the page.
  */
 export function useCurrentInView<T extends HTMLElement>(current: unknown) {
   const ref = useRef<T>(null);
   useEffect(() => {
-    const menu = ref.current; const item = menu?.querySelector<HTMLElement>('[aria-current]');
+    const menu = ref.current; const item = menu?.querySelector<HTMLElement>('[aria-current], [aria-selected="true"]');
     if (!menu || !item) return;
     const m = menu.getBoundingClientRect(); const i = item.getBoundingClientRect();
     menu.scrollLeft += i.left - m.left - (m.width - i.width) / 2;
