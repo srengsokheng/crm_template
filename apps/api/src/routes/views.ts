@@ -5,10 +5,11 @@
  * their role.
  */
 import type { FastifyInstance } from 'fastify';
-import { savedViewSchema, savedViewUpdateSchema, SAVED_VIEW_ENTITIES } from '@crm/shared';
+import { parseFilters, savedViewSchema, savedViewUpdateSchema, SAVED_VIEW_ENTITIES } from '@crm/shared';
 import { q, q1, sql } from '../db/index.ts';
 import type { Ctx } from '../lib/context.ts';
 import { badRequest, forbidden, notFound } from '../lib/errors.ts';
+import { hiddenCustomKeys } from '../lib/fieldAccess.ts';
 import { ctxOf } from '../lib/http.ts';
 import { requireAny } from '../lib/permissions.ts';
 import { camel } from '../lib/records.ts';
@@ -35,7 +36,10 @@ export async function viewRoutes(app: FastifyInstance) {
     const rows = await q<ViewRow>(sql`SELECT id, owner_id, entity_type, name, query, created_at FROM saved_views
       WHERE workspace_id = ${ctx.workspaceId} AND entity_type = ${entity} AND (owner_id = ${ctx.userId} OR owner_id IS NULL)
       ORDER BY owner_id IS NOT NULL, lower(name), id`);
-    return { data: rows.map(shape), canShare: ctx.isAdmin };
+    // A view that asks about a field hidden from this person isn't listed: it would give the field away, and can't open.
+    const hidden = hiddenCustomKeys(ctx, entity!);
+    const usable = rows.filter((r) => !parseFilters(r.query.filter).some((f) => hidden.some((k) => f.key === `custom.${k}`)));
+    return { data: usable.map(shape), canShare: ctx.isAdmin };
   });
 
   app.post('/views', async (req, reply) => {

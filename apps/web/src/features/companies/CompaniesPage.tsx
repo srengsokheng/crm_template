@@ -12,6 +12,7 @@ import { DataTable, Pagination, type Column } from '../../components/ui/DataTabl
 import { useCreate } from '../../app/create.tsx';
 import { SavedViews } from '../records/SavedViews.tsx';
 import { columnChoice, ExportLink, BulkBar, FilterSelect, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
+import { RecordFilters } from '../records/RecordFilters.tsx';
 
 interface Row { id: number; name: string; typeId: number | null; industryId: number | null; website: string | null; phone: string | null; ownerName: string | null; contactsCount: number; openDealsCount: number; createdAt: string }
 
@@ -52,6 +53,7 @@ export function CompaniesPage() {
         <FilterSelect label="Owner" value={lp.get('ownerId')} onChange={(v) => lp.set({ ownerId: v })} options={[{ value: 'me', label: 'Me' }]} />
         <FilterSelect label="Type" value={lp.get('typeId')} onChange={(v) => lp.set({ typeId: v })} options={types.map((t) => ({ value: String(t.id), label: t.label }))} />
         <FilterSelect label="Industry" value={lp.get('industryId')} onChange={(v) => lp.set({ industryId: v })} options={industries.map((t) => ({ value: String(t.id), label: t.label }))} />
+        <RecordFilters entity="company" value={lp.get('filter')} onChange={(v) => lp.set({ filter: v })} />
       </Toolbar>
       <BulkBar entityPath="companies" selected={selected} clear={() => setSelected(new Set())} canDelete={can('company', 'delete')} canEdit={can('company', 'edit')} />
       <DataTable columns={colChoice.visible} rows={q.data?.data ?? []} loading={q.isLoading} error={q.error ? errorMessage(q.error) : null} onRetry={() => q.refetch()}

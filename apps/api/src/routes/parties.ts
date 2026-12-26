@@ -11,6 +11,7 @@ import { findDuplicates, loadMethods, replaceMethods } from '../lib/contactMetho
 import { loadDefs, mergeCustom, assertRequired } from '../lib/customFields.ts';
 import { ctxOf } from '../lib/http.ts';
 import { likeTerm, qs, runList, type ListSpec } from '../lib/list.ts';
+import { recordFilters } from '../lib/recordFilters.ts';
 import { assertOnRecord, pipelineAllowed, requireAny, scopeWhere } from '../lib/permissions.ts';
 import { assertMembers, assertRefs, camel, camelAll, getActive, insertRow, pickColumns, updateRow } from '../lib/records.ts';
 import { parse } from '../lib/validate.ts';
@@ -179,7 +180,7 @@ export async function partyRoutes(app: FastifyInstance) {
       from: sql`contacts c LEFT JOIN companies co ON co.id = c.primary_company_id LEFT JOIN users u ON u.id = c.owner_id`,
       where: [
         sql`c.workspace_id = ${ctx.workspaceId}`, sql`c.deleted_at IS NULL`, scopeWhere(ctx, 'contact', 'view', 'c'),
-        owner ? sql`c.owner_id = ${owner}` : null,
+        owner ? sql`c.owner_id = ${owner}` : null, await recordFilters(ctx, 'contact', 'c', query.filter),
         qs.id(query.typeId) ? sql`c.type_id = ${qs.id(query.typeId)}` : null,
         qs.id(query.companyId) ? sql`EXISTS (SELECT 1 FROM contact_companies cc WHERE cc.contact_id = c.id AND cc.company_id = ${qs.id(query.companyId)})` : null,
         qs.date(query.createdFrom) ? sql`c.created_at >= ${qs.date(query.createdFrom)}::date` : null,
@@ -246,7 +247,7 @@ export async function partyRoutes(app: FastifyInstance) {
       from: sql`companies co LEFT JOIN users u ON u.id = co.owner_id`,
       where: [
         sql`co.workspace_id = ${ctx.workspaceId}`, sql`co.deleted_at IS NULL`, scopeWhere(ctx, 'company', 'view', 'co'),
-        owner ? sql`co.owner_id = ${owner}` : null,
+        owner ? sql`co.owner_id = ${owner}` : null, await recordFilters(ctx, 'company', 'co', query.filter),
         qs.id(query.typeId) ? sql`co.type_id = ${qs.id(query.typeId)}` : null,
         qs.id(query.industryId) ? sql`co.industry_id = ${qs.id(query.industryId)}` : null,
       ],

@@ -29,6 +29,7 @@ See them all, in every state, at **`/dev/components`** (sign in; not in the menu
 | Choices | `RadioGroup` (pick one, with hints), `Switch` (takes effect at once), `Checkbox` (saved with the form) | From `components/ui/controls.tsx`. |
 | Switching views | `Tabs` (underline: what a page/card shows), `Segmented` (compact either/or in a toolbar) | Both are ARIA tabs with arrow-key movement; don't hand-build tab bars. When a page's many options would take several lines on a phone, show a `FilterSelect` there instead (`DocumentsPage`). |
 | Record lists (paged) | `DataTable` + `Pagination` + `useListParams` | Filters, sort and page live in the URL. `href` makes the first column a real link. |
+| Filters on a record list | `FilterSelect` for the one or two used all the time, `RecordFilters` for any field | The filters that are on show as chips that can be changed or removed. |
 | Feeds and secondary lists | `FeedList` + `useFeed` | Newest first, "Load more", never silently cut off. See §3. |
 | Cards / sections | `Card` (`title`, `actions`) | One card per topic; `padded={false}` for lists inside. |
 | States | `Skeleton`, `EmptyState`, `ErrorState`, `Spinner` | See §5. `EmptyState main` when it is all the page shows (its title becomes the `h1`). |
