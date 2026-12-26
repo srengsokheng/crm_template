@@ -233,6 +233,8 @@ export const targetsUpdateSchema = z.object({
   month: targetMonthSchema,
   targets: z.array(z.object({ userId: z.union([idSchema, z.null()]), amount: z.union([moneySchema.refine((v) => Number(v) > 0, 'Must be more than 0'), z.null()]) })).max(500),
 });
+/** Your calendar link: also tasks, emails and deadlines? */
+export const calendarLinkSchema = z.object({ tasks: z.boolean() });
 export const noteCreateSchema = z.object({
   entityType: z.enum(RECORD_TYPES), entityId: idSchema, body: trimmed(10000).min(1, 'Required'), isPinned: z.boolean().optional(),
 });

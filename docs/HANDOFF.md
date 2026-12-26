@@ -515,6 +515,15 @@ The research behind every decision is in this folder:
   opened/accepted, reminders…) with a link into the CRM. "Turn off" unlinks; blocking the bot unlinks automatically.
   The e2e server now talks to a fake Bot API (`TELEGRAM_API_URL` in playwright.config.ts), never to Telegram.
 
+- **Calendar link** (migration 0056, `routes/calendarLink.ts`, `CalendarLinkCard.tsx`): Settings → Your account → Calendar
+  link makes a private address (`/api/v1/public/calendar/<token>.ics`; token stored hashed + encrypted) that Google
+  Calendar, Outlook and Apple Calendar read: the person's own meetings and calls, a month back to a year ahead, and if
+  they want also tasks, emails and deadlines (shown as free time). Read only: changes are made in the CRM. Each reading
+  uses the person's rights at that moment, and names only records they may open. "New link" ends the old one; turning
+  someone's access off deletes it. The card says when an app last read it. The address must be reachable from the
+  internet for Google and Outlook, and they decide how often they look (usually a few times a day). Not the other way
+  round: what is in someone's Google calendar doesn't block booking times.
+
 - **Recurring invoices** (migration 0034, `routes/recurring.ts`): "Repeat…" on an invoice → every 1/2/3/6/12 months
   from a start date, forever or N times; each new invoice is a **draft** to check or **sent by email** (PDF, customer
   link). Dates keep the start day (short months use their last day). The worker (every 10 minutes) catches up missed
@@ -828,7 +837,7 @@ server (`docs/DEPLOY.md`). The secrets are encrypted with `SECRETS_KEY`; if that
 - Duplicate hints show only records the person may see. Automation rules and roles are for admins only.
 - Opening a chat marks it as read for the team only if you may answer in it.
 - An invitation link alone never opens an account that already exists: whoever invited them has the link too.
-- Turning someone's access off also ends their Telegram notifications.
+- Turning someone's access off also ends their Telegram notifications and their calendar link.
 - Ids kept in a JSON setting (automation rules, WhatsApp notices) have no foreign key: check them when saving and when using them.
 - Values PostgreSQL refuses (class 22: a zero byte, a number that is too big) answer 400 and don't count as server errors.
 

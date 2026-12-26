@@ -294,6 +294,7 @@ export async function settingsRoutes(app: FastifyInstance) {
       await q(sql`DELETE FROM sessions WHERE user_id = ${userId} AND workspace_id = ${ctx.workspaceId}`);
       await q(sql`DELETE FROM user_telegram WHERE user_id = ${userId} AND workspace_id = ${ctx.workspaceId}`);
       await q(sql`DELETE FROM telegram_link_codes WHERE user_id = ${userId} AND workspace_id = ${ctx.workspaceId}`);
+      await q(sql`DELETE FROM calendar_links WHERE user_id = ${userId} AND workspace_id = ${ctx.workspaceId}`);
     }
     return camel(row);
   });

@@ -5,6 +5,7 @@ import { api, ApiError, errorMessage } from '../../lib/api.ts';
 import { useMe } from '../../lib/hooks.ts';
 import { Button, Card, Field, Input, Select, Skeleton } from '../../components/ui/primitives.tsx';
 import { relative } from '../../lib/format.ts';
+import { CalendarLinkCard } from './CalendarLinkCard.tsx';
 import { TelegramAlertsCard } from './TelegramAlertsCard.tsx';
 import { InstallAppCard } from './InstallAppCard.tsx';
 import { TwoStepCard } from './TwoStepCard.tsx';
@@ -22,6 +23,7 @@ export function AccountSettings() {
       <TwoStepCard email={me.user.email} />
       <SessionsCard />
       <TelegramAlertsCard />
+      <CalendarLinkCard />
       <InstallAppCard />
     </div>
   );

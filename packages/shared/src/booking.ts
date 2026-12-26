@@ -53,12 +53,36 @@ export function dateIn(iso: string | Date, tz: string): string {
   return `${l.y}-${String(l.m).padStart(2, '0')}-${String(l.d).padStart(2, '0')}`;
 }
 
-/** A calendar file (.ics) for one booked meeting. */
-export function icsEvent(o: { uid: string; start: Date; end: Date; title: string; description: string; location: string; status?: 'CONFIRMED' | 'CANCELLED'; sequence?: number }): string {
-  const f = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-  const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
-  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Acme CRM//Booking//EN', `METHOD:${o.status === 'CANCELLED' ? 'CANCEL' : 'PUBLISH'}`, 'BEGIN:VEVENT',
-    `UID:${o.uid}`, `SEQUENCE:${o.sequence ?? 0}`, `DTSTAMP:${f(new Date())}`, `DTSTART:${f(o.start)}`, `DTEND:${f(o.end)}`, `SUMMARY:${esc(o.title)}`,
-    `DESCRIPTION:${esc(o.description)}`, `LOCATION:${esc(o.location)}`, `STATUS:${o.status ?? 'CONFIRMED'}`,
-    'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
+export interface IcsEvent {
+  uid: string; start: Date; end: Date; title: string; description: string; location: string;
+  /** When it last changed (now, if left out). */
+  changed?: Date;
+  /** Doesn't make the person busy at that time. */
+  free?: boolean;
 }
+const icsTime = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+// eslint-disable-next-line no-control-regex
+const icsText = (s: string) => s.replace(/\r\n?/g, '\n').replace(/[\x00-\x09\x0b-\x1f\x7f]/g, ' ').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+/** Lines may be 75 bytes long; the rest goes on the next line, after a space. Never cuts a letter in two. */
+function icsFold(line: string): string {
+  let out = '', size = 0;
+  for (const ch of line) {
+    const c = ch.codePointAt(0)!, bytes = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+    if (size + bytes > 75) { out += '\r\n '; size = 1; }
+    out += ch; size += bytes;
+  }
+  return out;
+}
+const icsFile = (head: string[], events: string[][]) => ['BEGIN:VCALENDAR', 'VERSION:2.0', ...head, ...events.flatMap((e) => ['BEGIN:VEVENT', ...e, 'END:VEVENT']), 'END:VCALENDAR', ''].map(icsFold).join('\r\n');
+const icsFields = (e: IcsEvent) => [`DTSTAMP:${icsTime(e.changed ?? new Date())}`, `DTSTART:${icsTime(e.start)}`, `DTEND:${icsTime(e.end)}`, `SUMMARY:${icsText(e.title)}`,
+  `DESCRIPTION:${icsText(e.description)}`, `LOCATION:${icsText(e.location)}`];
+
+/** A calendar file (.ics) for one booked meeting. */
+export const icsEvent = (o: IcsEvent & { status?: 'CONFIRMED' | 'CANCELLED'; sequence?: number }) => icsFile(
+  ['PRODID:-//Acme CRM//Booking//EN', `METHOD:${o.status === 'CANCELLED' ? 'CANCEL' : 'PUBLISH'}`],
+  [[`UID:${o.uid}`, `SEQUENCE:${o.sequence ?? 0}`, ...icsFields(o), `STATUS:${o.status ?? 'CONFIRMED'}`]]);
+
+/** A whole calendar that apps read again and again (they are asked to do so every hour; most take longer). */
+export const icsCalendar = (name: string, events: IcsEvent[]) => icsFile(
+  ['PRODID:-//Acme CRM//Calendar//EN', 'METHOD:PUBLISH', `X-WR-CALNAME:${icsText(name)}`, 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'],
+  events.map((e) => [`UID:${e.uid}`, ...icsFields(e), `TRANSP:${e.free ? 'TRANSPARENT' : 'OPAQUE'}`]));

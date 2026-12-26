@@ -12,6 +12,7 @@ import { duplicateRoutes } from './duplicates.ts';
 import { importRoutes } from './imports.ts';
 import { inboxRoutes } from './inbox.ts';
 import { channelRoutes } from './channels.ts';
+import { calendarLinkRoutes, publicCalendarRoutes } from './calendarLink.ts';
 import { publicChannelRoutes } from './publicChannels.ts';
 import { metaHookRoutes } from './metaHooks.ts';
 import { callRoutes } from './calls.ts';
@@ -67,6 +68,8 @@ export async function registerRoutes(app: FastifyInstance) {
   await app.register(targetRoutes);
   await app.register(publicDocumentRoutes);
   await app.register(accountTelegramRoutes);
+  await app.register(calendarLinkRoutes);
+  await app.register(publicCalendarRoutes);
   await app.register(recurringRoutes);
   await app.register(broadcastRoutes);
   await app.register(publicUnsubscribeRoutes);
