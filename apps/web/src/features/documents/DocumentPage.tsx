@@ -47,6 +47,7 @@ export function DocumentPage() {
     await qc.invalidateQueries({ queryKey: ['documents', d.dealId] });
     await qc.invalidateQueries({ queryKey: ['timeline', 'deal', d.dealId] }); // the deal's history lists document events
     await qc.invalidateQueries({ queryKey: ['documents-list'] });
+    await qc.invalidateQueries({ queryKey: ['balance'] }); // what the customer owes, on their page
   };
   const overdue = d.kind === 'invoice' && d.status === 'sent' && !!d.dueDate && d.dueDate < new Date().toISOString().slice(0, 10);
 

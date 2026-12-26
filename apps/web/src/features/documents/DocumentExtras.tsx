@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { ChevronDown, Download, ExternalLink, Mail, Plus, Trash2, X } from 'lucide-react';
+import { ChevronDown, Download, ExternalLink, Mail, Plus, Trash2 } from 'lucide-react';
 import { moneyCompare } from '@crm/shared';
 import { api, ApiError, errorMessage } from '../../lib/api.ts';
 import { money } from '../../lib/format.ts';
 import { useMe } from '../../lib/hooks.ts';
-import { Button, Card, Checkbox, Field, IconButton, Input, Textarea } from '../../components/ui/primitives.tsx';
+import { Button, Card, Checkbox, Field, IconButton, Input } from '../../components/ui/primitives.tsx';
 import { ConfirmDialog, Dialog, Menu } from '../../components/ui/overlays.tsx';
 import { dateOnly, docTitle, kindLabel, type DocFull, type Payment } from './common.tsx';
+import { MailDialog } from './MailDialog.tsx';
 
 const today = () => {
   const d = new Date();
@@ -100,55 +101,19 @@ export function PaymentDialog({ doc, open, onOpenChange, onSaved, onEmailReceipt
 export function EmailDialog({ doc, receipt, open, onOpenChange, onSent }: { doc: DocFull; receipt?: Payment; open: boolean; onOpenChange: (v: boolean) => void; onSent: () => Promise<void> }) {
   const { data: me } = useMe();
   const label = kindLabel(doc.kind).toLowerCase();
-  // A receipt goes to whoever got the invoice.
-  const [to, setTo] = useState<string[]>(receipt && doc.emailTo?.length ? doc.emailTo.slice(0, 5) : doc.suggestedRecipients.slice(0, 1));
-  const [draftAddr, setDraftAddr] = useState('');
-  const [subject, setSubject] = useState(`${receipt ? `Receipt ${receipt.receiptNo}` : `${kindLabel(doc.kind)}${doc.number ? ` ${doc.number}` : ''}`} from ${me?.workspace.name ?? 'us'}`);
-  const [message, setMessage] = useState(`Hello${doc.billToName ? ` ${doc.billToName}` : ''},\n\n${receipt ? `Thank you for your payment of ${money(receipt.amount, doc.currency)} for invoice ${doc.number}. The receipt is attached.`
-    : `Please find our ${label} attached.${doc.kind === 'invoice' && doc.dueDate ? ` Payment is due by ${dateOnly(doc.dueDate)}.` : ''}`}\n\nKind regards,\n${me?.user.name ?? ''}`);
-  const [busy, setBusy] = useState(false);
-  const add = (v: string) => {
-    const e = v.trim().replace(/[,;]$/, '');
-    if (e && !to.includes(e) && to.length < 5) setTo([...to, e]);
-    setDraftAddr('');
-  };
-  const send = async () => {
-    const all = draftAddr.trim() ? [...to, draftAddr.trim()] : to;
-    setBusy(true);
-    try {
-      const r = await api.post<{ number?: string }>(receipt ? `/documents/${doc.id}/payments/${receipt.id}/email` : `/documents/${doc.id}/email`, { to: all, subject, message });
-      await onSent();
-      toast.success(`${receipt ? `Receipt ${receipt.receiptNo}` : `${kindLabel(doc.kind)} ${r.number}`} emailed to ${all.join(', ')}`);
-      onOpenChange(false);
-    } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); }
-  };
-  const suggestions = doc.suggestedRecipients.filter((s) => !to.includes(s));
+  const what = receipt ? `Receipt ${receipt.receiptNo}` : `${kindLabel(doc.kind)}${doc.number ? ` ${doc.number}` : ''}`;
+  const text = receipt ? `Thank you for your payment of ${money(receipt.amount, doc.currency)} for invoice ${doc.number}. The receipt is attached.`
+    : `Please find our ${label} attached.${doc.kind === 'invoice' && doc.dueDate ? ` Payment is due by ${dateOnly(doc.dueDate)}.` : ''}`;
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} size="lg" title={`Email ${receipt ? `receipt ${receipt.receiptNo}` : docTitle(doc)}`}
-      description={doc.status === 'draft' ? `Sending gives the ${label} its number and marks it as sent.` : `The PDF is attached. Replies go to ${me?.user.email ?? 'you'}.`}
-      footer={<><Button onClick={() => onOpenChange(false)}>Cancel</Button><Button variant="primary" loading={busy} disabled={!to.length && !draftAddr.trim()} onClick={send}>Send email</Button></>}>
-      <div className="space-y-3">
-        <Field label="To" htmlFor="mail-to" hint="Up to 5 addresses. Press Enter after each.">
-          <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-[var(--radius-control)] border border-base px-2 py-1">
-            {to.map((t) => (
-              <span key={t} className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-2)] py-0.5 pl-2.5 pr-1 text-xs">
-                {t}<button type="button" aria-label={`Remove ${t}`} className="rounded-full p-0.5 hover:bg-[var(--border)]" onClick={() => setTo(to.filter((x) => x !== t))}><X className="size-3" /></button>
-              </span>
-            ))}
-            <input id="mail-to" type="email" className="min-w-[10rem] flex-1 bg-transparent py-1 text-sm outline-none" value={draftAddr} placeholder={to.length ? '' : 'name@company.com'}
-              onChange={(e) => setDraftAddr(e.target.value)} onBlur={() => draftAddr && add(draftAddr)}
-              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',' || e.key === ';') { e.preventDefault(); add(draftAddr); } else if (e.key === 'Backspace' && !draftAddr) setTo(to.slice(0, -1)); }} />
-          </div>
-        </Field>
-        {suggestions.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">From this deal:
-            {suggestions.map((s) => <button key={s} type="button" className="rounded-full border border-base px-2 py-0.5 hover:bg-[var(--surface-2)]" onClick={() => add(s)}>+ {s}</button>)}
-          </div>
-        )}
-        <Field label="Subject" htmlFor="mail-subject"><Input id="mail-subject" value={subject} onChange={(e) => setSubject(e.target.value)} /></Field>
-        <Field label="Message" htmlFor="mail-message"><Textarea id="mail-message" rows={7} value={message} onChange={(e) => setMessage(e.target.value)} /></Field>
-        <p className="text-xs text-muted">Attachment: {receipt ? `Receipt ${receipt.receiptNo}` : doc.number ?? kindLabel(doc.kind)}.pdf</p>
-      </div>
-    </Dialog>
+    <MailDialog open={open} onOpenChange={onOpenChange} title={`Email ${receipt ? `receipt ${receipt.receiptNo}` : docTitle(doc)}`}
+      description={doc.status === 'draft' ? `Sending gives the ${label} its number and marks it as sent.` : undefined}
+      // A receipt goes to whoever got the invoice.
+      to={receipt && doc.emailTo?.length ? doc.emailTo : doc.suggestedRecipients.slice(0, 1)} suggestions={doc.suggestedRecipients} suggestedFrom="From this deal:"
+      subject={`${what} from ${me?.workspace.name ?? 'us'}`} greeting={doc.billToName} text={text} attachment={`${receipt ? what : doc.number ?? kindLabel(doc.kind)}.pdf`}
+      onSend={async (mail) => {
+        const r = await api.post<{ number?: string }>(receipt ? `/documents/${doc.id}/payments/${receipt.id}/email` : `/documents/${doc.id}/email`, mail);
+        await onSent();
+        return receipt ? what : `${kindLabel(doc.kind)} ${r.number}`;
+      }} />
   );
 }

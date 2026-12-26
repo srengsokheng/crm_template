@@ -15,6 +15,7 @@ import { AddressEditor, addressPayload, DictSelect, formatAddress, MethodsEditor
 import { CustomFieldsRows, EditRow, RecordError, RecordShell, RecordSkeleton, useDeleteWithUndo } from '../records/record.tsx';
 import { MethodsView } from '../records/MethodsView.tsx';
 import { RelatedDeals, type RelatedDeal } from '../records/RelatedDeals.tsx';
+import { CustomerBalance } from '../documents/CustomerBalance.tsx';
 import { Timeline } from '../records/Timeline.tsx';
 import { Attachments } from '../records/Attachments.tsx';
 import { LinkedConversations } from '../inbox/LinkedConversations.tsx';
@@ -92,6 +93,7 @@ export function ContactDetail() {
         <RelatedDeals deals={c.deals} total={c.dealsTotal} filter={{ contactId: id }} onAdd={can('deal', 'create') ? () => create.open('deal', { contacts: [{ id, label: name }], stay: true }) : undefined} />
         <LinkedConversations contactId={id} />
         <ContactBroadcasts contactId={id} />
+        {can('deal', 'view') && <CustomerBalance party="contact" id={id} name={name} />}
         <Attachments entityType="contact" entityId={id} canEdit={edit} />
       </>}
       right={<>{editing && <ContactForm open record={c} onClose={() => setEditing(false)} />}<Timeline type="contact" id={id} /></>} />

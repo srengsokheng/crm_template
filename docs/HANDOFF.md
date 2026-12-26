@@ -226,6 +226,15 @@ The research behind every decision is in this folder:
   (suggested: the deal's contact/company emails), Reply-To the sender, From the workspace sender name; emailing a draft
   issues it first. Money arithmetic via `moneyMinus` / `moneyCompare` in shared `money.ts`.
 
+- **Customer balance and statement** (`routes/statements.ts`, `lib/statementPdf.ts`, `lib/billing.ts`; no migration):
+  company and contact pages show an **Invoices** card once something was billed: owed, billed, paid and overdue per
+  currency (`GET /companies|contacts/:id/balance`), the five most urgent unpaid invoices, and a link to the Invoices page
+  filtered to the customer (`/documents?companyId=|contactId=`). **Statement** makes a PDF for a period: opening
+  balance, every invoice and payment with the balance after it, what is left and overdue; preview, download
+  (`GET …/statement?from=&until=`) or email (`POST …/statement/email`, needs edit rights on the customer). A company is billed
+  for its deals, a person for their deals without a company. Someone who can't open all the customer's deals sees their
+  part and a note, and gets **no** statement (403 `INCOMPLETE`): it would tell the customer they owe less than they do.
+
 - **Attachments: virus scanning and S3 storage** (`lib/virusScan.ts`, `lib/s3.ts`): with `CLAMAV_HOST` set, every upload
   is streamed to ClamAV (clamd INSTREAM) after the permission check; a flagged file is refused (422, `file_blocked` in the
   record history) and an unreachable scanner refuses uploads (503, fail closed). `FILES_STORAGE=s3` stores attachments in
