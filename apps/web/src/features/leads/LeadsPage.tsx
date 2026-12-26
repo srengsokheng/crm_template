@@ -15,6 +15,7 @@ import { StageBadge } from '../../components/ui/StageBadge.tsx';
 import { useCreate } from '../../app/create.tsx';
 import { SavedViews } from '../records/SavedViews.tsx';
 import { columnChoice, ExportLink, BulkBar, FilterSelect, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
+import { RecordFilters } from '../records/RecordFilters.tsx';
 import { Board, useBoardMore, type BoardCard, type BoardStat } from '../deals/Board.tsx';
 import { useStageMove } from '../deals/useStageMove.tsx';
 
@@ -36,7 +37,7 @@ export function LeadsPage() {
   const lp = useListParams({ sort: '-createdAt' });
   const view = (lp.get('view') || 'board') as 'board' | 'list';
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  const baseFilters = { q: lp.get('q'), ownerId: lp.get('ownerId'), sourceId: lp.get('sourceId') };
+  const baseFilters = { q: lp.get('q'), ownerId: lp.get('ownerId'), sourceId: lp.get('sourceId'), filter: lp.get('filter') };
   const boardMore = useBoardMore(baseFilters);
   const filters = { ...baseFilters, more: boardMore.more };
   const boardKey = ['leads-board', filters];
@@ -80,6 +81,7 @@ export function LeadsPage() {
         <FilterSelect label="Owner" value={lp.get('ownerId')} onChange={(v) => lp.set({ ownerId: v })} options={[{ value: 'me', label: 'Me' }]} />
         <FilterSelect label="Source" value={lp.get('sourceId')} onChange={(v) => lp.set({ sourceId: v })} options={sources.map((s) => ({ value: String(s.id), label: s.label }))} />
         <FilterSelect label="Score" value={lp.get('tier')} onChange={(v) => lp.set({ tier: v })} options={LEAD_TIERS.map((t) => ({ value: t, label: `${LEAD_TIER_LABEL[t]} (${LEAD_TIER_MIN[t]}+)` }))} />
+        <RecordFilters entity="lead" value={lp.get('filter')} onChange={(v) => lp.set({ filter: v })} />
       </Toolbar>
       {view === 'board' ? (
         board.isLoading || !pipeline ? <div className="flex gap-3">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-96 w-[17rem]" />)}</div>

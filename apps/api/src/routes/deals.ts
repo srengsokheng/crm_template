@@ -17,6 +17,7 @@ import { assertMembers, assertRefs, camel, camelAll, getActive, insertRow, pickC
 import { getStage, recordStageChange, resolvePipelineStage, stageOfKind, type MoveInput, type StageRow } from '../lib/stages.ts';
 import { parse } from '../lib/validate.ts';
 import { exportCsv } from '../lib/exportList.ts';
+import { recordFilters } from '../lib/recordFilters.ts';
 import { assertCanChange, assertCreateFields, changedCustomKeys, fieldRule, fieldsFromChanges } from '../lib/fieldAccess.ts';
 import { dealInBase } from '../lib/currency.ts';
 
@@ -219,7 +220,7 @@ export async function dealRoutes(app: FastifyInstance) {
     requireAny(ctx, 'deal', 'view');
     const query = parse(listQuerySchema, req.query);
     const spec: ListSpec = {
-      select: DEAL_SELECT, from: DEAL_FROM, where: dealFilters(ctx, query), search: dealSearch,
+      select: DEAL_SELECT, from: DEAL_FROM, where: [...dealFilters(ctx, query), await recordFilters(ctx, 'deal', 'd', query.filter)], search: dealSearch,
       sorts: { title: 'lower(d.title)', amount: 'd.amount', stage: 's.sort', owner: 'u.name', company: 'lower(co.name)', expectedCloseDate: 'd.expected_close_date', createdAt: 'd.created_at', updatedAt: 'd.updated_at' },
       defaultSort: '-createdAt',
       aggregates: sql`coalesce(sum(${dealInBase(ctx)}), 0)::text AS amount_sum`,
@@ -241,7 +242,7 @@ export async function dealRoutes(app: FastifyInstance) {
     const query = req.query as Record<string, string>;
     const pipelineId = qs.id(query.pipelineId) ?? (await resolvePipelineStage(pool, ctx, 'deal')).pipeline_id;
     const { limit, stageIds, limits } = boardLimits(query);
-    const where = [...dealFilters(ctx, { ...query, pipelineId: String(pipelineId) }), query.q ? dealSearch(query.q) : null].filter(Boolean);
+    const where = [...dealFilters(ctx, { ...query, pipelineId: String(pipelineId) }), await recordFilters(ctx, 'deal', 'd', query.filter), query.q ? dealSearch(query.q) : null].filter(Boolean);
     const stats = await q<{ stage_id: number; count: number; sum: string }>(sql`SELECT d.stage_id, count(*)::int AS count, coalesce(sum(${dealInBase(ctx)}),0)::text AS sum
       FROM ${DEAL_FROM} WHERE ${and(where)} GROUP BY d.stage_id`);
     const rows = await q(sql`SELECT * FROM (

@@ -23,7 +23,7 @@ import { showTgUserTyping } from '../inbox/telegramUser.ts';
 import { preview, type ChannelRow } from '../inbox/store.ts';
 import { notifiedNames } from './chatComments.ts';
 import { createContact } from './parties.ts';
-import { readerTimeZone } from './timeline.ts';
+import { readerTimeZone } from '../lib/readerTime.ts';
 
 type IdParams = { Params: { id: string } };
 
