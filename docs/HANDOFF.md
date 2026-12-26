@@ -99,6 +99,10 @@ The research behind every decision is in this folder:
   record timeline. Filters: record name, type, action, person, date range; CSV export of the filtered rows (max 10,000).
   Phones get a stacked list instead of the table. Index `audit_workspace_created` (migration 0006).
 
+- **Edit field on selected records** (`features/records/BulkEdit.tsx`): select rows on the contacts, companies, leads or deals
+  list, pick a field (lists, visibility, expected close, custom fields) and one value for all. It uses the normal update
+  call per record, eight at a time, so rights, locked fields, required fields and history work as for one record; what was
+  refused is counted with the reason. Moving many deals to another stage at once isn't offered.
 - **Saved views** on the contacts, companies, leads and deals lists: a bar of chips above the filters ("All" + views).
   A view stores the list's URL filters (search, owner, type/stage/source, sort, board/list — never the page). "Save view"
   appears when the filters don't match a view; the active view's menu renames or deletes it; "Update a view" overwrites
@@ -518,6 +522,15 @@ The research behind every decision is in this folder:
   opened/accepted, reminders…) with a link into the CRM. "Turn off" unlinks; blocking the bot unlinks automatically.
   The e2e server now talks to a fake Bot API (`TELEGRAM_API_URL` in playwright.config.ts), never to Telegram.
 
+- **Calendar link** (migration 0056, `routes/calendarLink.ts`, `CalendarLinkCard.tsx`): Settings → Your account → Calendar
+  link makes a private address (`/api/v1/public/calendar/<token>.ics`; token stored hashed + encrypted) that Google
+  Calendar, Outlook and Apple Calendar read: the person's own meetings and calls, a month back to a year ahead, and if
+  they want also tasks, emails and deadlines (shown as free time). Read only: changes are made in the CRM. Each reading
+  uses the person's rights at that moment, and names only records they may open. "New link" ends the old one; turning
+  someone's access off deletes it. The card says when an app last read it. The address must be reachable from the
+  internet for Google and Outlook, and they decide how often they look (usually a few times a day). Not the other way
+  round: what is in someone's Google calendar doesn't block booking times.
+
 - **Recurring invoices** (migration 0034, `routes/recurring.ts`): "Repeat…" on an invoice → every 1/2/3/6/12 months
   from a start date, forever or N times; each new invoice is a **draft** to check or **sent by email** (PDF, customer
   link). Dates keep the start day (short months use their last day). The worker (every 10 minutes) catches up missed
@@ -555,6 +568,12 @@ The research behind every decision is in this folder:
   with the message) with their link and a calendar file; the host is told when someone else did it; the contact's
   timeline notes it. Team moves don't count against the customer's 3 moves (the calendar version has its own counter).
   The customer's link is now also kept encrypted, so team emails can include it (bookings made before: no link).
+  **Editing the meeting itself** (Activities, calendar; `lib/bookings.ts`, migration 0055) does the same: whoever may edit
+  the meeting changes the booking with it. A new time, length, person or place is emailed to the customer once per save;
+  deleting or canceling the meeting cancels the booking; subject, details, priority and reminder are ours alone. The form,
+  the calendar and the delete question say so first (`activity.booking`). A booked meeting can't lose its time or person,
+  and can't overlap another meeting of that person. Once it is over it is an ordinary activity. Marking it as done early
+  tells nobody and keeps the time taken. New code that changes meetings must go through `liveBooking()` + `changeBooking()`.
   **Shared pages (round-robin, migration 0042)**: "With" can be several people (`team_ids`; `host_id` stays the first).
   A time is offered when any of them is free; each booking goes to a free one, taking turns (whoever went longest
   without a booking from this page, then the page's order); the meeting, new contact and video call are theirs. The
@@ -667,8 +686,7 @@ The earlier list is done (see section 2). Known follow-ups, collected from the p
 7. Payment reminders: they stop when an invoice is paid in the CRM — record bank payments promptly. WhatsApp uses one
    template language per workspace/page (no per-customer language choice yet); cancellations aren't sent on WhatsApp.
 8. Booking: no sync with Google/Outlook calendars (only CRM meetings block times); round-robin takes turns but doesn't
-   weigh people (e.g. "Rita gets twice as many");
-   editing a booked meeting directly in Activities doesn't update the booking or email the customer (use Move).
+   weigh people (e.g. "Rita gets twice as many").
 9. KHQR: confirm payments automatically through the Bakong Open API (needs a token from the NBC); scan a printed QR
    with a real bank app before relying on it.
 
@@ -821,6 +839,10 @@ after 10 wrong codes in a day the account waits, or resets the password. "Don't 
 doesn't turn it off. An admin can turn it off for someone who lost everything, but only when this is their only workspace:
 otherwise one workspace's admin could weaken the way into another. For the rest there is `apps/api/src/twoStepOff.ts` on the
 server (`docs/DEPLOY.md`). The secrets are encrypted with `SECRETS_KEY`; if that key is lost, recovery codes still work.
+An admin who has it can make it compulsory for the workspace (Settings → Users & teams, `workspaces.settings.requireTwoStep`):
+`loadContext()` then sets `needsTwoStep` for people without it, and `app.ts` refuses them everything outside `/auth/…` with
+`TWO_STEP_REQUIRED`, open sessions included. The app shows `TwoStepGate` instead. So never put workspace data under `/auth/`.
+Nobody can turn it off while a workspace they work in asks for it. Reminders and Telegram notifications go on meanwhile.
 
 **Who may see what** (rules that are easy to break; most are checked by `apps/api/test/access-matrix.test.ts`):
 - That test finds every route by itself and calls it signed out, without the CSRF header, as another workspace's admin, with
@@ -831,7 +853,7 @@ server (`docs/DEPLOY.md`). The secrets are encrypted with `SECRETS_KEY`; if that
 - Duplicate hints show only records the person may see. Automation rules and roles are for admins only.
 - Opening a chat marks it as read for the team only if you may answer in it.
 - An invitation link alone never opens an account that already exists: whoever invited them has the link too.
-- Turning someone's access off also ends their Telegram notifications.
+- Turning someone's access off also ends their Telegram notifications and their calendar link.
 - Ids kept in a JSON setting (automation rules, WhatsApp notices) have no foreign key: check them when saving and when using them.
 - Values PostgreSQL refuses (class 22: a zero byte, a number that is too big) answer 400 and don't count as server errors.
 

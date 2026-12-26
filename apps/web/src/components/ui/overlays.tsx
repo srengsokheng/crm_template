@@ -63,15 +63,15 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirmL
 }
 
 /** A trash button that asks first. `description` says what goes with it, or that it can't be undone. */
-export function DeleteButton({ label, title, description = 'This can’t be undone.', onDelete, size = 'sm', className }: {
-  label: string; title: string; description?: ReactNode; onDelete: () => Promise<unknown>; size?: 'sm' | 'md'; className?: string;
+export function DeleteButton({ label, title, description = 'This can’t be undone.', confirmLabel = 'Delete', onDelete, size = 'sm', className }: {
+  label: string; title: string; description?: ReactNode; confirmLabel?: string; onDelete: () => Promise<unknown>; size?: 'sm' | 'md'; className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   return (
     <>
       <IconButton size={size} label={label} className={className} onClick={() => setOpen(true)}><Trash2 className={size === 'sm' ? 'size-3.5' : 'size-4'} /></IconButton>
-      <ConfirmDialog open={open} onOpenChange={setOpen} danger loading={busy} title={title} description={description} confirmLabel="Delete"
+      <ConfirmDialog open={open} onOpenChange={setOpen} danger loading={busy} title={title} description={description} confirmLabel={confirmLabel}
         onConfirm={async () => { setBusy(true); try { await onDelete(); } finally { setBusy(false); setOpen(false); } }} />
     </>
   );

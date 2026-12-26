@@ -59,7 +59,8 @@ one-off in the feature.
   unimportant ones out with `hideOnMobile`, or shorten one with `onPhone`. The first column always identifies the row and
   links to it. Other wide tables scroll **inside** their card, never the page, and can be reached with Tab.
 - Row click opens the record; checkboxes for bulk actions stop propagation. Bulk actions appear only when rows are
-  selected and show how many.
+  selected and show how many. A new field that makes sense on many records at once goes into `FIELDS` in
+  `features/records/BulkEdit.tsx` (custom fields are there by themselves).
 - Long text truncates with `truncate` (and a `title` when the full value matters); never let it widen the layout. Text people
   type may have no place to break (Khmer, long words, links): use `wrap-anywhere` where it wraps, and `min-w-0` on its column.
 - Text and a date on one line: truncate only the text and give the date `shrink-0`.

@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BarChart3, Bell, BellOff, BellRing, Building2, CheckSquare, Handshake, Home, LogOut, Menu as MenuIcon, Moon, Package, Plus, Search, Settings, Sun, Users, Zap, Monitor, X, Mail, FileText, MessageCircle, UserCog, Video, Megaphone, CalendarDays } from 'lucide-react';
@@ -224,8 +224,13 @@ function TopBar({ onSearch }: { onSearch: () => void }) {
   );
 }
 
+const TwoStepGate = lazy(() => import('./TwoStepGate.tsx').then((m) => ({ default: m.TwoStepGate })));
+
 export function AppLayout() {
   const me = useMe();
+  // Stays until its last page, the recovery codes, is closed: by then they don't need it any more.
+  const [gate, setGate] = useState(false);
+  if (me.data?.needsTwoStep && !gate) setGate(true);
   const here = useLocation();
   const [searchOpen, setSearchOpen] = useState(false);
   useEffect(() => {
@@ -238,6 +243,7 @@ export function AppLayout() {
   if (me.isLoading) return <div className="flex min-h-dvh items-center justify-center"><Spinner /></div>;
   if (me.error instanceof ApiError && me.error.status === 401) return <Navigate to="/login" replace state={{ from: here.pathname + here.search }} />;
   if (me.error) return <main className="p-8"><h1 className="text-center text-lg font-semibold">The CRM can’t be reached right now</h1><ErrorState message={errorMessage(me.error)} onRetry={() => me.refetch()} /></main>;
+  if (gate) return <Suspense fallback={<div className="flex min-h-dvh items-center justify-center"><Spinner /></div>}><TwoStepGate onDone={() => setGate(false)} /></Suspense>;
   return (
     <CreateProvider>
       <Shell searchOpen={searchOpen} setSearchOpen={setSearchOpen} />

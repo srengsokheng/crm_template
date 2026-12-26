@@ -36,10 +36,11 @@ export async function destroySession(token: string): Promise<void> {
 export async function loadContext(token: string): Promise<Ctx | null> {
   const row = await q1<{
     user_id: number; workspace_id: number; name: string; email: string; role_id: number; role_name: string;
-    is_admin: boolean; base_currency: string; settings: { useLeads?: boolean };
+    is_admin: boolean; base_currency: string; settings: { useLeads?: boolean }; needs_two_step: boolean;
   }>(sql`
     SELECT s.user_id, s.workspace_id, u.name, u.email, m.role_id, r.name AS role_name, r.is_admin,
-           w.base_currency, w.settings
+           w.base_currency, w.settings, w.settings @> '{"requireTwoStep": true}'
+             AND NOT EXISTS (SELECT 1 FROM two_step t WHERE t.user_id = s.user_id AND t.enabled_at IS NOT NULL) AS needs_two_step
     FROM sessions s
     JOIN users u ON u.id = s.user_id AND u.is_active
     JOIN memberships m ON m.workspace_id = s.workspace_id AND m.user_id = s.user_id AND m.status = 'active'
@@ -47,7 +48,7 @@ export async function loadContext(token: string): Promise<Ctx | null> {
     JOIN workspaces w ON w.id = s.workspace_id
     WHERE s.id_hash = ${sha256(token)} AND s.expires_at > now()`);
   if (!row) return null;
-  return buildCtx(row);
+  return { ...(await buildCtx(row)), needsTwoStep: row.needs_two_step };
 }
 
 export async function buildCtx(row: {

@@ -29,6 +29,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     const e = (data as { error?: { code: string; message: string; fields?: Record<string, string>; details?: unknown } })?.error;
     // Signed out elsewhere, or the session ran out: ask who is signed in again, and the app shell goes to the sign-in page.
     if (e?.code === 'UNAUTHENTICATED' && queryClient.getQueryState(['me'])?.status === 'success') void queryClient.resetQueries({ queryKey: ['me'] });
+    // An admin has just made two-step sign-in compulsory: the app shell asks for it.
+    if (e?.code === 'TWO_STEP_REQUIRED') void queryClient.invalidateQueries({ queryKey: ['me'] });
     throw new ApiError(res.status, e?.code ?? 'HTTP_ERROR', e?.message ?? ([502, 503, 504].includes(res.status) ? 'The server isn’t answering right now. Try again in a moment.' : `Request failed (${res.status})`), e?.fields, e?.details);
   }
   return data as T;

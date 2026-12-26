@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { activityCreateSchema, activityUpdateSchema, listQuerySchema, noteCreateSchema, noteUpdateSchema, type RecordType } from '@crm/shared';
 import { join, pool, q, q1, raw, sql, tx, type Db } from '../db/index.ts';
 import { audit } from '../lib/audit.ts';
+import { cancelBooking, changeBooking, changeByEdit, liveBooking } from '../lib/bookings.ts';
 import type { Ctx } from '../lib/context.ts';
 import { badRequest, forbidden, notFound } from '../lib/errors.ts';
 import { ctxOf } from '../lib/http.ts';
@@ -35,6 +36,7 @@ const linkNamed = (ctx: Ctx, type: RecordType, alias: string, onlyIfVisible: boo
  */
 export const activitySelect = (ctx: Ctx, namesOnlyIfVisible = false) => sql`a.id, a.kind, a.subject, a.description, a.due_at, a.duration_minutes, a.priority, a.assignee_id, a.status,
   a.completed_at, a.reminder_at, a.direction, a.outcome, a.location, a.created_by, a.created_at, a.updated_at, u.name AS assignee_name,
+  (SELECT json_build_object('name', b.name) FROM bookings b WHERE b.activity_id = a.id AND b.status = 'booked' AND b.ends_at > now() LIMIT 1) AS booking,
   coalesce((SELECT json_agg(json_build_object('entityType', al.entity_type, 'entityId', al.entity_id,
     'title', CASE al.entity_type
       WHEN 'deal' THEN (SELECT CASE WHEN ${linkNamed(ctx, 'deal', 'r', namesOnlyIfVisible)} THEN r.title ELSE 'Restricted deal' END FROM deals r WHERE r.id = al.entity_id)
@@ -188,16 +190,19 @@ export async function activityRoutes(app: FastifyInstance) {
     return reply.code(201).send(await getActivity(pool, ctx, id));
   });
 
+  /** A meeting a customer booked online: their booking follows, and they get an email about a new time, person or place. */
   app.patch<IdParams>('/activities/:id', async (req) => {
     const ctx = ctxOf(req);
     const id = Number(req.params.id);
     const body = parse(activityUpdateSchema, req.body);
     return tx(async (db) => {
-      const before = await q1<{ assignee_id: number | null; created_by: number | null; status: string; due_at: Date | null; reminder_at: Date | null }>(
-        sql`SELECT assignee_id, created_by, status, due_at, reminder_at FROM activities WHERE id = ${id} AND workspace_id = ${ctx.workspaceId} AND deleted_at IS NULL`, db);
+      const before = await q1<{ assignee_id: number | null; created_by: number | null; status: string; due_at: Date | null; reminder_at: Date | null; location: string | null }>(
+        sql`SELECT assignee_id, created_by, status, due_at, reminder_at, location FROM activities WHERE id = ${id} AND workspace_id = ${ctx.workspaceId} AND deleted_at IS NULL`, db);
       if (!before) throw notFound('Activity');
       if (!canTouchActivity(ctx, 'edit', before)) throw forbidden();
       await assertMembers(ctx, [body.assigneeId], db);
+      const booking = await liveBooking(db, id);
+      const change = booking && body.status !== 'canceled' ? await changeByEdit(db, booking, before.location, body) : null;
       const sets: ReturnType<typeof sql>[] = [];
       const set = (col: string, v: unknown) => sets.push(sql`${raw(col)} = ${v}`);
       if (body.kind !== undefined) set('kind', body.kind);
@@ -213,6 +218,9 @@ export async function activityRoutes(app: FastifyInstance) {
       if (body.reminderMinutesBefore !== undefined) {
         const due = body.dueAt !== undefined ? (body.dueAt ? new Date(body.dueAt) : null) : before.due_at;
         set('reminder_at', due && body.reminderMinutesBefore != null ? new Date(due.getTime() - body.reminderMinutesBefore * 60_000) : null);
+      } else if (body.dueAt !== undefined && before.reminder_at && before.due_at) {
+        // Moved: the reminder stays as long before it as it was.
+        set('reminder_at', body.dueAt ? new Date(Date.parse(body.dueAt) - (before.due_at.getTime() - before.reminder_at.getTime())) : null);
       }
       if (body.status !== undefined && body.status !== before.status) {
         set('status', body.status);
@@ -223,6 +231,8 @@ export async function activityRoutes(app: FastifyInstance) {
         sets.push(sql`updated_at = now()`, sql`version = version + 1`);
         await q(sql`UPDATE activities SET ${join(sets)} WHERE id = ${id}`, db);
       }
+      if (booking && body.status === 'canceled') await cancelBooking(db, booking, { kind: 'team', ctx });
+      else if (booking && change) await changeBooking(db, booking, change, { kind: 'team', ctx });
       if (body.status && body.status !== before.status) {
         const links = await q<{ entity_type: string; entity_id: number }>(sql`SELECT entity_type, entity_id FROM activity_links WHERE activity_id = ${id}`, db);
         const subject = (await q1<{ subject: string }>(sql`SELECT subject FROM activities WHERE id = ${id}`, db))!.subject;
@@ -232,13 +242,18 @@ export async function activityRoutes(app: FastifyInstance) {
     });
   });
 
+  /** Deleting a meeting a customer booked cancels their booking (and tells them). */
   app.delete<IdParams>('/activities/:id', async (req, reply) => {
     const ctx = ctxOf(req);
     const id = Number(req.params.id);
     const row = await q1<{ assignee_id: number | null; created_by: number | null }>(sql`SELECT assignee_id, created_by FROM activities WHERE id = ${id} AND workspace_id = ${ctx.workspaceId} AND deleted_at IS NULL`);
     if (!row) throw notFound('Activity');
     if (!canTouchActivity(ctx, 'delete', row)) throw forbidden();
-    await q(sql`UPDATE activities SET deleted_at = now() WHERE id = ${id}`);
+    await tx(async (db) => {
+      const booking = await liveBooking(db, id);
+      if (booking) await cancelBooking(db, booking, { kind: 'team', ctx });
+      await q(sql`UPDATE activities SET deleted_at = now() WHERE id = ${id}`, db);
+    });
     return reply.code(204).send();
   });
 

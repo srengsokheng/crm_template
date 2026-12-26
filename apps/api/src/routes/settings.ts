@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import {
   dictionaryItemSchema, dictionaryUpdateSchema, fieldCreateSchema, fieldUpdateSchema, inviteSchema, memberUpdateSchema,
   pipelineCreateSchema, pipelineUpdateSchema, reorderSchema, roleCreateSchema, roleUpdateSchema, stageDeleteSchema, stageSchema,
-  stageUpdateSchema, teamSchema, workspaceUpdateSchema, emailSettingsSchema, FIELD_ENTITIES, LOCKABLE_FIELDS, type FieldRules,
+  stageUpdateSchema, teamSchema, twoStepRequiredSchema, workspaceUpdateSchema, emailSettingsSchema, FIELD_ENTITIES, LOCKABLE_FIELDS, type FieldRules,
 } from '@crm/shared';
 import { audit } from '../lib/audit.ts';
 import { config } from '../config.ts';
@@ -16,7 +16,7 @@ import { AppError, badRequest, notFound } from '../lib/errors.ts';
 import { ctxOf } from '../lib/http.ts';
 import { requireAdmin } from '../lib/permissions.ts';
 import { camel, camelAll } from '../lib/records.ts';
-import { stopTwoStep } from '../lib/twoStep.ts';
+import { stopTwoStep, twoStepState } from '../lib/twoStep.ts';
 import { parse } from '../lib/validate.ts';
 import { deliver, inviteMail, mailStatus, queueMail, testMail, twoStepMail, cleanSenderName, fromHeader, workspaceSender } from '../lib/mailer.ts';
 
@@ -294,6 +294,7 @@ export async function settingsRoutes(app: FastifyInstance) {
       await q(sql`DELETE FROM sessions WHERE user_id = ${userId} AND workspace_id = ${ctx.workspaceId}`);
       await q(sql`DELETE FROM user_telegram WHERE user_id = ${userId} AND workspace_id = ${ctx.workspaceId}`);
       await q(sql`DELETE FROM telegram_link_codes WHERE user_id = ${userId} AND workspace_id = ${ctx.workspaceId}`);
+      await q(sql`DELETE FROM calendar_links WHERE user_id = ${userId} AND workspace_id = ${ctx.workspaceId}`);
     }
     return camel(row);
   });
@@ -303,8 +304,22 @@ export async function settingsRoutes(app: FastifyInstance) {
   app.get('/users/two-step', async (req) => {
     const ctx = ctxOf(req);
     requireAdmin(ctx);
-    return { data: camelAll(await q(sql`SELECT m.user_id FROM memberships m JOIN two_step t ON t.user_id = m.user_id AND t.enabled_at IS NOT NULL
+    const w = await q1<{ required: boolean }>(sql`SELECT settings @> '{"requireTwoStep": true}' AS required FROM workspaces WHERE id = ${ctx.workspaceId}`);
+    return { required: w!.required, data: camelAll(await q(sql`SELECT m.user_id FROM memberships m JOIN two_step t ON t.user_id = m.user_id AND t.enabled_at IS NOT NULL
       WHERE m.workspace_id = ${ctx.workspaceId} AND m.status <> 'invited'`)) };
+  });
+  /** Makes it compulsory: whoever doesn't have it can only set it up, from their next click on. */
+  app.put('/users/two-step', async (req) => {
+    const ctx = ctxOf(req);
+    requireAdmin(ctx);
+    const { required } = parse(twoStepRequiredSchema, req.body);
+    if (required && !(await twoStepState(ctx.userId)).on) throw new AppError(409, 'TWO_STEP_FIRST', 'Set up two-step sign-in for yourself first, under Your account');
+    await tx(async (db) => {
+      const changed = await q1(sql`UPDATE workspaces SET settings = settings || jsonb_build_object('requireTwoStep', ${required}::boolean)
+        WHERE id = ${ctx.workspaceId} AND (settings @> '{"requireTwoStep": true}') <> ${required} RETURNING 1`, db);
+      if (changed) await audit(db, ctx, 'workspace', ctx.workspaceId, required ? 'two_step_required' : 'two_step_optional');
+    });
+    return { required };
   });
   app.post<IdParams>('/users/:id/two-step/off', async (req) => {
     const ctx = ctxOf(req);

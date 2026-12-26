@@ -148,3 +148,65 @@ test('an admin turns off two-step sign-in for a teammate who lost their phone; j
   await elsewhere.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(elsewhere.getByRole('heading', { name: /Rita/ })).toBeVisible();
 });
+
+test('compulsory for the workspace: a colleague is asked in the middle of work, sets it up and goes on', async ({ page, browser, baseURL }) => {
+  test.setTimeout(90_000);
+  await signUp(page);
+  const { inviteUrl } = await api<{ inviteUrl: string }>(page, 'POST', '/users/invite', { email: `${uniq('rita')}@example.com`, name: 'Rita Rep', roleId: (await meta(page)).users[0].roleId });
+  const hers = await browser.newContext({ baseURL });
+  const rita = await hers.newPage();
+  await rita.goto(new URL(inviteUrl).pathname);
+  await rita.getByLabel('Password').fill('password123');
+  await rita.getByRole('button', { name: /Join/ }).click();
+  await expect(rita.getByText('Open pipeline')).toBeVisible();
+
+  const setUp = async (who: Page) => {
+    await who.getByRole('button', { name: 'Set up' }).click();
+    const dialog = who.getByRole('dialog');
+    await dialog.getByLabel('Your password').fill('password123');
+    await dialog.getByRole('button', { name: 'Continue' }).click();
+    await dialog.getByLabel('Code from the app').fill(appCode((await dialog.locator('p.font-mono').textContent())!.replace(/\s/g, '')));
+    await dialog.getByRole('button', { name: 'Turn on' }).click();
+    await expect(dialog.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem')).toHaveCount(10);
+  };
+  // The admin has to have it first.
+  await page.goto('/settings/users');
+  const card = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Two-step sign-in' }) });
+  await expect(card.getByText('0 of 2 people have it on.')).toBeVisible();
+  await expect(card.getByRole('button')).toHaveCount(0);
+  await card.getByRole('link', { name: 'set it up for yourself' }).click();
+  await setUp(page);
+  await page.getByRole('button', { name: 'I saved them' }).click();
+  await page.goto('/settings/users');
+  await looksRight(page, 'users');
+  await card.getByRole('button', { name: 'Make compulsory' }).click();
+  const ask = page.getByRole('dialog');
+  await expect(ask.getByText('1 of 2 people don’t have it yet.', { exact: false })).toBeVisible();
+  await looksRight(page, 'ask');
+  await ask.getByRole('button', { name: 'Make compulsory' }).click();
+  await expect(card.getByText('Compulsory for everyone.')).toBeVisible();
+
+  // Rita clicks on: only the set-up is left, on every page.
+  await rita.getByRole('link', { name: 'Contacts' }).first().click();
+  await expect(rita.getByRole('heading', { name: 'Set up two-step sign-in' })).toBeVisible();
+  await rita.goto('/deals');
+  await expect(rita.getByRole('heading', { name: 'Set up two-step sign-in' })).toBeVisible();
+  await expect(rita.getByRole('navigation')).toHaveCount(0);
+  await looksRight(rita, 'gate');
+  // Changing her mind changes nothing.
+  await rita.getByRole('button', { name: 'Set up' }).click();
+  await rita.getByRole('button', { name: 'Cancel' }).click();
+  await expect(rita.getByRole('button', { name: 'Set up' })).toBeVisible();
+  await setUp(rita);
+  await rita.getByRole('button', { name: 'I saved them' }).click();
+  await expect(rita.getByRole('heading', { name: 'Deals', level: 1 })).toBeVisible();
+  await rita.goto('/settings/account');
+  await expect(rita.getByText('Everyone in your workspace uses it, so it can’t be turned off.')).toBeVisible();
+  await expect(rita.getByRole('button', { name: 'Turn off' })).toHaveCount(0);
+  await hers.close();
+
+  await page.reload();
+  await expect(card.getByText('2 of 2 people have it on.')).toBeVisible();
+  await card.getByRole('button', { name: 'Make optional' }).click();
+  await expect(card.getByText('Everyone decides for themselves.')).toBeVisible();
+});
