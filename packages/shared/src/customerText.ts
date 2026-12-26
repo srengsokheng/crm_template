@@ -1,5 +1,5 @@
 /**
- * Everything customers read, in English and Khmer: PDFs, the quote/invoice page, the email button, the website chat
+ * Everything customers read, in English and Khmer: PDFs, the quote/invoice page, payment receipts, the email button, the website chat
  * widget, the video-call page, broadcast opt-outs, payment reminders, online booking and feedback requests. The workspace picks English, Khmer, or both (Settings → Quotes & invoices).
  *
  * Khmer wording: drafted for this CRM — have a native speaker review it; change it only here.
@@ -25,6 +25,9 @@ const en = {
   paidNote: 'Paid in full. Thank you!', voidNote: 'This invoice was cancelled.', questions: 'Questions? Reply to the email this link came with.',
   linkInvalid: 'This link isn’t valid any more. Ask for a new one.', cantOpen: 'Can’t open this document', somethingWrong: 'Something went wrong. Please try again.',
   viewAccept: 'View and accept online', viewPay: 'View and pay online',
+  // Payment receipts
+  receipt: 'Receipt', receivedFrom: 'Received from', amountReceived: 'Amount received', paidOn: 'Paid on', paymentMethod: 'Payment method', forInvoice: 'For invoice',
+  invoiceTotal: 'Invoice total', paidSoFar: 'Paid so far', receiptThanks: 'Thank you for your payment.', payments: 'Payments', viewInvoice: 'View the invoice online',
   // Website chat widget
   chatOpen: 'Open chat', chatClose: 'Close chat', chatName: 'Your name (optional)', chatEmail: 'Email (optional)', chatMessage: 'Write a message…',
   chatSend: 'Send', chatAttach: 'Attach a photo or PDF', chatFile: 'Photo or PDF to send', chatTyping: '{name} is typing…', chatErrTooMany: 'Too many messages — please wait a minute.',
@@ -94,6 +97,8 @@ const km: Record<TextKey, string> = {
   paidNote: 'បានបង់គ្រប់ចំនួន។ សូមអរគុណ!', voidNote: 'វិក្កយបត្រនេះត្រូវបានលុបចោល។', questions: 'មានសំណួរ? សូមឆ្លើយតបអ៊ីមែលដែលមានតំណនេះ។',
   linkInvalid: 'តំណនេះលែងប្រើបានហើយ។ សូមស្នើសុំតំណថ្មី។', cantOpen: 'មិនអាចបើកឯកសារនេះបានទេ', somethingWrong: 'មានបញ្ហាកើតឡើង។ សូមព្យាយាមម្តងទៀត។',
   viewAccept: 'មើល និងទទួលយកតាមអនឡាញ', viewPay: 'មើល និងបង់ប្រាក់តាមអនឡាញ',
+  receipt: 'បង្កាន់ដៃ', receivedFrom: 'បានទទួលពី', amountReceived: 'ទឹកប្រាក់បានទទួល', paidOn: 'ថ្ងៃបង់ប្រាក់', paymentMethod: 'វិធីបង់ប្រាក់', forInvoice: 'សម្រាប់វិក្កយបត្រ',
+  invoiceTotal: 'សរុបក្នុងវិក្កយបត្រ', paidSoFar: 'បានបង់សរុប', receiptThanks: 'សូមអរគុណចំពោះការបង់ប្រាក់របស់អ្នក។', payments: 'ការបង់ប្រាក់', viewInvoice: 'មើលវិក្កយបត្រតាមអនឡាញ',
   chatOpen: 'បើកការជជែក', chatClose: 'បិទការជជែក', chatName: 'ឈ្មោះរបស់អ្នក (មិនចាំបាច់)', chatEmail: 'អ៊ីមែល (មិនចាំបាច់)', chatMessage: 'សរសេរសារ…',
   chatSend: 'ផ្ញើ', chatAttach: 'ភ្ជាប់រូបភាព ឬ PDF', chatFile: 'រូបភាព ឬ PDF ដែលត្រូវផ្ញើ', chatTyping: '{name} កំពុងសរសេរ…', chatErrTooMany: 'សារច្រើនពេក — សូមរង់ចាំមួយនាទី។',
   chatErrSend: 'មិនអាចផ្ញើសាររបស់អ្នកបានទេ។ សូមព្យាយាមម្តងទៀត។', chatErrType: 'អាចផ្ញើបានតែរូបភាព (PNG, JPEG, GIF, WebP) និងឯកសារ PDF ប៉ុណ្ណោះ។',

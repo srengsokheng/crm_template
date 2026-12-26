@@ -259,6 +259,8 @@ export function describeEvent(d: Record<string, any>, userName: (id: number) => 
       return { icon: History, text: `The customer opened ${d.action === 'quote_viewed' ? 'quote' : 'invoice'} ${ch.document?.number ?? ''} from the link` };
     case 'invoice_payment': return { icon: CircleDollarSign, text: `Received ${money(String(ch.amount), ch.document?.currency)} for invoice ${ch.document?.number ?? ''}${ch.paidInFull ? ' — paid in full' : ''}`, tone: 'text-emerald-600' };
     case 'invoice_payment_removed': return { icon: CircleDollarSign, text: `Removed a payment of ${money(String(ch.amount), ch.document?.currency)} from invoice ${ch.document?.number ?? ''}` };
+    case 'receipt_emailed':
+      return { icon: Mail, text: `Emailed receipt ${ch.receipt ?? ''} for ${money(String(ch.amount), ch.document?.currency)}${ch.to ? ` to ${[ch.to].flat().join(', ')}` : ''}` };
     case 'quote_emailed': case 'invoice_emailed':
       return { icon: Mail, text: `Emailed ${d.action === 'quote_emailed' ? 'quote' : 'invoice'} ${ch.document?.number ?? ''}${ch.to ? ` to ${[ch.to].flat().join(', ')}` : ''}` };
     case 'invoice_recurring': return { icon: History, text: `${ch.sent ? 'Sent' : 'Prepared'} recurring invoice ${ch.document?.number ?? ''}` };
