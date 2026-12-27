@@ -25,7 +25,7 @@ describe('list CSV export', () => {
     expect(all.body!.headers).toEqual(['ID', 'First name', 'Last name', 'Job title', 'Company', 'Email', 'Phone', 'Language', 'Owner', 'Created', 'Updated', 'Tier', 'VIP']);
     expect(all.body!.rows.map((r) => r[1])).toEqual(['Amy', 'Other', 'Zed']);
     const zed = all.body!.rows.find((r) => r[1] === 'Zed')!;
-    expect([zed[4], zed[5], zed[7], zed[10], zed[11]]).toEqual(['Acme', 'zed@example.com', me.user.name, 'Gold', 'Yes']);
+    expect([zed[4], zed[5], zed[8], zed[11], zed[12]]).toEqual(['Acme', 'zed@example.com', me.user.name, 'Gold', 'Yes']);
 
     const searched = await csv(c, '/contacts?format=csv&q=buyer&sort=-name&page=2&pageSize=1');
     expect(searched.body!.rows.map((r) => r[1])).toEqual(['Zed', 'Amy']); // all matches, not just one page
