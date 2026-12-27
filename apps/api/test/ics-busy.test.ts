@@ -90,6 +90,11 @@ describe('busy times of a calendar file', () => {
     expect(() => readBusy('<!doctype html><title>Sign in</title>', { ...JAN, tz: 'UTC', me: [] })).toThrow(NotACalendar);
   });
 
+  it('keeps only the asked time of long events, and ignores absurd ones', () => {
+    expect(busy(cal(event('DTSTART:20260601T000000Z', 'DTEND:20270103T000000Z'), event('DTSTART:20270130T000000Z', 'DTEND:20290101T000000Z')))).toEqual(['2027-01-01T00:00Z/2880', '2027-01-30T00:00Z/2880']);
+    expect(busy(cal(event('DTSTART:20270105T020000Z', `DURATION:P${'9'.repeat(400)}W`), event('DTSTART;VALUE=DATE:20270105', 'DURATION:P99999999999D')))).toEqual([]);
+  });
+
   it('is quick, whatever the file says', () => {
     const endless = Array.from({ length: 300 }, (_, i) => event(`DTSTART:19000101T0${i % 10}0000Z`, 'DURATION:PT1M', 'RRULE:FREQ=DAILY;COUNT=999999'));
     const t = performance.now();

@@ -22,7 +22,7 @@ export class NotACalendar extends Error {}
 const MOST = 5000;
 /** The most steps spent on repeating events, so that no file keeps the server busy. */
 const STEPS = 500_000;
-const DAY = 864e5;
+const DAY = 864e5, CENTURY = 36_525 * DAY;
 
 // ── Time zones. "Wall" is what the clock there shows, as if it were UTC. ──
 interface Zone { toUtc(wall: number): number }
@@ -258,10 +258,10 @@ export function readBusy(text: string, o: BusyOptions): BusyCalendar {
     const end = get('DTEND') && moment(get('DTEND')!), lasts = get('DURATION') ? duration(get('DURATION')!.value) : null;
     // A whole day follows the clock there (23 or 25 hours when it changes); a meeting lasts as long as it lasts.
     const length = end ? (start.allDay ? end.wall - start.wall : end.utc - start.utc) : lasts ?? (start.allDay ? DAY : 0);
-    if (length <= 0) continue;
+    if (!(length > 0 && length < CENTURY)) continue;
     const add = (wall: number, zone = start.zone) => {
       const from = zone.toUtc(wall), to = start.allDay ? zone.toUtc(wall + length) : from + length;
-      if (to > o.from && from < o.until) found.push({ start: from, end: to });
+      if (to > o.from && from < o.until) found.push({ start: Math.max(from, o.from), end: Math.min(to, o.until) });
     };
     const text = get('RRULE')?.value;
     if (get('RECURRENCE-ID') || (!text && !get('RDATE'))) { add(start.wall); continue; }
