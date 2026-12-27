@@ -14,7 +14,7 @@ import type { Activity, RecordType } from '../../lib/types.ts';
 import { Avatar, Button, Card, ErrorState, IconButton, Input, Segmented, Select, Skeleton, Textarea } from '../../components/ui/primitives.tsx';
 import { DeleteButton } from '../../components/ui/overlays.tsx';
 import { ChatDay, type ChatDayData } from '../inbox/ChatDay.tsx';
-import { UserSelect } from './form.tsx';
+import { languageLabel, UserSelect } from './form.tsx';
 
 export const ACTIVITY_ICON = { task: CheckSquare, call: Phone, meeting: Users, email: Mail, deadline: Flag } as const;
 const KINDS = ['task', 'call', 'meeting', 'email', 'deadline'] as const;
@@ -210,7 +210,7 @@ const FIELD_LABELS: Record<string, string> = {
   expected_close_date: 'Expected close', probability: 'Probability', company_id: 'Company', company_name: 'Company name', source_id: 'Source',
   type_id: 'Type', industry_id: 'Industry', size_id: 'Size', description: 'Description', visibility: 'Visibility', custom: 'Custom fields',
   methods: 'Contact details', contacts: 'Contacts', amount_mode: 'Amount mode', lineItems: 'Products', primary_company_id: 'Company',
-  deal_type_id: 'Deal type', address: 'Address', annual_revenue: 'Annual revenue', birthday: 'Birthday', currency: 'Currency', source_details: 'Source details',
+  deal_type_id: 'Deal type', address: 'Address', annual_revenue: 'Annual revenue', birthday: 'Birthday', currency: 'Currency', source_details: 'Source details', language: 'Language',
 };
 
 /** What the team did with an Inbox conversation: taken, assigned, closed, reopened, linked. */
@@ -314,6 +314,7 @@ export function describeEvent(d: Record<string, any>, userName: (id: number) => 
         const [, to] = (v as [unknown, unknown]) ?? [];
         if (k === 'owner_id') return `${label} → ${userName(Number(to))}`;
         if (k === 'amount') return `${label} → ${money(String(to))}`;
+        if (k === 'language') return `${label} → ${languageLabel(to as string | null) ?? 'not set'}`;
         if (typeof to === 'string' && to.length < 40 && !['custom', 'methods'].includes(k)) return `${label} → ${to}`;
         return label;
       });

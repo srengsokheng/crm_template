@@ -1,12 +1,13 @@
 /**
- * Filters on any field of a list (contacts, companies, leads, deals), in one URL parameter that saved views and
- * exports keep:  filter=amount:min:1000,custom.region:any:north;south
+ * Filters on any field of a list (contacts, companies, leads, deals, products, quotes & invoices, activities), in one URL
+ * parameter that saved views and exports keep:  filter=amount:min:1000,custom.region:any:north;south
  * Conditions are separated by commas and all have to hold; a condition is field:operator:values, values separated by
  * semicolons, each part percent-encoded. The server decides what a field is and who may use it.
  */
-import type { FieldType } from './enums.ts';
+import { CUSTOMER_LANGUAGE_LABELS, CUSTOMER_LANGUAGES } from './customerText.ts';
+import { ACTIVITY_KINDS, PRIORITIES, type FieldType } from './enums.ts';
 
-export type FilterEntity = 'contact' | 'company' | 'lead' | 'deal';
+export type FilterEntity = 'contact' | 'company' | 'lead' | 'deal' | 'product' | 'document' | 'activity';
 export type FilterKind = 'text' | 'number' | 'date' | 'choice' | 'yesno';
 export type FilterOp = 'has' | 'min' | 'max' | 'period' | 'from' | 'until' | 'any' | 'yes' | 'no' | 'filled' | 'empty';
 export interface RecordFilter { key: string; op: FilterOp; values: string[] }
@@ -21,21 +22,36 @@ export const BARE_OPS: readonly FilterOp[] = ['yes', 'no', 'filled', 'empty'];
 export const FILTER_MAX = 10;
 export const FILTER_MAX_VALUES = 50;
 
-export interface FilterField { key: string; label: string; kind: FilterKind; /** What the choices are. */ choices?: 'user' | 'stage' | { dictionary: string }; /** Never empty. */ always?: boolean }
+export interface FilterField { key: string; label: string; kind: FilterKind; /** What the choices are. */ choices?: 'user' | 'stage' | 'category' | { dictionary: string } | { options: readonly (readonly [value: string, label: string])[] }; /** Never empty. */ always?: boolean }
 const choice = (key: string, label: string, dictionary: string): FilterField => ({ key, label, kind: 'choice', choices: { dictionary } });
 const owner: FilterField = { key: 'ownerId', label: 'Owner', kind: 'choice', choices: 'user', always: true };
 const stage: FilterField = { key: 'stageId', label: 'Stage', kind: 'choice', choices: 'stage', always: true };
 const source = choice('sourceId', 'Source', 'lead_source');
 const city: FilterField = { key: 'city', label: 'City', kind: 'text' };
+const language: FilterField = { key: 'language', label: 'Language', kind: 'choice', choices: { options: CUSTOMER_LANGUAGES.map((l) => [l, CUSTOMER_LANGUAGE_LABELS[l]] as const) } };
+const word = (v: string) => v[0].toUpperCase() + v.slice(1);
+/** A field with a fixed list of values. */
+const fixed = (key: string, label: string, values: readonly string[]): FilterField => ({ key, label, kind: 'choice', choices: { options: values.map((v) => [v, word(v)] as const) }, always: true });
+const text = (key: string, label: string): FilterField => ({ key, label, kind: 'text' });
+const number = (key: string, label: string): FilterField => ({ key, label, kind: 'number' });
+const date = (key: string, label: string): FilterField => ({ key, label, kind: 'date' });
+const currency: FilterField = { ...text('currency', 'Currency'), always: true };
 const created: FilterField = { key: 'createdAt', label: 'Created', kind: 'date', always: true };
-/** The built-in fields each list can be filtered by; custom fields come on top, as `custom.<key>`. */
+/** The built-in fields each list can be filtered by; custom fields come on top, as `custom.<key>`, where records have them. */
 export const RECORD_FILTERS: Record<FilterEntity, readonly FilterField[]> = {
-  contact: [owner, choice('typeId', 'Type', 'contact_type'), source, city, created],
+  contact: [owner, choice('typeId', 'Type', 'contact_type'), source, language, city, created],
   company: [owner, choice('typeId', 'Type', 'company_type'), choice('industryId', 'Industry', 'industry'), choice('sizeId', 'Size', 'company_size'), source,
-    { key: 'annualRevenue', label: 'Annual revenue', kind: 'number' }, city, created],
+    { key: 'annualRevenue', label: 'Annual revenue', kind: 'number' }, language, city, created],
   lead: [owner, stage, source, { key: 'amount', label: 'Value', kind: 'number' }, city, created],
   deal: [owner, stage, { key: 'amount', label: 'Amount', kind: 'number' }, { key: 'expectedCloseDate', label: 'Expected close', kind: 'date' }, choice('dealTypeId', 'Deal type', 'deal_type'), source,
     created, { key: 'closedAt', label: 'Closed', kind: 'date' }],
+  product: [{ key: 'categoryId', label: 'Category', kind: 'choice', choices: 'category' }, { ...number('unitPrice', 'Price'), always: true }, currency, text('sku', 'SKU'), { ...text('unit', 'Unit'), always: true }, number('taxRate', 'Tax %'),
+    { key: 'taxIncluded', label: 'Price includes tax', kind: 'yesno' }, { key: 'isActive', label: 'Active', kind: 'yesno' }, text('description', 'Description'), created],
+  // The owner is the deal's; the balance is of invoices that wait for money.
+  document: [fixed('kind', 'Type', ['quote', 'invoice']), fixed('status', 'Status', ['draft', 'sent', 'accepted', 'declined', 'paid', 'void']), { ...number('total', 'Total'), always: true }, number('balance', 'Balance due'), currency,
+    text('billTo', 'Customer'), owner, date('issueDate', 'Issued'), date('dueDate', 'Due / valid until'), date('emailedAt', 'Last emailed'), date('viewedAt', 'Opened by the customer'), created],
+  activity: [fixed('kind', 'Type', ACTIVITY_KINDS), fixed('priority', 'Priority', PRIORITIES), date('dueAt', 'Due'), text('location', 'Place'), text('description', 'Description'), { key: 'createdBy', label: 'Created by', kind: 'choice', choices: 'user' },
+    created, date('completedAt', 'Completed')],
 };
 
 const KIND: Record<FieldType, FilterKind> = {

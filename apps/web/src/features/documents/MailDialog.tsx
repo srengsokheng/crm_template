@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { X } from 'lucide-react';
+import { customerLetter, type CustomerLanguage } from '@crm/shared';
 import { errorMessage } from '../../lib/api.ts';
 import { useMe } from '../../lib/hooks.ts';
 import { Button, Field, Input, Textarea } from '../../components/ui/primitives.tsx';
@@ -10,16 +11,17 @@ import { Dialog } from '../../components/ui/overlays.tsx';
 const MAX_TO = 5;
 
 /** Email a PDF to a customer: recipients with suggestions, subject and message, all filled in. `onSend` returns what was sent, for the message shown. */
-export function MailDialog({ open, onOpenChange, title, description, to: firstTo, suggestions: offered, suggestedFrom, subject: firstSubject, greeting, text, attachment, onSend }: {
+export function MailDialog({ open, onOpenChange, title, description, to: firstTo, suggestions: offered, suggestedFrom, lang, subject: firstSubject, greeting, text, attachment, onSend }: {
   open: boolean; onOpenChange: (v: boolean) => void; title: string; description?: string; to: string[]; suggestions: string[]; suggestedFrom: string;
-  subject: string; /** Who the message greets. */ greeting: string; /** The message between the greeting and the signature. */ text: string; attachment: string;
+  /** The customer's: what the greeting and signature are in. */ lang: CustomerLanguage; subject: string; /** Who the message greets. */ greeting: string;
+  /** The message between the greeting and the signature. */ text: string; attachment: string;
   onSend: (mail: { to: string[]; subject: string; message: string }) => Promise<string>;
 }) {
   const { data: me } = useMe();
   const [to, setTo] = useState<string[]>(firstTo.slice(0, MAX_TO));
   const [draftAddr, setDraftAddr] = useState('');
   const [subject, setSubject] = useState(firstSubject);
-  const [message, setMessage] = useState(`Hello${greeting ? ` ${greeting}` : ''},\n\n${text}\n\nKind regards,\n${me?.user.name ?? ''}`);
+  const [message, setMessage] = useState(customerLetter(lang, greeting, text, me?.user.name ?? ''));
   const [busy, setBusy] = useState(false);
   const add = (v: string) => {
     const e = v.trim().replace(/[,;]$/, '');

@@ -23,9 +23,10 @@ function useFilterFields(entity: FilterEntity, pipelineId?: number): FilterField
     const stages: Choice[] = data.pipelines.filter((p) => p.entityType === entity).flatMap((p) => p.stages.map((s) => ({ value: String(s.id), label: s.name, old: !!pipelineId && p.id !== pipelineId })));
     const ops = (kind: FilterKind, always?: boolean) => FILTER_OPS[kind].filter((o) => !always || (o !== 'filled' && o !== 'empty'));
     const own = RECORD_FILTERS[entity].map((f): FilterField => {
-      const kind = typeof f.choices === 'object' ? f.choices.dictionary : null;
-      const choices = f.choices === 'user' ? people : f.choices === 'stage' ? stages
-        : data.dictionaries.filter((d) => d.kind === kind).map((d) => ({ value: String(d.id), label: d.label, old: !d.isActive }));
+      const { choices: from } = f;
+      const choices = from === 'user' ? people : from === 'stage' ? stages : from === 'category' ? data.productCategories.map((x) => ({ value: String(x.id), label: x.name }))
+        : !from ? [] : 'options' in from ? from.options.map(([value, label]) => ({ value, label }))
+        : data.dictionaries.filter((d) => d.kind === from.dictionary).map((d) => ({ value: String(d.id), label: d.label, old: !d.isActive }));
       return { key: f.key, label: f.label, kind: f.kind, ops: ops(f.kind, f.always), choices, custom: false };
     });
     const custom = data.fields.filter((f) => f.entityType === entity && f.isActive).map((f): FilterField => ({

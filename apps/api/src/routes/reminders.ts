@@ -9,7 +9,7 @@
  * deal can also send one now.
  */
 import type { FastifyInstance } from 'fastify';
-import { ct, ctLabel, customerDate, documentRemindersSchema, moneyCompare, moneyMinus, type CustomerLanguage, type ReminderSettings } from '@crm/shared';
+import { ct, ctLabel, customerDate, documentRemindersSchema, moneyCompare, moneyMinus, type ReminderSettings } from '@crm/shared';
 import { pool, q, q1, sql, tx, type Db } from '../db/index.ts';
 import { audit } from '../lib/audit.ts';
 import { systemCtx, type Ctx } from '../lib/context.ts';
@@ -18,8 +18,8 @@ import { AppError, conflict } from '../lib/errors.ts';
 import { ctxOf } from '../lib/http.ts';
 import { documentMail, queueMail, workspaceSender } from '../lib/mailer.ts';
 import { parse } from '../lib/validate.ts';
-import { documentSettings, ensureLink, loadDoc, renderPdf, type Doc } from './documents.ts';
-import { sendWaTemplate } from '../inbox/waNotify.ts';
+import { docLanguage, documentSettings, ensureLink, loadDoc, renderPdf, type Doc } from './documents.ts';
+import { sendWaTemplate, templateLanguage } from '../inbox/waNotify.ts';
 
 type InvoiceRow = Doc & { email_to: string[]; reminders_off: boolean };
 interface Step { step: string; date: string; label: string }
@@ -65,7 +65,7 @@ async function sendReminder(db: Db, doc: InvoiceRow, step: string, by: Ctx | nul
     ON CONFLICT (document_id, step) DO NOTHING RETURNING id`, db);
   if (!row) return false;
 
-  const lang: CustomerLanguage = s.customerLanguage;
+  const lang = await docLanguage(doc, db);
   const vars = { number: doc.number ?? '', amount: formatMoney(balance, doc.currency), date: customerDate(lang, doc.due_date), company: s.sellerName };
   const due = doc.due_date!.slice(0, 10);
   const what = due > today ? ct(lang, 'reminderBefore', vars) : due === today ? ct(lang, 'reminderDue', vars) : `${ct(lang, 'reminderAfter', vars)} ${ct(lang, 'reminderPaidAlready')}`;
@@ -94,7 +94,7 @@ async function sendReminder(db: Db, doc: InvoiceRow, step: string, by: Ctx | nul
   }
   const wa = waReach ? await sendWaTemplate(db, {
     ...waBase, senderName: by?.userName ?? s.sellerName, authorId: by?.userId ?? null,
-    values: { name: doc.bill_to_name, number: doc.number ?? '', amount: vars.amount, dueDate: vars.date, link, company: s.sellerName },
+    values: { name: doc.bill_to_name, number: doc.number ?? '', amount: vars.amount, dueDate: customerDate(templateLanguage(s.reminders.whatsapp), doc.due_date), link, company: s.sellerName },
   }) : 0;
   if (wa) await q(sql`UPDATE invoice_reminders SET whatsapp = ${wa} WHERE id = ${row.id}`, db);
   const ctx = by ?? systemCtx(doc.workspace_id, 0);

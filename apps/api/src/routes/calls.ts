@@ -11,7 +11,9 @@ import { callCreateSchema, callGuestJoinSchema, callPeerSchema, callSignalSchema
 import { config } from '../config.ts';
 import { pool, q1, sql, tx } from '../db/index.ts';
 import type { Ctx } from '../lib/context.ts';
+import { customerLanguage } from '../lib/customerLanguage.ts';
 import { AppError, forbidden, notFound } from '../lib/errors.ts';
+import { bookingReader, type BookingRow } from '../lib/bookings.ts';
 import { ctxOf } from '../lib/http.ts';
 import { canOnConversation } from '../lib/permissions.ts';
 import { camel } from '../lib/records.ts';
@@ -21,7 +23,6 @@ import {
   relaySignal, stopCallListening, subscribeCall, type CallEvent, type CallRow,
 } from '../calls/calls.ts';
 import { canTouchActivity } from './activities.ts';
-import { documentSettings } from './documents.ts';
 
 type IdParams = { Params: { id: string } };
 type TokenParams = { Params: { token: string } };
@@ -140,6 +141,13 @@ export async function callRoutes(app: FastifyInstance) {
   });
 
   // ---------------------------------------------------------------- guests (the link sent to the customer)
+  /** Whom the call is with, as far as we know: whoever booked it, the chat's contact, or the one the meeting is linked to. */
+  const callContact = async (c: CallRow) => {
+    const booking = await q1<Pick<BookingRow, 'contact_id' | 'phone'>>(sql`SELECT contact_id, phone FROM bookings WHERE call_id = ${c.id}`);
+    return booking ? bookingReader(booking) : (await q1<{ id: number | null }>(sql`SELECT coalesce((SELECT contact_id FROM conversations WHERE id = ${c.conversation_id}),
+    (SELECT entity_id FROM activity_links WHERE activity_id = ${c.activity_id} AND entity_type = 'contact' ORDER BY entity_id LIMIT 1)) AS id`))?.id;
+  };
+
   async function guestCall(t: string): Promise<CallRow> {
     const c = await callByGuestToken(t);
     if (!c) throw notFound('Call');
@@ -149,7 +157,7 @@ export async function callRoutes(app: FastifyInstance) {
   app.get<TokenParams>('/public/calls/:token', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req) => {
     const c = await guestCall(req.params.token);
     const ws = await q1<{ name: string }>(sql`SELECT name FROM workspaces WHERE id = ${c.workspace_id}`);
-    return { title: c.title, status: c.status, host: ws?.name ?? '', lang: (await documentSettings(c.workspace_id)).customerLanguage };
+    return { title: c.title, status: c.status, host: ws?.name ?? '', lang: await customerLanguage(c.workspace_id, { contactId: await callContact(c) }) };
   });
 
   app.post<TokenParams>('/public/calls/:token/join', { config: { rateLimit: { max: config.isTest ? 1000 : 10, timeWindow: '1 minute' } } }, async (req) => {

@@ -40,7 +40,7 @@ export function DocumentSettings() {
           : f && (
             <div className="space-y-4">
               <p className="text-sm text-muted">The workspace name is printed at the top of every quote and invoice. Numbers are given when a document is first marked as sent, so deleted drafts never leave gaps.</p>
-              <Field label="Language for customers" htmlFor="ds-lang" hint="Quote, invoice and receipt PDFs, the customer’s page, the email button, the website chat and video calls. The team’s screens stay in English.">
+              <Field label="Language for customers" htmlFor="ds-lang" hint="Quote, invoice and receipt PDFs, the customer’s page, the email button, the website chat and video calls. A contact or company can have its own, on its page. The team’s screens stay in English.">
                 <Select id="ds-lang" value={f.customerLanguage} onChange={(e) => set({ customerLanguage: e.target.value as S['customerLanguage'] })}>
                   <option value="en">English</option>
                   <option value="km">ខ្មែរ (Khmer)</option>

@@ -8,6 +8,7 @@ import { notFound } from '../lib/errors.ts';
 import { ctxOf } from '../lib/http.ts';
 import { likeTerm, qs, runList } from '../lib/list.ts';
 import { requireAdmin, requireAny } from '../lib/permissions.ts';
+import { recordFilters } from '../lib/recordFilters.ts';
 import { assertRefs, camel, camelAll, insertRow, pickColumns, updateRow } from '../lib/records.ts';
 import { parse } from '../lib/validate.ts';
 
@@ -55,6 +56,7 @@ export async function productRoutes(app: FastifyInstance) {
         sql`p.workspace_id = ${ctx.workspaceId}`, sql`p.deleted_at IS NULL`,
         qs.id(query.categoryId) ? sql`p.category_id = ${qs.id(query.categoryId)}` : null,
         active === 'true' ? sql`p.is_active` : active === 'false' ? sql`NOT p.is_active` : null,
+        await recordFilters(ctx, 'product', 'p', query.filter),
       ],
       search: (t) => sql`(p.name ILIKE ${likeTerm(t)} OR p.sku ILIKE ${likeTerm(t)})`,
       sorts: { name: 'lower(p.name)', unitPrice: 'p.unit_price', sku: 'lower(p.sku)', createdAt: 'p.created_at', category: 'lower(c.name)' },

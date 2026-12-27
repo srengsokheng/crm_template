@@ -12,10 +12,12 @@ import { HeaderActions } from '../../components/ui/overlays.tsx';
 import { DataTable, Pagination, type Column } from '../../components/ui/DataTable.tsx';
 import { useCreate } from '../../app/create.tsx';
 import { SavedViews } from '../records/SavedViews.tsx';
-import { columnChoice, ExportLink, BulkBar, FilterSelect, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
+import { columnChoice, ExportLink, BulkBar, FilterSelect, NoMatches, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
 import { RecordFilters } from '../records/RecordFilters.tsx';
 
 interface Row { id: number; firstName: string | null; lastName: string | null; jobTitle: string | null; companyName: string | null; primaryCompanyId: number | null; email: string | null; phone: string | null; ownerName: string | null; ownerId: number; createdAt: string }
+
+const NARROW = ['q', 'ownerId', 'typeId', 'filter'];
 
 export function ContactsPage() {
   const nav = useNavigate();
@@ -56,9 +58,9 @@ export function ContactsPage() {
       <BulkBar entityPath="contacts" selected={selected} clear={() => setSelected(new Set())} canDelete={can('contact', 'delete')} canEdit={can('contact', 'edit')} />
       <DataTable columns={colChoice.visible} rows={q.data?.data ?? []} loading={q.isLoading} error={q.error ? errorMessage(q.error) : null} onRetry={() => q.refetch()}
         sort={lp.sort} onSort={(s) => lp.set({ sort: s })} href={(r) => `/contacts/${r.id}`} selected={selected} onSelect={setSelected}
-        empty={<EmptyState icon={<Users className="size-5" />} title={lp.get('q') ? 'No contacts match your search' : 'No contacts yet'}
+        empty={lp.any(...NARROW) ? <NoMatches what="contacts" icon={<Users className="size-5" />} lp={lp} keys={NARROW} /> : <EmptyState icon={<Users className="size-5" />} title="No contacts yet"
           description={lp.get('q') ? 'Try a different name, email or phone.' : 'Add the people you sell to, or convert a lead.'}
-          action={!lp.get('q') && can('contact', 'create') ? <Button variant="primary" onClick={() => create.open('contact')}>Add a contact</Button> : undefined} />}
+          action={can('contact', 'create') ? <Button variant="primary" onClick={() => create.open('contact')}>Add a contact</Button> : undefined} />}
         footer={<Pagination page={lp.page} pageSize={lp.pageSize} total={q.data?.total ?? 0} onPage={(p) => lp.set({ page: p }, false)} onPageSize={(n) => lp.set({ pageSize: n })} />} />
     </div>
   );

@@ -200,7 +200,8 @@ GIN on `custom`, partial `where deleted_at is null`.
 
 ### `contact_companies`
 `contact_id`, `company_id`, `role text null`, PK `(contact_id, company_id)` — many-to-many
-(Bitrix24 `COMPANY_IDS`). `contacts.primary_company_id` is a denormalised pointer kept in sync.
+(Bitrix24 `COMPANY_IDS`). `contacts.primary_company_id` is a denormalised pointer kept in sync. `contacts.language` and `companies.language`
+(`en`, `km`, `both` or null) say what the customer’s documents and emails are in; null falls back to the company, then the workspace.
 
 ### `contact_methods` (multi-value channels)
 | column | type |

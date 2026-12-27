@@ -30,7 +30,7 @@ into `main`.
 - ~~**Kanban columns**: per-column "Show more"~~ — done (`more=stageId:count` on `/deals/board` and `/leads/board`, up to 500 cards a column).
 - ~~**Related deals** on contact and company pages~~ — done: 10 inline with `dealsTotal`, "Load more" pages
   `/deals?contactId=|companyId=`, open-pipeline sum over all of them; now filtered by the deal view scope too.
-- ~~Filter lists by custom fields~~ — done: **Filter** on Deals, Leads, Contacts and Companies, for built-in and custom fields; also on boards, in saved views and exports (`filter=`).
+- ~~Filter lists by custom fields~~ — done: **Filter** on Deals, Leads, Contacts and Companies, for built-in and custom fields, and on Products, Invoices and Activities; also on boards, in saved views and exports (`filter=`).
 - ~~Column picker per list~~ — done: **Columns** on Deals, Leads, Contacts and Companies lists; kept in the URL (`cols=`), so saved views and links keep it.
 
 ## 3. Missing features
@@ -51,6 +51,7 @@ into `main`.
 | ~~P0~~ | ~~**Check after a deployment**~~ — done: `bash deploy/smoke.sh` on the server (or with the address from another computer); see “Check after a deployment” in `docs/DEPLOY.md` |
 | ~~P1~~ | ~~**Payment receipts**~~ — done: a numbered receipt for every payment (PDF in the customer's language), emailed from the invoice or while recording the payment, and on the customer's invoice page |
 | ~~P1~~ | ~~**What a customer owes**~~ — done: balance per currency and unpaid invoices on company and contact pages, and a statement of account (PDF) to preview, download or email |
+| ~~P1~~ | ~~**Language per customer**~~ — done: English, Khmer or both on a contact or company; their documents, emails and pages follow it, everyone else gets the workspace's; see “A customer’s own language” in `docs/HANDOFF.md` |
 | ~~P1~~ | ~~**Calendars that block bookings**~~ — done: people add their Google, Outlook or Apple calendar in Settings → Your account and can't be booked while they are busy there; see “Calendars that block bookings” in `docs/HANDOFF.md` |
 
 ## How to verify UI work

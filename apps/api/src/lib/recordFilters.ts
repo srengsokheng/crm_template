@@ -11,9 +11,16 @@ import { readerTimeZone } from './readerTime.ts';
 /** Built-in fields → their column. */
 const COLUMNS: Record<string, string> = {
   ownerId: 'owner_id', stageId: 'stage_id', typeId: 'type_id', industryId: 'industry_id', sizeId: 'size_id', sourceId: 'source_id', dealTypeId: 'deal_type_id',
-  amount: 'amount', annualRevenue: 'annual_revenue', expectedCloseDate: 'expected_close_date', closedAt: 'closed_at', createdAt: 'created_at',
+  amount: 'amount', annualRevenue: 'annual_revenue', expectedCloseDate: 'expected_close_date', closedAt: 'closed_at', createdAt: 'created_at', language: 'language',
+  categoryId: 'category_id', unitPrice: 'unit_price', currency: 'currency', sku: 'sku', unit: 'unit', taxRate: 'tax_rate', taxIncluded: 'tax_included', isActive: 'is_active', description: 'description',
+  kind: 'kind', status: 'status', total: 'total', billTo: 'bill_to_name', issueDate: 'issue_date', dueDate: 'due_date', emailedAt: 'last_emailed_at', viewedAt: 'viewed_at',
+  priority: 'priority', dueAt: 'due_at', location: 'location', createdBy: 'created_by', completedAt: 'completed_at',
 };
-const TIMES = ['closedAt', 'createdAt'];
+const TIMES = ['closedAt', 'createdAt', 'emailedAt', 'viewedAt', 'dueAt', 'completedAt'];
+/** Fields that aren't a column of the record itself. The lists of documents call the deal `dl`. */
+const OTHER: Partial<Record<FilterEntity, Record<string, (alias: string) => string>>> = {
+  document: { ownerId: () => 'dl.owner_id', balance: (d) => `(CASE WHEN ${d}.kind = 'invoice' AND ${d}.status = 'sent' THEN ${d}.total - ${d}.paid_amount END)` },
+};
 
 /**
  * One field in SQL: `value` as text, number, or day (YYYY-MM-DD text, so a date that doesn't exist can't break the
@@ -54,17 +61,18 @@ export async function recordFilters(ctx: Ctx, entity: FilterEntity, alias: strin
   const list = parseFilters(param);
   if (!list.length) return null;
   if (list.length > FILTER_MAX) throw badRequest(`Up to ${FILTER_MAX} filters at a time`);
-  const hidden = hiddenCustomKeys(ctx, entity);
-  const defs = list.some((f) => f.key.startsWith('custom.')) ? (await loadDefs(ctx.workspaceId, entity)).filter((d) => !hidden.includes(d.key)) : [];
+  const own = entity === 'contact' || entity === 'company' || entity === 'lead' || entity === 'deal' ? entity : null; // the records with custom fields
+  const hidden = own ? hiddenCustomKeys(ctx, own) : [];
+  const defs = own && list.some((f) => f.key.startsWith('custom.')) ? (await loadDefs(ctx.workspaceId, own)).filter((d) => !hidden.includes(d.key)) : [];
   const zone = readerTimeZone(ctx);
   const now = (await q1<{ today: string }>(sql`SELECT to_char(now() AT TIME ZONE ${zone}, 'YYYY-MM-DD') AS today`))!;
 
   const target = (key: string): Target => {
     const own = RECORD_FILTERS[entity].find((x) => x.key === key);
     if (own) {
-      const col = own.key === 'city' ? sql`${raw(alias)}.address->>'city'` : raw(`${alias}.${COLUMNS[own.key]}`) as unknown as Fragment;
-      const value = own.kind !== 'date' ? sql`(${col})` : day(TIMES.includes(own.key) ? sql`(${col} AT TIME ZONE ${zone})` : col);
-      return { kind: own.kind, label: own.label, value, any: (v) => sql`${col} = ANY(${ids(v, ctx, own.choices === 'user')}::bigint[])` };
+      const col = own.key === 'city' ? sql`${raw(alias)}.address->>'city'` : raw(OTHER[entity]?.[own.key]?.(alias) ?? `${alias}.${COLUMNS[own.key]}`) as unknown as Fragment;
+      const value = own.kind === 'yesno' ? sql`(${col})::text` : own.kind !== 'date' ? sql`(${col})` : day(TIMES.includes(own.key) ? sql`(${col} AT TIME ZONE ${zone})` : col);
+      return { kind: own.kind, label: own.label, value, any: (v) => (typeof own.choices === 'object' && 'options' in own.choices ? sql`${col} = ANY(${v}::text[])` : sql`${col} = ANY(${ids(v, ctx, own.choices === 'user')}::bigint[])`) };
     }
     const def = defs.find((d) => `custom.${d.key}` === key);
     // The same answer for a field that is hidden from this person, was removed, or never existed.

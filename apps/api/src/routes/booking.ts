@@ -25,10 +25,10 @@ import { requireAdmin } from '../lib/permissions.ts';
 import { assertMembers, camel, camelAll } from '../lib/records.ts';
 import { parse } from '../lib/validate.ts';
 import {
-  assertFree, base, bookingWaPhones, busyOf, cancelBooking, confirmationMail, hash, manageUrl, MAX_MOVES, moveBooking, whenText, wsInfo, type BookingRow,
+  assertFree, base, bookingReader, bookingWaPhones, busyOf, cancelBooking, confirmationMail, hash, manageUrl, MAX_MOVES, moveBooking, whenText, wsInfo, type BookingRow,
 } from '../lib/bookings.ts';
 import { createCall, guestUrlOf } from '../calls/calls.ts';
-import { sendWaTemplate } from '../inbox/waNotify.ts';
+import { sendWaTemplate, templateLanguage } from '../inbox/waNotify.ts';
 import type { WaTemplateSetting } from '@crm/shared';
 import { createActivity } from './activities.ts';
 import { createContact } from './parties.ts';
@@ -275,10 +275,10 @@ export async function publicBookingRoutes(app: FastifyInstance) {
           ${body.phone}, ${body.note}, ${hash(token)}, ${sealSecret(token)})`, db);
       await audit(db, ctx, 'contact', contactId, 'booked', { page: p.title, start: start.toISOString(), activityId }, 'automation');
 
-      await confirmationMail(db, { workspaceId: p.workspace_id, to: body.email.trim(), title: p.title, start, end, durationMinutes: p.duration_minutes,
+      await confirmationMail(db, { workspaceId: p.workspace_id, contactId, to: body.email.trim(), title: p.title, start, end, durationMinutes: p.duration_minutes,
         tokenHash: hash(token), manage: manageUrl(token), videoUrl, place: p.location, note: body.note, host: host ?? null, sequence: 0 });
       await sendWaTemplate(db, { workspaceId: p.workspace_id, setting: p.whatsapp, contactIds: [contactId], onlyPhones: true, extraPhones: await bookingWaPhones(db, p.workspace_id, body.phone),
-        values: { name: body.name, title: p.title, when: whenText(w.lang, start, w.tz), link: manageUrl(token), company: w.name }, senderName: w.name, title: body.name });
+        values: { name: body.name, title: p.title, when: whenText(templateLanguage(p.whatsapp), start, w.tz), link: manageUrl(token), company: w.name }, senderName: w.name, title: body.name });
       return { start: start.toISOString(), end: end.toISOString(), email: body.email.trim() };
     });
     return reply.code(201).send(out);
@@ -293,7 +293,7 @@ export async function publicBookingRoutes(app: FastifyInstance) {
   app.get<{ Params: { token: string } }>('/public/bookings/:token', read, async (req) => {
     const b = await byToken(req.params.token);
     if (!b) throw notFound('Booking');
-    const w = await wsInfo(b.workspace_id);
+    const w = await wsInfo(b.workspace_id, pool, await bookingReader(b));
     const host = b.host_id ? await q1<{ name: string }>(sql`SELECT name FROM users WHERE id = ${b.host_id}`) : null;
     const call = b.call_id ? await q1<{ guest_token_sealed: string; status: string }>(sql`SELECT guest_token_sealed, status FROM calls WHERE id = ${b.call_id}`) : null;
     const future = new Date(b.ends_at).getTime() > Date.now();
@@ -319,7 +319,7 @@ export async function publicBookingRoutes(app: FastifyInstance) {
     if (!b) throw notFound('Booking');
     const p = await movablePage(b);
     if (!p || b.status !== 'booked') throw conflict('This booking can’t be moved. Cancel it and book again, or contact us.');
-    const w = await wsInfo(b.workspace_id);
+    const w = await wsInfo(b.workspace_id, pool, await bookingReader(b));
     const days = (await slotsOf(pool, p, w.tz, new Date(), b.activity_id, [Number(b.host_id)])).map((d) => ({ ...d, slots: d.slots.filter((s) => s !== new Date(b.starts_at).toISOString()) })).filter((d) => d.slots.length);
     return { tz: w.tz, lang: w.lang, durationMinutes: p.duration_minutes, daysAhead: p.days_ahead, days };
   });
@@ -337,7 +337,7 @@ export async function publicBookingRoutes(app: FastifyInstance) {
       const p = await movablePage(b, db);
       if (!p) throw conflict('This booking can’t be moved. Cancel it and book again, or contact us.');
       await q(sql`SELECT 1 FROM users WHERE id = ${b.host_id} FOR UPDATE`, db);
-      const w = await wsInfo(b.workspace_id, db);
+      const w = await wsInfo(b.workspace_id, db, await bookingReader(b, db));
       const free = start.toISOString() !== new Date(b.starts_at).toISOString()
         && (await slotsOf(db, p, w.tz, new Date(), b.activity_id, [Number(b.host_id)])).some((d) => d.slots.includes(start.toISOString()));
       if (!free) throw new AppError(409, 'TAKEN', ct(w.lang, 'bookTaken'));

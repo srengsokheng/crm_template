@@ -23,7 +23,7 @@ describe('customer balance and statement', () => {
     const { c } = await signup();
     const company = (await c.post('/companies', { name: 'Globex', methods: [{ kind: 'email', value: 'ap@globex.test' }] })).body;
     const url = `/companies/${company.id}`;
-    expect((await c.get(`${url}/balance`)).body).toEqual({ currencies: [], unpaid: [], hidden: false, canEmail: true, suggestedRecipients: [] });
+    expect((await c.get(`${url}/balance`)).body).toEqual({ currencies: [], unpaid: [], hidden: false, canEmail: true, lang: 'en', suggestedRecipients: [] });
     expect((await c.get(`${url}/statement?until=2026-12-31`)).status).toBe(409); // nothing billed yet
 
     const a = await invoice(c, { companyId: company.id }, '1000', '2026-10-05', '2026-10-19');

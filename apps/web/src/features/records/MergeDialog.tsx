@@ -11,7 +11,7 @@ import type { FieldDef, Method } from '../../lib/types.ts';
 import { Badge, Button, ErrorState, IconButton, Skeleton } from '../../components/ui/primitives.tsx';
 import { Dialog } from '../../components/ui/overlays.tsx';
 import { EntityPicker, type PickerItem } from '../../components/ui/EntityPicker.tsx';
-import { customDisplay } from './form.tsx';
+import { customDisplay, languageLabel } from './form.tsx';
 import { undoMerge } from './MergeUndoBanner.tsx';
 
 export type MergeEntity = 'contact' | 'company' | 'lead';
@@ -136,6 +136,7 @@ function CompareStep({ entity, ids, onAdd, onRemove, onBack, onDone, onMerged, b
         case 'name': return entity === 'lead' ? ([r.firstName, r.lastName].filter(Boolean).join(' ') || null) : r.title;
         case 'typeId': case 'sourceId': case 'industryId': case 'sizeId': return v ? dictLabel(v as number) : null;
         case 'ownerId': return userName(v as number);
+        case 'language': return languageLabel(v as string | null);
         case 'primaryCompanyId': return (r.companyName as string) ?? null;
         case 'birthday': return v ? date(v as string) : null;
         case 'annualRevenue': return v ? money(v as string, r.currency as string) : null;

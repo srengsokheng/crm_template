@@ -103,7 +103,7 @@ The research behind every decision is in this folder:
   list, pick a field (lists, visibility, expected close, custom fields) and one value for all. It uses the normal update
   call per record, eight at a time, so rights, locked fields, required fields and history work as for one record; what was
   refused is counted with the reason. Moving many deals to another stage at once isn't offered.
-- **Filter lists by any field** ("Filter" on contacts, companies, leads and deals): conditions on built-in fields (owner,
+- **Filter lists by any field** ("Filter" on contacts, companies, leads, deals, products, quotes & invoices and activities): conditions on built-in fields (owner,
   stage, type, source, amount, dates, city…) and on every custom field: contains, at least / at most, on or after / on or
   before, a period such as "this month", one of these options, yes / no, filled in / empty. Up to 10, and all have to hold. They
   also apply to the board and its sums, the CSV export and "select all on this page". One URL parameter, `filter`, so links
@@ -111,7 +111,10 @@ The research behind every decision is in this folder:
   `lib/recordFilters.ts`, the window in `features/records/RecordFilters.tsx`. Custom fields appear by themselves; a new
   built-in field needs a line in `RECORD_FILTERS` and in `COLUMNS`. A wrong filter is an error (400), never ignored, as that
   would show more records than asked for. A hidden custom field answers like one that doesn't exist, and views that use it
-  aren't listed. Days start and end in the reader's time zone.
+  aren't listed. Days start and end in the reader's time zone. On quotes & invoices the owner is the deal's, the balance is
+  of invoices waiting for money (never of quotes), and the totals above the list stay those of everything. On activities the
+  filters work inside the open tab and the chosen person. Amounts are compared as they are, whatever the currency: add a
+  condition on Currency when a list has several.
 - **Saved views** on the contacts, companies, leads and deals lists: a bar of chips above the filters ("All" + views).
   A view stores the list's URL filters (search, owner, type/stage/source, sort, board/list — never the page). "Save view"
   appears when the filters don't match a view; the active view's menu renames or deletes it; "Update a view" overwrites
@@ -687,6 +690,15 @@ The research behind every decision is in this folder:
   headers stack Khmer over English; dates with Khmer month names), the customer page for quotes/invoices, the email
   button, the website chat widget (texts sent with its settings; English built in as fallback) and the guest video-call
   page. The team’s screens stay English. **All wording lives in one file — have a native speaker review the Khmer.**
+- **A customer’s own language** (migration 0059, `lib/customerLanguage.ts`): *Language* on a contact and on a company;
+  the person’s comes first, then their company’s, then the workspace’s. A quote or invoice follows its deal’s main
+  contact and company, and is read when it is made or opened (not stored): changing the language changes the PDF from then
+  on. It decides PDFs, receipts, statements, reminders, recurring invoices, feedback requests, booking emails, broadcast
+  footers, STOP/START answers, the pages behind their links, and the text filled in when emailing a document. Use
+  `customerLanguage(workspaceId, { contactId | companyId | dealId })` for anything new a customer gets. Public pages
+  before we know who it is (booking page, website chat) use the workspace’s. The page behind a booking’s link uses the
+  contact’s only when the phone number typed is theirs too, so nobody can find out who is a customer by typing an email.
+  It can be imported ("Khmer", "ខ្មែរ", "en", "Both"), exported, filtered, changed in bulk, merged and locked per role.
 
 - **Broadcasts** (migration 0035, `routes/broadcasts.ts`, `features/broadcasts/Broadcasts.tsx`; admins only, sidebar
   → Broadcasts): one message to many customers. **Telegram bot**: text to everyone who chatted with the bot privately
@@ -732,8 +744,8 @@ The earlier list is done (see section 2). Known follow-ups, collected from the p
 6. Broadcasts: only fake Telegram/Graph APIs and the mail queue have been used. Before large sends, check the
    platforms' limits (Telegram ~30 messages/second per bot; WhatsApp tiers by number quality) and the SMTP provider's
    bulk-mail rules (SPF/DKIM/DMARC for the sending domain).
-7. Payment reminders: they stop when an invoice is paid in the CRM — record bank payments promptly. WhatsApp uses one
-   template language per workspace/page (no per-customer language choice yet); a booking
+7. Payment reminders: they stop when an invoice is paid in the CRM — record bank payments promptly. WhatsApp messages use the
+   one template chosen per workspace/page, also for customers with another language of their own; a booking
    cancellation needs its own approved template.
 8. Booking: outside calendars are read every 10 minutes, not at the moment of booking, and were tested with files written like
    Google's and Outlook's, not with real accounts; round-robin takes turns but doesn't
