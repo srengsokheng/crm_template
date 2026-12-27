@@ -22,7 +22,7 @@ describe('list CSV export', () => {
 
     const all = await csv(c, '/contacts?format=csv&sort=name');
     expect(all.status).toBe(200);
-    expect(all.body!.headers).toEqual(['ID', 'First name', 'Last name', 'Job title', 'Company', 'Email', 'Phone', 'Owner', 'Created', 'Updated', 'Tier', 'VIP']);
+    expect(all.body!.headers).toEqual(['ID', 'First name', 'Last name', 'Job title', 'Company', 'Email', 'Phone', 'Language', 'Owner', 'Created', 'Updated', 'Tier', 'VIP']);
     expect(all.body!.rows.map((r) => r[1])).toEqual(['Amy', 'Other', 'Zed']);
     const zed = all.body!.rows.find((r) => r[1] === 'Zed')!;
     expect([zed[4], zed[5], zed[7], zed[10], zed[11]]).toEqual(['Acme', 'zed@example.com', me.user.name, 'Gold', 'Yes']);
