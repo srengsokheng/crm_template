@@ -8,10 +8,10 @@ import { ct, customerDate, customerWeekday, dateIn, icsEvent, timeIn, type Custo
 import { config } from '../config.ts';
 import { pool, q, q1, sql, type Db } from '../db/index.ts';
 import { guestUrlOf } from '../calls/calls.ts';
-import { sendWaTemplate, waNumber } from '../inbox/waNotify.ts';
-import { documentSettings } from '../routes/documents.ts';
+import { sendWaTemplate, templateLanguage, waNumber } from '../inbox/waNotify.ts';
 import { audit } from './audit.ts';
 import { systemCtx, type Ctx } from './context.ts';
+import { customerLanguage } from './customerLanguage.ts';
 import { AppError, badRequest } from './errors.ts';
 import { bookingMail, queueMail, workspaceSender } from './mailer.ts';
 import { openSecret } from './secrets.ts';
@@ -26,10 +26,22 @@ export const base = () => config.appUrl.replace(/\/$/, '');
 export const hash = (t: string) => createHash('sha256').update(t).digest('hex');
 export const manageUrl = (token: string) => `${base()}/booking/${token}`;
 
-/** A workspace's time zone, name and customer language. */
-export async function wsInfo(workspaceId: number, db: Db = pool) {
+/**
+ * Whose language the pages behind a booking's link are in. The contact was matched by an email anyone can type, and the
+ * link also goes by WhatsApp to the number typed with it: when that number isn't the contact's, nobody (= the workspace's
+ * language), so the page doesn't tell a stranger that this person is a customer.
+ */
+export async function bookingReader(b: Pick<BookingRow, 'contact_id' | 'phone'>, db: Db = pool): Promise<number | null> {
+  if (!b.contact_id || !b.phone?.trim()) return b.contact_id;
+  const own = await q1(sql`SELECT 1 FROM contact_methods WHERE party_type = 'contact' AND party_id = ${b.contact_id} AND kind = 'phone'
+    AND regexp_replace(value, '\\D', '', 'g') = ${b.phone.replace(/\D/g, '')}`, db);
+  return own ? b.contact_id : null;
+}
+
+/** A workspace's time zone and name, and the language for customers: a contact's own when it's known who it is for. */
+export async function wsInfo(workspaceId: number, db: Db = pool, contactId: number | null = null) {
   const w = await q1<{ name: string; timezone: string }>(sql`SELECT name, timezone FROM workspaces WHERE id = ${workspaceId}`, db);
-  return { name: w?.name ?? '', tz: w?.timezone || 'UTC', lang: (await documentSettings(workspaceId, db)).customerLanguage as CustomerLanguage };
+  return { name: w?.name ?? '', tz: w?.timezone || 'UTC', lang: await customerLanguage(workspaceId, { contactId }, db) };
 }
 
 /** "Mon 24 Nov 2026, 10:30" / "ច័ន្ទ 24 វិច្ឆិកា 2026, 10:30" in the workspace's time zone. */
@@ -75,12 +87,12 @@ export async function bookingWaPhones(db: Db, workspaceId: number, phone: string
 
 /** The customer's confirmation (or what is new about their booking) with the calendar file; `sequence` > 0 updates the calendar entry. */
 export async function confirmationMail(db: Db, o: {
-  workspaceId: number; to: string; title: string; start: Date; end: Date; durationMinutes: number; tokenHash: string; manage: string | null;
+  workspaceId: number; contactId: number | null; to: string; title: string; start: Date; end: Date; durationMinutes: number; tokenHash: string; manage: string | null;
   videoUrl: string | null; place: string; note: string; host: { name: string; email: string } | null; sequence: number;
   /** Moved by the customer, or changed by someone of the team. */
   news?: 'moved' | { by: string; moved: boolean };
 }) {
-  const w = await wsInfo(o.workspaceId, db);
+  const w = await wsInfo(o.workspaceId, db, o.contactId);
   const when = whenText(w.lang, o.start, w.tz);
   const place = o.videoUrl ? null : o.place;
   const team = typeof o.news === 'object' ? o.news : null, moved = team ? team.moved : o.news === 'moved';
@@ -152,7 +164,7 @@ export async function changeByEdit(db: Db, b: BookingRow, placeBefore: string | 
  * it themselves), the contact's timeline notes it, and the customer gets the new details and calendar file.
  */
 export async function changeBooking(db: Db, b: BookingRow, change: BookingChange, by: Actor) {
-  const w = await wsInfo(b.workspace_id, db);
+  const w = await wsInfo(b.workspace_id, db, b.contact_id);
   const from = new Date(b.starts_at), start = change.start ?? from, minutes = change.minutes ?? lengthOf(b);
   const end = new Date(start.getTime() + minutes * 60_000);
   const hostId = change.hostId ?? b.host_id, moved = !!change.start;
@@ -188,10 +200,10 @@ export async function changeBooking(db: Db, b: BookingRow, change: BookingChange
     const pg = b.page_id ? await q1<{ whatsapp: WaTemplateSetting | null }>(sql`SELECT whatsapp FROM booking_pages WHERE id = ${b.page_id}`, db) : null;
     await sendWaTemplate(db, { workspaceId: b.workspace_id, setting: pg?.whatsapp, contactIds: b.contact_id ? [Number(b.contact_id)] : [], onlyPhones: true,
       extraPhones: by.kind === 'team' ? (b.phone ? [b.phone] : []) : await bookingWaPhones(db, b.workspace_id, b.phone),
-      values: { name: b.name, title: b.title, when: whenText(w.lang, start, w.tz), link: manage ?? '', company: w.name },
+      values: { name: b.name, title: b.title, when: whenText(templateLanguage(pg?.whatsapp), start, w.tz), link: manage ?? '', company: w.name },
       senderName: by.kind === 'team' ? by.ctx.userName : w.name, authorId: by.kind === 'team' ? by.ctx.userId : null, title: b.name });
   }
-  await confirmationMail(db, { workspaceId: b.workspace_id, to: b.email, title: b.title, start, end, durationMinutes: minutes, tokenHash: b.token_hash,
+  await confirmationMail(db, { workspaceId: b.workspace_id, contactId: b.contact_id, to: b.email, title: b.title, start, end, durationMinutes: minutes, tokenHash: b.token_hash,
     manage, videoUrl: call?.status === 'open' ? guestUrlOf(call) : null, place, note: '', host: host ?? null, sequence: seq,
     news: by.kind === 'customer' ? 'moved' : { by: by.ctx.userName, moved } });
   return { start: start.toISOString(), end: end.toISOString() };
@@ -215,7 +227,7 @@ export async function cancelBooking(db: Db, b: BookingRow, by: Actor, reason = '
   await q(sql`UPDATE bookings SET status = 'canceled', canceled_by = ${by.kind}, ics_sequence = ${seq} WHERE id = ${b.id}`, db);
   if (b.activity_id) await q(sql`UPDATE activities SET status = 'canceled', updated_at = now() WHERE id = ${b.activity_id} AND status = 'open'`, db);
   if (b.call_id) await q(sql`UPDATE calls SET status = 'ended', ended_at = now() WHERE id = ${b.call_id} AND status = 'open' AND started_at IS NULL`, db);
-  const w = await wsInfo(b.workspace_id, db);
+  const w = await wsInfo(b.workspace_id, db, b.contact_id);
   const what = { title: b.title, start: new Date(b.starts_at).toISOString() };
   if (b.contact_id) {
     if (by.kind === 'team') await audit(db, by.ctx, 'contact', b.contact_id, 'booking_canceled', { ...what, by: 'team', reason: reason || null });
@@ -232,7 +244,7 @@ export async function cancelBooking(db: Db, b: BookingRow, by: Actor, reason = '
     const pg = await q1<{ slug: string; whatsapp_cancel: WaTemplateSetting | null }>(sql`SELECT slug, whatsapp_cancel FROM booking_pages WHERE id = ${b.page_id}`, db);
     if (pg) {
       await sendWaTemplate(db, { workspaceId: b.workspace_id, setting: pg.whatsapp_cancel, contactIds: b.contact_id ? [Number(b.contact_id)] : [], onlyPhones: true, extraPhones: [b.phone],
-        values: { name: b.name, title: b.title, when, again: `${base()}/book/${pg.slug}`, company: w.name },
+        values: { name: b.name, title: b.title, when: whenText(templateLanguage(pg.whatsapp_cancel), b.starts_at, w.tz), again: `${base()}/book/${pg.slug}`, company: w.name },
         senderName: by.ctx.userName, authorId: by.ctx.userId, title: b.name });
     }
   }

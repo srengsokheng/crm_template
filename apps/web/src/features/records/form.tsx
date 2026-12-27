@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
 import { Link } from 'react-router';
+import { CUSTOMER_LANGUAGE_LABELS, CUSTOMER_LANGUAGES, type CustomerLanguage } from '@crm/shared';
 import { api, ApiError, qsOf } from '../../lib/api.ts';
 import { useDebounced, useDict, useMeta } from '../../lib/hooks.ts';
 import type { FieldDef, Method, Stage } from '../../lib/types.ts';
@@ -92,6 +93,20 @@ export function DictSelect({ kind, value, onChange, id, placeholder = 'Not set',
     <Select id={id} value={value ?? ''} invalid={invalid} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
       <option value="">{placeholder}</option>
       {items.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
+    </Select>
+  );
+}
+
+/** The language for their documents and emails, in the words of the team. */
+export const languageLabel = (v: string | null | undefined) => CUSTOMER_LANGUAGE_LABELS[v as CustomerLanguage] ?? null;
+/** What an empty language means. */
+export const LANGUAGE_DEFAULT = { contact: 'Same as their company or workspace', company: 'Same as the workspace' };
+
+export function LanguageSelect({ value, onChange, id, entity, invalid }: { value: string | null | undefined; onChange: (v: CustomerLanguage | null) => void; id?: string; entity: 'contact' | 'company'; invalid?: boolean }) {
+  return (
+    <Select id={id} value={value ?? ''} invalid={invalid} onChange={(e) => onChange((e.target.value || null) as CustomerLanguage | null)}>
+      <option value="">{LANGUAGE_DEFAULT[entity]}</option>
+      {CUSTOMER_LANGUAGES.map((l) => <option key={l} value={l}>{CUSTOMER_LANGUAGE_LABELS[l]}</option>)}
     </Select>
   );
 }

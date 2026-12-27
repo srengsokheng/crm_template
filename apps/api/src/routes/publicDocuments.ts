@@ -14,7 +14,7 @@ import { ct, signatureSchema } from '@crm/shared';
 import { invoiceKhqr } from '../lib/invoiceKhqr.ts';
 import { camelAll } from '../lib/records.ts';
 import { parse } from '../lib/validate.ts';
-import { customerMethod, documentSettings, loadItems, renderPdf, renderReceipt, sendPdf, type Doc } from './documents.ts';
+import { customerMethod, docLanguage, documentSettings, loadItems, renderPdf, renderReceipt, sendPdf, type Doc } from './documents.ts';
 
 type TokenParams = { Params: { token: string } };
 const acceptSchema = z.object({
@@ -73,7 +73,7 @@ export async function publicDocumentRoutes(app: FastifyInstance) {
       // Each with its receipt; notes about a payment are for the team.
       payments: payments.map((p) => ({ id: p.id, receiptNo: p.receipt_no, amount: p.amount, paidOn: p.paid_on, method: customerMethod(p.method) })),
       seller: { name: s.sellerName, details: s.companyDetails },
-      lang: s.customerLanguage,
+      lang: await docLanguage(d),
       expired: expired(d), canRespond: d.kind === 'quote' && d.status === 'sent' && !expired(d),
       response: d.responded_at ? { at: d.responded_at, by: d.responded_by_name, note: d.customer_note, signature: d.signature ?? null } : null,
       requireSignature: s.requireSignature,
@@ -99,7 +99,7 @@ export async function publicDocumentRoutes(app: FastifyInstance) {
       if (d.status !== 'sent') throw new AppError(409, 'ALREADY_ANSWERED', d.status === 'accepted' ? 'This quote has already been accepted.' : 'This quote is no longer open.');
       if (expired(d)) throw new AppError(409, 'EXPIRED', 'This quote has expired. Please contact us for a new one.');
       const settings = await documentSettings(d.workspace_id, db);
-      if (settings.requireSignature && !body.signature) throw badRequest(ct(settings.customerLanguage, 'signNeeded'), { signature: ct(settings.customerLanguage, 'signNeeded') });
+      if (settings.requireSignature && !body.signature) { const msg = ct(await docLanguage(d, db), 'signNeeded'); throw badRequest(msg, { signature: msg }); }
       const signature = body.signature ?? null;
       await q(sql`UPDATE documents SET status = 'accepted', status_changed_at = now(), updated_at = now(), responded_at = now(),
         responded_by_name = ${body.name}, customer_note = ${body.note ?? null},

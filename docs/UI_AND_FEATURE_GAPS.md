@@ -51,6 +51,7 @@ into `main`.
 | ~~P0~~ | ~~**Check after a deployment**~~ — done: `bash deploy/smoke.sh` on the server (or with the address from another computer); see “Check after a deployment” in `docs/DEPLOY.md` |
 | ~~P1~~ | ~~**Payment receipts**~~ — done: a numbered receipt for every payment (PDF in the customer's language), emailed from the invoice or while recording the payment, and on the customer's invoice page |
 | ~~P1~~ | ~~**What a customer owes**~~ — done: balance per currency and unpaid invoices on company and contact pages, and a statement of account (PDF) to preview, download or email |
+| ~~P1~~ | ~~**Language per customer**~~ — done: English, Khmer or both on a contact or company; their documents, emails and pages follow it, everyone else gets the workspace's; see “A customer’s own language” in `docs/HANDOFF.md` |
 
 ## How to verify UI work
 

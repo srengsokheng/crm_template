@@ -23,17 +23,20 @@ type IdParams = { Params: { id: string } };
 
 const CONTACT_COLS: Record<string, string> = {
   firstName: 'first_name', lastName: 'last_name', jobTitle: 'job_title', birthday: 'birthday', typeId: 'type_id',
-  sourceId: 'source_id', primaryCompanyId: 'primary_company_id', address: 'address', description: 'description',
+  sourceId: 'source_id', primaryCompanyId: 'primary_company_id', address: 'address', description: 'description', language: 'language',
   ownerId: 'owner_id', visibility: 'visibility',
 };
 const COMPANY_COLS: Record<string, string> = {
   name: 'name', typeId: 'type_id', industryId: 'industry_id', sizeId: 'size_id', sourceId: 'source_id',
-  annualRevenue: 'annual_revenue', currency: 'currency', address: 'address', description: 'description',
+  annualRevenue: 'annual_revenue', currency: 'currency', address: 'address', description: 'description', language: 'language',
   ownerId: 'owner_id', visibility: 'visibility',
 };
 
 const primaryMethod = (party: string, alias: string, kind: string) =>
   sql`(SELECT value FROM contact_methods cm WHERE cm.party_type = ${party} AND cm.party_id = ${raw(`${alias}.id`)} AND cm.kind = ${kind} ORDER BY is_primary DESC, sort LIMIT 1)`;
+
+/** As in an export, and as an import reads it. */
+const languageName = (alias: string) => sql`CASE ${raw(`${alias}.language`)} WHEN 'en' THEN 'English' WHEN 'km' THEN 'Khmer' WHEN 'both' THEN 'Both' END`;
 
 async function setContactCompanies(db: Parameters<typeof q>[1], contactId: number, companyIds: number[] | undefined, primary: number | null | undefined) {
   if (companyIds === undefined && primary === undefined) return;
@@ -176,7 +179,7 @@ export async function partyRoutes(app: FastifyInstance) {
     const spec: ListSpec = {
       select: sql`c.id, c.first_name, c.last_name, c.job_title, c.type_id, c.owner_id, c.created_at, c.updated_at,
         c.primary_company_id, co.name AS company_name, u.name AS owner_name,
-        ${primaryMethod('contact', 'c', 'email')} AS email, ${primaryMethod('contact', 'c', 'phone')} AS phone`,
+        ${languageName('c')} AS language, ${primaryMethod('contact', 'c', 'email')} AS email, ${primaryMethod('contact', 'c', 'phone')} AS phone`,
       from: sql`contacts c LEFT JOIN companies co ON co.id = c.primary_company_id LEFT JOIN users u ON u.id = c.owner_id`,
       where: [
         sql`c.workspace_id = ${ctx.workspaceId}`, sql`c.deleted_at IS NULL`, scopeWhere(ctx, 'contact', 'view', 'c'),
@@ -196,7 +199,7 @@ export async function partyRoutes(app: FastifyInstance) {
     };
     if (query.format === 'csv') {
       return exportCsv(reply, ctx, 'contact', spec, query, 'c', [['ID', 'id'], ['First name', 'first_name'], ['Last name', 'last_name'],
-        ['Job title', 'job_title'], ['Company', 'company_name'], ['Email', 'email'], ['Phone', 'phone'], ['Owner', 'owner_name'],
+        ['Job title', 'job_title'], ['Company', 'company_name'], ['Email', 'email'], ['Phone', 'phone'], ['Language', 'language'], ['Owner', 'owner_name'],
         ['Created', 'created_at'], ['Updated', 'updated_at']], 'contacts');
     }
     const r = await runList(spec, query);
@@ -240,7 +243,7 @@ export async function partyRoutes(app: FastifyInstance) {
     const owner = query.ownerId === 'me' ? ctx.userId : qs.id(query.ownerId);
     const spec: ListSpec = {
       select: sql`co.id, co.name, co.type_id, co.industry_id, co.size_id, co.owner_id, co.created_at, co.updated_at, u.name AS owner_name,
-        ${primaryMethod('company', 'co', 'email')} AS email, ${primaryMethod('company', 'co', 'phone')} AS phone,
+        ${languageName('co')} AS language, ${primaryMethod('company', 'co', 'email')} AS email, ${primaryMethod('company', 'co', 'phone')} AS phone,
         ${primaryMethod('company', 'co', 'website')} AS website,
         (SELECT count(*)::int FROM contact_companies cc JOIN contacts c ON c.id = cc.contact_id AND c.deleted_at IS NULL WHERE cc.company_id = co.id AND ${scopeWhere(ctx, 'contact', 'view', 'c')}) AS contacts_count,
         (SELECT count(*)::int FROM deals d WHERE d.company_id = co.id AND d.deleted_at IS NULL AND d.status = 'open' AND ${pipelineAllowed(ctx, 'd')}) AS open_deals_count`,
@@ -258,7 +261,7 @@ export async function partyRoutes(app: FastifyInstance) {
     };
     if (query.format === 'csv') {
       return exportCsv(reply, ctx, 'company', spec, query, 'co', [['ID', 'id'], ['Name', 'name'], ['Email', 'email'], ['Phone', 'phone'],
-        ['Website', 'website'], ['Contacts', 'contacts_count'], ['Open deals', 'open_deals_count'], ['Owner', 'owner_name'],
+        ['Website', 'website'], ['Contacts', 'contacts_count'], ['Open deals', 'open_deals_count'], ['Language', 'language'], ['Owner', 'owner_name'],
         ['Created', 'created_at'], ['Updated', 'updated_at']], 'companies');
     }
     const r = await runList(spec, query);

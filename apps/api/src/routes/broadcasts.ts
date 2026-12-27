@@ -14,10 +14,11 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { broadcastSchema, broadcastSendSchema, ct, personalize, type BroadcastInput, type CustomerLanguage } from '@crm/shared';
+import { broadcastSchema, broadcastSendSchema, ct, personalize, type BroadcastInput } from '@crm/shared';
 import { config } from '../config.ts';
 import { pool, q, q1, sql, tx, type Db } from '../db/index.ts';
 import { audit } from '../lib/audit.ts';
+import { customerLanguage } from '../lib/customerLanguage.ts';
 import { AppError, badRequest, conflict, notFound } from '../lib/errors.ts';
 import { ctxOf, noContent } from '../lib/http.ts';
 import { broadcastMail, queueMail, workspaceSender } from '../lib/mailer.ts';
@@ -138,8 +139,7 @@ async function sendBatch(db: Db, b: Broadcast): Promise<number> {
   const fail = (rid: number, error: string) => q(sql`UPDATE broadcast_recipients SET status = 'failed', error = ${error} WHERE id = ${rid}`, db);
   const author = b.created_by ? await q1<{ name: string; email: string }>(sql`SELECT name, email FROM users WHERE id = ${b.created_by}`, db) : null;
   if (b.channel_kind === 'email') {
-    const ws = await q1<{ name: string; lang: string | null }>(sql`SELECT name, settings->'documents'->>'customerLanguage' AS lang FROM workspaces WHERE id = ${b.workspace_id}`, db);
-    const lang = (['en', 'km', 'both'].includes(ws?.lang ?? '') ? ws!.lang : 'en') as CustomerLanguage;
+    const ws = await q1<{ name: string }>(sql`SELECT name FROM workspaces WHERE id = ${b.workspace_id}`, db);
     const fromName = await workspaceSender(b.workspace_id, db);
     for (const r of todo) {
       // Still subscribed? (someone may have unsubscribed since the broadcast started)
@@ -150,7 +150,7 @@ async function sendBatch(db: Db, b: Broadcast): Promise<number> {
       await queueMail({
         ...broadcastMail({
           to: r.address, subject: personalize(b.subject, r.name), body: personalize(b.body, r.name), replyTo: author?.email,
-          footer: ct(lang, 'unsubFooter', { company: ws?.name ?? '', url: page }), unsubscribeUrl: `${base()}/api/v1/public/unsubscribe/${token}`,
+          footer: ct(await customerLanguage(b.workspace_id, { contactId: r.contact_id }, db), 'unsubFooter', { company: ws?.name ?? '', url: page }), unsubscribeUrl: `${base()}/api/v1/public/unsubscribe/${token}`,
         }),
         fromName,
       }, db, { workspaceId: b.workspace_id });
@@ -360,8 +360,8 @@ export async function broadcastRoutes(app: FastifyInstance) {
 
 async function byToken(token: string) {
   if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
-  return q1<{ id: number; contact_id: number | null; address: string; workspace_id: number; company: string; lang: string | null; opted_out: boolean }>(sql`
-    SELECT r.id, r.contact_id, r.address, b.workspace_id, w.name AS company, w.settings->'documents'->>'customerLanguage' AS lang,
+  return q1<{ id: number; contact_id: number | null; address: string; workspace_id: number; company: string; opted_out: boolean }>(sql`
+    SELECT r.id, r.contact_id, r.address, b.workspace_id, w.name AS company,
       coalesce((SELECT c.email_opt_out_at IS NOT NULL FROM contacts c WHERE c.id = r.contact_id), false) AS opted_out
     FROM broadcast_recipients r JOIN broadcasts b ON b.id = r.broadcast_id JOIN workspaces w ON w.id = b.workspace_id
     WHERE r.token_hash = ${hashToken(token)}`);
@@ -392,7 +392,7 @@ export async function publicUnsubscribeRoutes(app: FastifyInstance) {
   app.get<{ Params: { token: string } }>('/public/unsubscribe/:token', limit, async (req) => {
     const r = await byToken(req.params.token);
     if (!r) throw notFound('Link');
-    const lang = (['en', 'km', 'both'].includes(r.lang ?? '') ? r.lang : 'en') as CustomerLanguage;
+    const lang = await customerLanguage(r.workspace_id, { contactId: r.contact_id });
     // Mask the address a little: whoever has the link sees whose it is, but not in full.
     const [user, domain] = r.address.split('@');
     return { company: r.company, email: `${user.slice(0, 2)}${'•'.repeat(Math.max(1, user.length - 2))}@${domain}`, unsubscribed: r.opted_out, lang };

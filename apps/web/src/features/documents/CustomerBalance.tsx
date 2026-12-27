@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, ExternalLink, FileText, Mail } from 'lucide-react';
+import { ct, type CustomerLanguage } from '@crm/shared';
 import { api, qsOf } from '../../lib/api.ts';
 import { money } from '../../lib/format.ts';
 import { useMe } from '../../lib/hooks.ts';
@@ -14,7 +15,7 @@ type Party = 'company' | 'contact';
 interface Balance {
   currencies: { currency: string; invoiced: string; paid: string; balance: string; overdue: string; unpaidCount: number; invoiceCount: number }[];
   unpaid: { id: number; number: string; currency: string; balance: string; dueDate: string | null; overdue: boolean }[];
-  hidden: boolean; canEmail: boolean; suggestedRecipients: string[];
+  hidden: boolean; canEmail: boolean; lang: CustomerLanguage; suggestedRecipients: string[];
 }
 const path = (party: Party, id: number) => `/${party === 'company' ? 'companies' : 'contacts'}/${id}`;
 
@@ -85,10 +86,11 @@ function StatementDialog({ party, id, name, balance, onClose }: { party: Party; 
   const url = `/api/v1${path(party, id)}/statement${qsOf({ from, until })}`;
   const link = 'inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 text-sm font-medium hover:bg-[var(--surface-2)] aria-disabled:pointer-events-none aria-disabled:opacity-50';
   if (mailing) {
+    const { lang } = balance;
     const owed = balance.currencies.filter((c) => Number(c.balance) > 0).map((c) => money(c.balance, c.currency));
     return <MailDialog open onOpenChange={(o) => !o && onClose()} title={`Email a statement to ${name}`} to={balance.suggestedRecipients.slice(0, 1)} suggestions={balance.suggestedRecipients}
-      suggestedFrom="From this customer:" subject={`Statement of account from ${me?.workspace.name ?? 'us'}`} greeting={name}
-      text={`Please find your statement of account attached.${until >= iso(new Date()) ? (owed.length ? ` The balance due is ${owed.join(' and ')}.` : ' There is nothing left to pay. Thank you!') : ''}`} attachment={`Statement ${until}.pdf`}
+      suggestedFrom="From this customer:" lang={lang} subject={ct(lang, 'mailSubject', { what: ct(lang, 'statement'), company: me?.workspace.name ?? '' })} greeting={name}
+      text={[ct(lang, 'mailStatement'), until >= iso(new Date()) && (owed.length ? ct(lang, 'mailBalance', { amount: owed.join(ct(lang, 'mailAnd')) }) : ct(lang, 'mailNothingDue'))].filter(Boolean).join(' ')} attachment={`Statement ${until}.pdf`}
       onSend={async (mail) => {
         await api.post(`${path(party, id)}/statement/email`, { ...mail, from: from || undefined, until });
         await qc.invalidateQueries({ queryKey: ['timeline', party, id] });

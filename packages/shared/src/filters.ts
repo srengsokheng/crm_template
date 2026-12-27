@@ -4,6 +4,7 @@
  * Conditions are separated by commas and all have to hold; a condition is field:operator:values, values separated by
  * semicolons, each part percent-encoded. The server decides what a field is and who may use it.
  */
+import { CUSTOMER_LANGUAGE_LABELS, CUSTOMER_LANGUAGES } from './customerText.ts';
 import type { FieldType } from './enums.ts';
 
 export type FilterEntity = 'contact' | 'company' | 'lead' | 'deal';
@@ -21,18 +22,19 @@ export const BARE_OPS: readonly FilterOp[] = ['yes', 'no', 'filled', 'empty'];
 export const FILTER_MAX = 10;
 export const FILTER_MAX_VALUES = 50;
 
-export interface FilterField { key: string; label: string; kind: FilterKind; /** What the choices are. */ choices?: 'user' | 'stage' | { dictionary: string }; /** Never empty. */ always?: boolean }
+export interface FilterField { key: string; label: string; kind: FilterKind; /** What the choices are. */ choices?: 'user' | 'stage' | { dictionary: string } | { options: readonly (readonly [value: string, label: string])[] }; /** Never empty. */ always?: boolean }
 const choice = (key: string, label: string, dictionary: string): FilterField => ({ key, label, kind: 'choice', choices: { dictionary } });
 const owner: FilterField = { key: 'ownerId', label: 'Owner', kind: 'choice', choices: 'user', always: true };
 const stage: FilterField = { key: 'stageId', label: 'Stage', kind: 'choice', choices: 'stage', always: true };
 const source = choice('sourceId', 'Source', 'lead_source');
 const city: FilterField = { key: 'city', label: 'City', kind: 'text' };
+const language: FilterField = { key: 'language', label: 'Language', kind: 'choice', choices: { options: CUSTOMER_LANGUAGES.map((l) => [l, CUSTOMER_LANGUAGE_LABELS[l]] as const) } };
 const created: FilterField = { key: 'createdAt', label: 'Created', kind: 'date', always: true };
 /** The built-in fields each list can be filtered by; custom fields come on top, as `custom.<key>`. */
 export const RECORD_FILTERS: Record<FilterEntity, readonly FilterField[]> = {
-  contact: [owner, choice('typeId', 'Type', 'contact_type'), source, city, created],
+  contact: [owner, choice('typeId', 'Type', 'contact_type'), source, language, city, created],
   company: [owner, choice('typeId', 'Type', 'company_type'), choice('industryId', 'Industry', 'industry'), choice('sizeId', 'Size', 'company_size'), source,
-    { key: 'annualRevenue', label: 'Annual revenue', kind: 'number' }, city, created],
+    { key: 'annualRevenue', label: 'Annual revenue', kind: 'number' }, language, city, created],
   lead: [owner, stage, source, { key: 'amount', label: 'Value', kind: 'number' }, city, created],
   deal: [owner, stage, { key: 'amount', label: 'Amount', kind: 'number' }, { key: 'expectedCloseDate', label: 'Expected close', kind: 'date' }, choice('dealTypeId', 'Deal type', 'deal_type'), source,
     created, { key: 'closedAt', label: 'Closed', kind: 'date' }],

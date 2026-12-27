@@ -5,12 +5,12 @@ import type { Method } from '../../lib/types.ts';
 import { Button, Field, Input, Textarea } from '../../components/ui/primitives.tsx';
 import { Drawer } from '../../components/ui/overlays.tsx';
 import { EntityPicker, type PickerItem } from '../../components/ui/EntityPicker.tsx';
-import { changes, clean, CustomFieldInput, DictSelect, DuplicateHint, MethodsEditor, methodsPayload, UserSelect, useForm } from '../records/form.tsx';
+import { changes, clean, CustomFieldInput, DictSelect, DuplicateHint, LanguageSelect, MethodsEditor, methodsPayload, UserSelect, useForm } from '../records/form.tsx';
 
 /** The contact as its page has it; passing one turns the drawer into "Edit contact". */
 export interface ContactRecord {
   id: number; version: number; firstName: string | null; lastName: string | null; jobTitle: string | null; typeId: number | null; ownerId: number;
-  description: string | null; custom: Record<string, unknown>; methods: Method[]; companies: { id: number; name: string }[]; primaryCompanyId: number | null;
+  description: string | null; language: string | null; custom: Record<string, unknown>; methods: Method[]; companies: { id: number; name: string }[]; primaryCompanyId: number | null;
 }
 
 export function ContactForm({ open, onClose, defaults, record }: { open: boolean; onClose: () => void; defaults?: Record<string, unknown>; record?: ContactRecord }) {
@@ -23,12 +23,12 @@ export function ContactForm({ open, onClose, defaults, record }: { open: boolean
     firstName: record.firstName ?? '', lastName: record.lastName ?? '', jobTitle: record.jobTitle ?? '', typeId: record.typeId, ownerId: record.ownerId as number | null,
     company: primary ? { id: primary.id, label: primary.name } as PickerItem | null : null,
     methods: record.methods.map(({ kind, label, value }) => ({ kind, label, value })) as Method[],
-    description: record.description ?? '', custom: { ...record.custom } as Record<string, unknown>,
+    description: record.description ?? '', language: record.language, custom: { ...record.custom } as Record<string, unknown>,
   } : {
     firstName: '', lastName: '', jobTitle: '', typeId: null as number | null, ownerId: me?.user.id ?? null as number | null,
     company: (defaults?.company as PickerItem | undefined) ?? null as PickerItem | null,
     methods: [{ kind: 'email', label: 'work', value: '' }, { kind: 'phone', label: 'work', value: '' }] as Method[],
-    description: '', custom: {} as Record<string, unknown>,
+    description: '', language: null as string | null, custom: {} as Record<string, unknown>,
   };
   const f = useForm(initial);
   const v = f.values;
@@ -44,7 +44,7 @@ export function ContactForm({ open, onClose, defaults, record }: { open: boolean
     onError: (e) => { f.fromError(e); return false; },
   });
   const create = useAction(() => api.post<{ id: number }>('/contacts', clean({
-    firstName: v.firstName, lastName: v.lastName, jobTitle: v.jobTitle, typeId: v.typeId, ownerId: v.ownerId,
+    firstName: v.firstName, lastName: v.lastName, jobTitle: v.jobTitle, typeId: v.typeId, language: v.language, ownerId: v.ownerId,
     primaryCompanyId: v.company?.id ?? null, methods: methodsPayload(v.methods), custom: v.custom,
   })), {
     success: 'Contact created', invalidate: [['contacts'], ['company']],
@@ -68,6 +68,7 @@ export function ContactForm({ open, onClose, defaults, record }: { open: boolean
         <div className="grid gap-3 sm:grid-cols-2">
           {!locked('contact', 'typeId') && <Field label="Type" htmlFor="c-type"><DictSelect id="c-type" kind="contact_type" value={v.typeId} onChange={(x) => f.set('typeId', x)} /></Field>}
           {!locked('contact', 'ownerId') && <Field label="Owner" htmlFor="c-owner"><UserSelect id="c-owner" value={v.ownerId} onChange={(x) => f.set('ownerId', x)} /></Field>}
+          {!locked('contact', 'language') && <div className="sm:col-span-2"><Field label="Language" htmlFor="c-lang" hint="For their quotes, invoices, emails and pages" error={f.errors.language}><LanguageSelect id="c-lang" entity="contact" value={v.language} onChange={(x) => f.set('language', x)} /></Field></div>}
         </div>
         {record && !locked('contact', 'description') && <Field label="Notes" htmlFor="c-desc"><Textarea id="c-desc" value={v.description} onChange={(e) => f.set('description', e.target.value)} /></Field>}
         {defs.filter((d) => !locked('contact', `custom.${d.key}`)).map((d) => (

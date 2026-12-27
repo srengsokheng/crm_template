@@ -1,5 +1,7 @@
 /** CSV import: what a column can be mapped to, header auto-mapping, and tolerant cell parsers. Shared by API and web. */
 
+import { CUSTOMER_LANGUAGE_LABELS, CUSTOMER_LANGUAGES, type CustomerLanguage } from './customerText.ts';
+
 export const IMPORT_ENTITIES = ['contact', 'company', 'lead', 'deal', 'product', 'deal_line'] as const;
 export type ImportEntity = (typeof IMPORT_ENTITIES)[number];
 /** Which role permission an import type uses ("Products on deals" adds lines to deals: the deal import permission). */
@@ -55,6 +57,7 @@ const ADDRESS: ImportTarget[] = [
 ];
 const OWNER: ImportTarget = { key: 'owner', label: 'Owner (name or email)', group: 'Details', aliases: ['owner', 'assigned to', 'responsible', 'sales rep', 'account owner', 'lead owner', 'contact owner'] };
 const DESCRIPTION: ImportTarget = { key: 'description', label: 'Description', group: 'Details', aliases: ['notes', 'note', 'comments', 'comment', 'about'] };
+const LANGUAGE: ImportTarget = { key: 'language', label: 'Language (English, Khmer or both)', group: 'Details', aliases: ['language', 'lang', 'preferred language', 'document language'] };
 const SOURCE: ImportTarget = { key: 'source', label: 'Source', group: 'Details', aliases: ['lead source', 'channel'] };
 
 export const IMPORT_TARGETS: Record<ImportEntity, ImportTarget[]> = {
@@ -66,6 +69,7 @@ export const IMPORT_TARGETS: Record<ImportEntity, ImportTarget[]> = {
     { key: 'type', label: 'Contact type', group: 'Details', aliases: ['type', 'category'] },
     SOURCE,
     { key: 'birthday', label: 'Birthday', group: 'Details', aliases: ['date of birth', 'dob', 'birth date'] },
+    LANGUAGE,
     ...ADDRESS, DESCRIPTION, OWNER,
   ],
   company: [
@@ -77,6 +81,7 @@ export const IMPORT_TARGETS: Record<ImportEntity, ImportTarget[]> = {
     SOURCE,
     { key: 'annualRevenue', label: 'Annual revenue', group: 'Details', aliases: ['revenue', 'turnover'] },
     { key: 'currency', label: 'Currency', group: 'Details' },
+    LANGUAGE,
     ...ADDRESS, DESCRIPTION, OWNER,
   ],
   lead: [
@@ -247,6 +252,15 @@ const FALSE = new Set(['no', 'n', 'false', '0', 'off', '-']);
 export function parseBoolCell(v: string): boolean | null {
   const s = v.trim().toLowerCase();
   return TRUE.has(s) ? true : FALSE.has(s) ? false : null;
+}
+
+const LANGUAGES: Record<CustomerLanguage, string[]> = {
+  en: ['en', 'english', 'eng', 'អង់គ្លេស'], km: ['km', 'khmer', 'kh', 'khm', 'cambodian', 'ខ្មែរ'], both: ['both', 'khmer + english', 'khmer and english', 'khmer/english', 'english/khmer', 'english and khmer', 'bilingual'],
+};
+/** The language for a customer: "Khmer", "ខ្មែរ", "en", "Both"…; null when it's none we have. */
+export function parseLanguageCell(v: string): CustomerLanguage | null {
+  const s = v.trim().toLowerCase();
+  return CUSTOMER_LANGUAGES.find((l) => LANGUAGES[l].includes(s) || CUSTOMER_LANGUAGE_LABELS[l].toLowerCase() === s) ?? null;
 }
 
 /** Split a multi-value cell ("A; B, C" or "A|B"). */
