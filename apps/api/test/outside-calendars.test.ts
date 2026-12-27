@@ -54,7 +54,9 @@ describe('calendars that block bookings', () => {
   it('nobody can book a person who is busy in the calendar they added; only the times are kept', async () => {
     const { c, me } = await signup();
     const slug = await page(c, [me.user.id]);
-    const nine = tomorrow(9), before = await slots(slug);
+    // Only that day's hours: the first free time of a page may pass while the test runs.
+    const thatDay = (all: string[]) => all.filter((x) => x >= tomorrow(8).toISOString() && x < tomorrow(20).toISOString());
+    const nine = tomorrow(9), before = thatDay(await slots(slug));
     expect(before).toContain(nine.toISOString());
     site.set('/secret-token/basic.ics', { body: file([nine, 60]) });
     const r = await add(c, '/secret-token/basic.ics');
@@ -62,7 +64,7 @@ describe('calendars that block bookings', () => {
     expect(r.body).toMatchObject({ most: 5, data: [{ name: 'Work', host: 'calendar.example.test', error: null, skipped: 0, busyWeek: 1 }] });
     expect(asked).toEqual([`calendar.example.test:${port} /secret-token/basic.ics`]);
 
-    expect(before.filter((x) => !new Set(['09:00', '09:30'].map((t) => `${nine.toISOString().slice(0, 11)}${t}:00.000Z`)).has(x))).toEqual(await slots(slug));
+    expect(before.filter((x) => !new Set(['09:00', '09:30'].map((t) => `${nine.toISOString().slice(0, 11)}${t}:00.000Z`)).has(x))).toEqual(thatDay(await slots(slug)));
     expect((await pub('POST', `/book/${slug}`, { start: nine.toISOString(), name: 'Dara', email: 'dara@example.test' })).status).toBe(409);
     const booked = await pub('POST', `/book/${slug}`, { start: tomorrow(12).toISOString(), name: 'Dara', email: 'dara@example.test' });
     expect(booked.status).toBe(201);

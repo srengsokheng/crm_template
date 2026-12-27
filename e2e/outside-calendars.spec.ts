@@ -22,7 +22,9 @@ test('a calendar kept elsewhere blocks booking times: add it, see it work, see w
   const me = await api(page, 'GET', '/auth/me');
   const slug = `oc-${Date.now().toString(36)}`;
   await api(page, 'POST', '/booking-pages', { title: 'Visit', slug, hostIds: [me.user.id], hostId: me.user.id, durationMinutes: 60, days: [1, 2, 3, 4, 5, 6, 7], start: '08:00', end: '18:00', minNoticeHours: 1, daysAhead: 3 });
-  const slots = async () => (await api(page, 'GET', `/public/book/${slug}`)).days.flatMap((d: { slots: string[] }) => d.slots) as string[];
+  const days = async () => (await api(page, 'GET', `/public/book/${slug}`)).days as { date: string; slots: string[] }[];
+  const day = (await days()).at(-1)!.date; // not today: the first free time may pass while the test runs
+  const slots = async () => (await days()).find((d) => d.date === day)!.slots;
   const free = await slots(), taken = free[free.length - 2];
 
   await page.goto('/settings/account');
