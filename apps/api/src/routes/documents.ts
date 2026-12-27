@@ -29,6 +29,7 @@ import { renderReceiptPdf } from '../lib/receiptPdf.ts';
 import { badRequest, conflict, notFound } from '../lib/errors.ts';
 import { ctxOf } from '../lib/http.ts';
 import { assertOnRecord, canOnRecord, requireAdmin, requireAny, scopeWhere } from '../lib/permissions.ts';
+import { recordFilters } from '../lib/recordFilters.ts';
 import { assertRefs, camel, camelAll } from '../lib/records.ts';
 import { parse } from '../lib/validate.ts';
 import { invoiceKhqr } from '../lib/invoiceKhqr.ts';
@@ -321,6 +322,7 @@ export async function documentRoutes(app: FastifyInstance) {
         status === 'overdue' ? sql`d.kind = 'invoice' AND d.status = 'sent' AND d.due_date < current_date`
           : status === 'unpaid' ? sql`d.kind = 'invoice' AND d.status = 'sent'`
             : status && ['draft', 'sent', 'accepted', 'declined', 'paid', 'void'].includes(status) ? sql`d.status = ${status}` : null,
+        await recordFilters(ctx, 'document', 'd', query.filter),
       ],
       search: (t) => sql`(d.number ILIKE ${likeTerm(t)} OR d.bill_to_name ILIKE ${likeTerm(t)} OR dl.title ILIKE ${likeTerm(t)})`,
       sorts: { number: 'd.number', issueDate: 'd.issue_date', dueDate: 'd.due_date', total: 'd.total', balance: '(d.total - d.paid_amount)', createdAt: 'd.created_at', billTo: 'lower(d.bill_to_name)' },

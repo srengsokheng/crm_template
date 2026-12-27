@@ -7,7 +7,7 @@ import { api, errorMessage, qsOf } from '../../lib/api.ts';
 import { plural } from '../../lib/format.ts';
 import { useDebounced, useFieldLock } from '../../lib/hooks.ts';
 import { useShortcut } from '../../lib/shortcuts.ts';
-import { Button, Checkbox, Input, Select } from '../../components/ui/primitives.tsx';
+import { Button, Checkbox, EmptyState, Input, Select } from '../../components/ui/primitives.tsx';
 import { ConfirmDialog, Dialog, Popover } from '../../components/ui/overlays.tsx';
 import type { Column } from '../../components/ui/DataTable.tsx';
 import { UserSelect } from './form.tsx';
@@ -32,7 +32,9 @@ export function useListParams(defaults: { sort: string; pageSize?: number }) {
   // For the page only, not sent to the API: `view`, `cols` (both saved with saved views) and `stage` (which stage the
   // board shows on a phone).
   sp.forEach((v, k) => { if (!['view', 'cols', 'stage'].includes(k)) params[k] = v; });
-  return { sp, get, set, page, pageSize, sort, params: { ...params, page: String(page), pageSize: String(pageSize), sort } };
+  /** Whether any of these narrow the list. */
+  const any = (...keys: string[]) => keys.some((k) => !!sp.get(k));
+  return { sp, get, set, any, page, pageSize, sort, params: { ...params, page: String(page), pageSize: String(pageSize), sort } };
 }
 
 export function SearchBox({ value, onChange, placeholder = 'Search…' }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
@@ -70,6 +72,12 @@ export function ExportLink({ path, params }: { path: string; params: Record<stri
       <Download className="size-4" />Export
     </a>
   );
+}
+
+/** For a list the search and filters (`keys`) leave empty: "No products match", and a way back. */
+export function NoMatches({ what, icon, lp, keys }: { what: string; icon: ReactNode; lp: ReturnType<typeof useListParams>; keys: string[] }) {
+  return <EmptyState icon={icon} title={`No ${what} match your search and filters`}
+    action={<Button onClick={() => lp.set(Object.fromEntries(keys.map((k) => [k, null])))}>Clear search and filters</Button>} />;
 }
 
 export function Toolbar({ children, right }: { children: ReactNode; right?: ReactNode }) {

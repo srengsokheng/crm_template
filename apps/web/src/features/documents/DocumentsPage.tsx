@@ -5,7 +5,8 @@ import { money, personName } from '../../lib/format.ts';
 import { Card, EmptyState, PageHeader, Segmented } from '../../components/ui/primitives.tsx';
 import { RecurringList } from './Recurring.tsx';
 import { DataTable, Pagination, type Column } from '../../components/ui/DataTable.tsx';
-import { FilterSelect, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
+import { RecordFilters } from '../records/RecordFilters.tsx';
+import { FilterSelect, NoMatches, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
 import { dateOnly, DocStatus, docTitle, type DocKind } from './common.tsx';
 
 interface Row {
@@ -24,6 +25,8 @@ const VIEWS: Record<string, { label: string; params: Record<string, string> }> =
   drafts: { label: 'Drafts', params: { status: 'draft' } },
   recurring: { label: 'Recurring', params: {} },
 };
+
+const NARROW = ['q', 'filter', 'companyId', 'contactId'];
 
 /** Every quote and invoice the user can see (through their deals), with money still owed. */
 export function DocumentsPage() {
@@ -77,6 +80,7 @@ export function DocumentsPage() {
         <div className="sm:hidden"><FilterSelect label="Show" value={view === 'all' ? '' : view} onChange={show} options={Object.entries(VIEWS).filter(([value]) => value !== 'all').map(([value, v]) => ({ value, label: v.label }))} /></div>
       </>}>
         {view !== 'recurring' && <SearchBox value={lp.get('q')} onChange={(v) => lp.set({ q: v })} placeholder="Search number, customer or deal" />}
+        {view !== 'recurring' && <RecordFilters entity="document" value={lp.get('filter')} onChange={(v) => lp.set({ filter: v })} />}
         {party && view !== 'recurring' && (
           <span className="inline-flex h-9 min-w-0 max-w-full items-center gap-1.5 rounded-full bg-[var(--surface-2)] pl-3 pr-1.5 text-sm">
             <span className="truncate">Customer: <span className="font-medium">{customer ? customer.name ?? personName(customer.firstName, customer.lastName) : '…'}</span></span>
@@ -87,7 +91,7 @@ export function DocumentsPage() {
       {view === 'recurring' ? <RecurringList /> : <>
       <DataTable columns={cols} rows={q.data?.data ?? []} loading={q.isLoading} error={q.error ? errorMessage(q.error) : null} onRetry={() => q.refetch()}
         sort={lp.sort} onSort={(s) => lp.set({ sort: s })} href={(r) => `/documents/${r.id}`}
-        empty={<EmptyState icon={<FileText className="size-5" />} title={view === 'all' ? 'No quotes or invoices yet' : `Nothing ${VIEWS[view].label.toLowerCase()}`}
+        empty={lp.any(...NARROW) ? <NoMatches what={view === 'all' ? 'quotes or invoices' : 'documents here'} icon={<FileText className="size-5" />} lp={lp} keys={NARROW} /> : <EmptyState icon={<FileText className="size-5" />} title={view === 'all' ? 'No quotes or invoices yet' : `Nothing ${VIEWS[view].label.toLowerCase()}`}
           description={view === 'all' ? 'Open a deal and use “Quote” or “Invoice” in its Quotes & invoices card.' : undefined} />} />
       {q.data && q.data.total > q.data.pageSize && <Pagination page={q.data.page} pageSize={q.data.pageSize} total={q.data.total} onPage={(p) => lp.set({ page: String(p) })} />}
       </>}

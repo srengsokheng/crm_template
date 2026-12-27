@@ -84,7 +84,7 @@ one-off in the feature.
 | State | Show |
 |---|---|
 | Loading | `Skeleton`s shaped like the content (rows, cards) — not a full-page spinner. |
-| Empty | `EmptyState` with what will appear here, and an action if the user may create one. Different text for "no results for this search/filter" vs "nothing yet". |
+| Empty | `EmptyState` with what will appear here, and an action if the user may create one. Different text for "no results for this search/filter" (`NoMatches`, with a button that clears them) vs "nothing yet". |
 | Error | `ErrorState` with the message and **Try again**. Never a blank area. |
 | Partial | "Load more" (feeds) or pagination (tables). |
 | No permission | A sentence saying why (e.g. "You can read this conversation but your role can't reply"), not a disabled control with no explanation. |

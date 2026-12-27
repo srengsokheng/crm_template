@@ -10,10 +10,13 @@ import type { ListResponse } from '../../lib/types.ts';
 import { Badge, Button, Checkbox, EmptyState, Field, Input, PageHeader, Select, Textarea } from '../../components/ui/primitives.tsx';
 import { Drawer } from '../../components/ui/overlays.tsx';
 import { DataTable, Pagination, type Column } from '../../components/ui/DataTable.tsx';
-import { BulkBar, FilterSelect, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
+import { BulkBar, FilterSelect, NoMatches, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
+import { RecordFilters } from '../records/RecordFilters.tsx';
 import { clean, useForm } from '../records/form.tsx';
 
 interface Product { id: number; name: string; sku: string | null; categoryId: number | null; categoryName: string | null; unitPrice: string; currency: string; unit: string; taxRate: string | null; taxIncluded: boolean; isActive: boolean; description?: string | null }
+
+const NARROW = ['q', 'categoryId', 'active', 'filter'];
 
 export function ProductsPage() {
   const can = useCan();
@@ -41,11 +44,12 @@ export function ProductsPage() {
         <SearchBox value={lp.get('q')} onChange={(v) => lp.set({ q: v })} placeholder="Search name or SKU" />
         <FilterSelect label="Category" value={lp.get('categoryId')} onChange={(v) => lp.set({ categoryId: v })} options={(meta?.productCategories ?? []).map((c) => ({ value: String(c.id), label: c.name }))} />
         <FilterSelect label="Status" value={lp.get('active')} onChange={(v) => lp.set({ active: v })} options={[{ value: 'true', label: 'Active' }, { value: 'false', label: 'Archived' }]} />
+        <RecordFilters entity="product" value={lp.get('filter')} onChange={(v) => lp.set({ filter: v })} />
       </Toolbar>
       <BulkBar entityPath="products" selected={selected} clear={() => setSelected(new Set())} canDelete={can('product', 'delete')} canEdit={false} />
       <DataTable columns={cols} rows={q.data?.data ?? []} loading={q.isLoading} error={q.error ? errorMessage(q.error) : null} onRetry={() => q.refetch()}
         sort={lp.sort} onSort={(s) => lp.set({ sort: s })} onRowClick={can('product', 'edit') ? (r) => setEditing(r) : undefined} selected={can('product', 'delete') ? selected : undefined} onSelect={can('product', 'delete') ? setSelected : undefined}
-        empty={<EmptyState icon={<Package className="size-5" />} title="No products yet" description="Add products to quote prices and track what you sell." action={can('product', 'create') ? <Button variant="primary" onClick={() => setEditing('new')}>Add a product</Button> : undefined} />}
+        empty={lp.any(...NARROW) ? <NoMatches what="products" icon={<Package className="size-5" />} lp={lp} keys={NARROW} /> : <EmptyState icon={<Package className="size-5" />} title="No products yet" description="Add products to quote prices and track what you sell." action={can('product', 'create') ? <Button variant="primary" onClick={() => setEditing('new')}>Add a product</Button> : undefined} />}
         footer={<Pagination page={lp.page} pageSize={lp.pageSize} total={q.data?.total ?? 0} onPage={(p) => lp.set({ page: p }, false)} onPageSize={(n) => lp.set({ pageSize: n })} />} />
       {editing && <ProductForm product={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
     </div>
