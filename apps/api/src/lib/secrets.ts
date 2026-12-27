@@ -1,8 +1,8 @@
 /**
- * Encrypts credentials kept in the database (channel tokens, two-step sign-in) with AES-256-GCM.
+ * Encrypts credentials kept in the database (channel tokens, two-step sign-in, calendar addresses) with AES-256-GCM.
  * The key comes from SECRETS_KEY; outside production a random key is created once in data/secrets.key so development
- * works without setup. Losing the key means reconnecting the channels and setting up two-step
- * sign-in again (recovery codes still work) — the data itself is not affected.
+ * works without setup. Losing the key means reconnecting the channels, adding calendars again and
+ * setting up two-step sign-in again (recovery codes still work) — the data itself is not affected.
  */
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';

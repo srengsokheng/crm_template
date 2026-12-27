@@ -1,5 +1,5 @@
 /**
- * Outgoing webhooks for automation rules ("Call a webhook").
+ * Outgoing webhooks for automation rules ("Call a webhook"). `publicLookup` also protects reading outside calendars.
  *
  * Safety rules (SSRF protection):
  *   - the host must be on the workspace allow-list (exact host, or "*.example.com" for subdomains);
@@ -14,7 +14,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
-import { isIP } from 'node:net';
+import { isIP, type LookupFunction } from 'node:net';
 
 export const policy = {
   allowHttp: process.env.WEBHOOK_ALLOW_HTTP === 'true' && process.env.NODE_ENV !== 'production',
@@ -69,6 +69,22 @@ export const sign = (secret: string, body: string) => `sha256=${createHmac('sha2
 export interface Delivery { statusCode: number | null; ok: boolean; error: string | null; durationMs: number }
 
 /**
+ * Resolves a host once and refuses it when any address is private. Returns a `lookup` for http(s).request that never
+ * resolves again: only the addresses checked here can be connected to (IPv4 first, then the others as the resolver
+ * returned them). With `all` (Node's dual-stack fallback) it may try each of them.
+ */
+export async function publicLookup(host: string): Promise<LookupFunction> {
+  const addrs = await policy.resolve(host).catch(() => { throw new Error(`Can’t resolve ${host}`); });
+  if (!addrs.length) throw new Error(`Can’t resolve ${host}`);
+  if (!policy.allowPrivate && addrs.some((a) => isPrivateAddress(a.address))) throw new Error(`${host} resolves to a private address; refusing to call it`);
+  const pinned = [...addrs.filter((a) => a.family === 4), ...addrs.filter((a) => a.family !== 4)];
+  return (_host, opts, cb) => {
+    if ((opts as { all?: boolean }).all) (cb as unknown as (e: null, a: { address: string; family: number }[]) => void)(null, pinned);
+    else cb(null, pinned[0].address, pinned[0].family);
+  };
+}
+
+/**
  * POST the payload. Resolves with the HTTP status on 2xx; throws with a short reason otherwise (the job queue retries).
  * The host is resolved ONCE, every address is checked, and the connection is made to that checked address (custom
  * `lookup`), so DNS can't be switched to a private address between the check and the request (DNS rebinding).
@@ -80,23 +96,14 @@ export async function deliverWebhook(rawUrl: string, allowed: string[], secret: 
   const report = async (d: Omit<Delivery, 'durationMs'>) => { await onAttempt?.({ ...d, durationMs: Date.now() - started }); };
   try {
     const url = checkWebhookUrl(rawUrl, allowed);
-    const addrs = await policy.resolve(url.hostname).catch(() => { throw new Error(`Can’t resolve ${url.hostname}`); });
-    if (!addrs.length) throw new Error(`Can’t resolve ${url.hostname}`);
-    if (!policy.allowPrivate && addrs.some((a) => isPrivateAddress(a.address))) throw new Error(`${url.hostname} resolves to a private address; refusing to call it`);
-    // Only these checked addresses may be connected to (IPv4 first, then the others as the resolver returned them).
-    const pinned = [...addrs.filter((a) => a.family === 4), ...addrs.filter((a) => a.family !== 4)];
+    const lookup = await publicLookup(url.hostname);
     const body = JSON.stringify(payload);
     const status = await new Promise<number>((resolve, reject) => {
       const mod = url.protocol === 'https:' ? https : http;
       const req = mod.request({
         protocol: url.protocol, hostname: url.hostname, port: url.port || undefined, path: `${url.pathname}${url.search}`, method: 'POST',
         servername: url.hostname, // TLS: certificate is checked against the host name, not the pinned IP
-        lookup: (_host, opts, cb) => {
-          // Never resolves again: answers with the addresses checked above. With `all` (Node's dual-stack fallback)
-          // it may try each of them; every one passed the private-address check.
-          if ((opts as { all?: boolean }).all) (cb as unknown as (e: null, a: { address: string; family: number }[]) => void)(null, pinned);
-          else cb(null, pinned[0].address, pinned[0].family);
-        },
+        lookup,
         headers: {
           'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'user-agent': 'AcmeCRM-Webhook/1',
           'x-crm-event': event, 'x-crm-delivery': deliveryId, 'x-crm-signature': sign(secret, body),

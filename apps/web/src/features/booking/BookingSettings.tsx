@@ -137,7 +137,7 @@ function PageDialog({ page, onClose }: { page: BookingPageRow | null; onClose: (
           <Field label="Notice (hours)" htmlFor="bp-notice" error={errors.minNoticeHours}><Input id="bp-notice" type="number" min={0} max={168} value={f.minNoticeHours} onChange={(e) => setF({ ...f, minNoticeHours: Number(e.target.value) })} /></Field>
           <Field label="Days ahead" htmlFor="bp-ahead" error={errors.daysAhead}><Input id="bp-ahead" type="number" min={1} max={90} value={f.daysAhead} onChange={(e) => setF({ ...f, daysAhead: Number(e.target.value) })} /></Field>
         </div>
-        <p className="text-xs text-muted">Times use the workspace time zone. Open meetings and calls of the person block their times.</p>
+        <p className="text-xs text-muted">Times use the workspace time zone. Open meetings and calls of the person block their times, and so do the calendars they add in Settings → Your account.</p>
         <Checkbox checked={f.video} onChange={(v) => setF({ ...f, video: v })} label="Video call (each booking gets its own call link)" />
         {!f.video && <Field label="Where" htmlFor="bp-loc" hint="Address or phone, shown to the customer" error={errors.location}><Input id="bp-loc" maxLength={200} value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} /></Field>}
         <Field label="Description (optional)" htmlFor="bp-desc" error={errors.description}><Textarea id="bp-desc" rows={3} maxLength={2000} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="What the meeting is about, what to bring…" /></Field>

@@ -69,6 +69,7 @@ function linkOf(n: { entity_type: string | null; entity_id: number | null }): st
   if (n.entity_type === 'activity') return `${base}/activities`;
   if (n.entity_type === 'channel') return `${base}/settings/channels`;
   if (n.entity_type === 'settings') return `${base}/settings/workspace`;
+  if (n.entity_type === 'account') return `${base}/settings/account`;
   return base;
 }
 

@@ -306,6 +306,8 @@ export function describeEvent(d: Record<string, any>, userName: (id: number) => 
     case 'owner_changed': return { icon: Users, text: `Owner changed to ${userName(Number(ch.owner?.[1]))}` };
     case 'calendar_link_made': return { icon: History, text: 'Made a calendar link for themselves' };
     case 'calendar_link_removed': return { icon: History, text: 'Turned off their calendar link' };
+    case 'outside_calendar_added': return { icon: History, text: `Added a calendar that blocks bookings (${ch.host})` };
+    case 'outside_calendar_removed': return { icon: History, text: `Removed a calendar that blocks bookings (${ch.host})` };
     case 'updated': {
       const parts = Object.entries(ch).filter(([k]) => !k.startsWith('_')).map(([k, v]) => {
         const label = FIELD_LABELS[k] ?? k;

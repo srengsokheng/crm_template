@@ -40,7 +40,7 @@ export function whenText(lang: CustomerLanguage, iso: Date | string, tz: string)
 
 /**
  * The host's busy times: open meetings and calls in the CRM (default 30 minutes when no length is set), and whatever
- * customers have booked, also when it was already marked as done.
+ * customers have booked, also when it was already marked as done. Plus the busy times of the calendars they keep elsewhere.
  */
 export async function busyOf(db: Db, workspaceId: number, hostId: number, daysAhead: number, exceptActivityId: number | null = null) {
   const rows = await q<{ s: Date; e: Date }>(sql`SELECT due_at AS s, due_at + make_interval(mins => coalesce(nullif(duration_minutes, 0), 30)) AS e
@@ -48,7 +48,9 @@ export async function busyOf(db: Db, workspaceId: number, hostId: number, daysAh
       AND ((status = 'open' AND kind IN ('meeting', 'call'))
         OR EXISTS (SELECT 1 FROM bookings b WHERE b.activity_id = activities.id AND b.status = 'booked' AND b.ends_at > now()))
       AND due_at < now() + make_interval(days => ${daysAhead + 2}) AND due_at > now() - interval '1 day'
-      ${exceptActivityId ? sql`AND id <> ${exceptActivityId}` : sql``}`, db);
+      ${exceptActivityId ? sql`AND id <> ${exceptActivityId}` : sql``}
+    UNION ALL SELECT lower(r), upper(r) FROM outside_calendars c, unnest(c.busy) r
+      WHERE c.workspace_id = ${workspaceId} AND c.user_id = ${hostId} AND r && tstzrange(now() - interval '1 day', now() + make_interval(days => ${daysAhead + 2}))`, db);
   return rows.map((r) => ({ start: new Date(r.s).getTime(), end: new Date(r.e).getTime() }));
 }
 
@@ -125,7 +127,7 @@ export async function assertFree(db: Db, b: BookingRow, hostId: number, start: D
   await q(sql`SELECT 1 FROM users WHERE id = ${hostId} FOR UPDATE`, db);
   const end = start.getTime() + minutes * 60_000;
   if ((await busyOf(db, b.workspace_id, hostId, 400, b.activity_id)).some((x) => start.getTime() < x.end && end > x.start)) {
-    throw new AppError(409, 'BUSY', 'The person already has a meeting or call at that time. Pick another time.', { start: 'Busy then', dueAt: 'Busy then' });
+    throw new AppError(409, 'BUSY', 'The person is already busy at that time. Pick another time.', { start: 'Busy then', dueAt: 'Busy then' });
   }
 }
 

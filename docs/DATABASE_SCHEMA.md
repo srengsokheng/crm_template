@@ -102,6 +102,11 @@ Wrong passwords and codes per account (`key PK, tries, since, told_at`) and the 
 `workspace_id, user_id` (PK), `token_hash` (unique), `token_sealed` (encrypted), `tasks, created_at, read_at`: the private
 address calendar apps read. See "Calendar link" in `HANDOFF.md`.
 
+### `outside_calendars` (migration 0060)
+`id PK, workspace_id, user_id, name, host, url_hash` (unique per person), `url_sealed` (encrypted), `busy tstzmultirange`,
+`checked_at, read_at, error, failures, skipped, next_check_at, created_at`: calendars a person keeps elsewhere. See
+"Calendars that block bookings" in `HANDOFF.md`.
+
 ### `sessions`
 `id text PK (random 32 bytes, hashed)`, `user_id → users`, `workspace_id → workspaces`,
 `expires_at`, `ip`, `user_agent`, `created_at`. Index on `user_id`.

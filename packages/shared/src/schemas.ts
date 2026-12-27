@@ -237,6 +237,8 @@ export const targetsUpdateSchema = z.object({
 });
 /** Your calendar link: also tasks, emails and deadlines? */
 export const calendarLinkSchema = z.object({ tasks: z.boolean() });
+/** The secret address of a calendar kept elsewhere (Google, Outlook, Apple). */
+export const outsideCalendarSchema = z.object({ url: trimmed(2000).min(1, 'Paste the address of your calendar') });
 export const noteCreateSchema = z.object({
   entityType: z.enum(RECORD_TYPES), entityId: idSchema, body: trimmed(10000).min(1, 'Required'), isPinned: z.boolean().optional(),
 });
