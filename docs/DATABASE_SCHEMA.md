@@ -472,8 +472,8 @@ status_changed_at, created_by, created_at, updated_at`. `document_items` has the
 storage_key (server-generated, unique), uploaded_by, created_at`. Bytes live in file storage (`FILES_DIR`).
 
 ### `saved_views`
-`id, workspace_id, owner_id (NULL = shared with the workspace), entity_type (lead|deal|contact|company, check added in
-migration 0007), name, query jsonb (the list URL parameters), created_at`. Index `(workspace_id, entity_type, owner_id)`.
+`id, workspace_id, owner_id (NULL = shared with the workspace), entity_type (lead|deal|contact|company|product|document|
+activity, check from migrations 0007 and 0061), name, query jsonb (the list URL parameters), created_at`. Index `(workspace_id, entity_type, owner_id)`.
 
 ### `exchange_rates` (migration 0011)
 `id, workspace_id, currency, rate_to_base numeric(18,8) > 0, valid_from date, created_by, created_at`, unique per

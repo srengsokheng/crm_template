@@ -2,10 +2,10 @@
  * Saved list views: a name plus the list's URL filters (search, owner, type, stage, sort, board/list…).
  * Personal views belong to their creator; shared views (owner_id NULL) are visible to everyone in the workspace and
  * only admins create, change or delete them. A view only stores filters — what a person sees is still limited by
- * their role.
+ * their role, and somebody who can't open a list doesn't get its views.
  */
 import type { FastifyInstance } from 'fastify';
-import { parseFilters, savedViewSchema, savedViewUpdateSchema, SAVED_VIEW_ENTITIES } from '@crm/shared';
+import { parseFilters, savedViewSchema, savedViewUpdateSchema, SAVED_VIEW_ENTITIES, type SavedViewEntity } from '@crm/shared';
 import { q, q1, sql } from '../db/index.ts';
 import type { Ctx } from '../lib/context.ts';
 import { badRequest, forbidden, notFound } from '../lib/errors.ts';
@@ -17,6 +17,9 @@ import { parse } from '../lib/validate.ts';
 
 const MAX_PER_USER = 50;
 type ViewRow = { id: number; owner_id: number | null; entity_type: string; name: string; query: Record<string, string> };
+
+/** Quotes and invoices are seen through their deals. */
+const requireList = (ctx: Ctx, list: SavedViewEntity) => requireAny(ctx, list === 'document' ? 'deal' : list, 'view');
 
 const shape = (r: ViewRow) => ({ ...camel(r), shared: r.owner_id === null });
 
@@ -31,13 +34,14 @@ async function loadOwn(ctx: Ctx, id: number): Promise<ViewRow> {
 export async function viewRoutes(app: FastifyInstance) {
   app.get('/views', async (req) => {
     const ctx = ctxOf(req);
-    const entity = (req.query as { entityType?: string }).entityType;
-    if (!SAVED_VIEW_ENTITIES.includes(entity as never)) throw badRequest('Unknown list');
+    const entity = (req.query as { entityType?: SavedViewEntity }).entityType;
+    if (!entity || !SAVED_VIEW_ENTITIES.includes(entity)) throw badRequest('Unknown list');
+    requireList(ctx, entity);
     const rows = await q<ViewRow>(sql`SELECT id, owner_id, entity_type, name, query, created_at FROM saved_views
       WHERE workspace_id = ${ctx.workspaceId} AND entity_type = ${entity} AND (owner_id = ${ctx.userId} OR owner_id IS NULL)
       ORDER BY owner_id IS NOT NULL, lower(name), id`);
     // A view that asks about a field hidden from this person isn't listed: it would give the field away, and can't open.
-    const hidden = hiddenCustomKeys(ctx, entity!);
+    const hidden = hiddenCustomKeys(ctx, entity);
     const usable = rows.filter((r) => !parseFilters(r.query.filter).some((f) => hidden.some((k) => f.key === `custom.${k}`)));
     return { data: usable.map(shape), canShare: ctx.isAdmin };
   });
@@ -45,7 +49,7 @@ export async function viewRoutes(app: FastifyInstance) {
   app.post('/views', async (req, reply) => {
     const ctx = ctxOf(req);
     const body = parse(savedViewSchema, req.body);
-    requireAny(ctx, body.entityType, 'view');
+    requireList(ctx, body.entityType);
     if (body.shared && !ctx.isAdmin) throw forbidden('Only admins can share views with everyone');
     const count = await q1<{ n: number }>(sql`SELECT count(*)::int AS n FROM saved_views WHERE workspace_id = ${ctx.workspaceId}
       AND owner_id = ${ctx.userId} AND entity_type = ${body.entityType}`);

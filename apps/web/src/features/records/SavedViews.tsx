@@ -3,12 +3,12 @@ import { useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Bookmark, ChevronDown, Pencil, RefreshCw, Trash2, Users } from 'lucide-react';
+import type { SavedViewEntity } from '@crm/shared';
 import { api, ApiError, errorMessage } from '../../lib/api.ts';
 import { cn } from '../../lib/cn.ts';
 import { Button, Checkbox, Field, Input } from '../../components/ui/primitives.tsx';
 import { ConfirmDialog, Dialog, Menu } from '../../components/ui/overlays.tsx';
 
-type Entity = 'lead' | 'deal' | 'contact' | 'company';
 interface View { id: number; name: string; query: Record<string, string>; shared: boolean }
 
 /** Current list filters from the URL (without the page number and the stage a phone shows: they aren't filters). */
@@ -22,16 +22,21 @@ const same = (a: Record<string, string>, b: Record<string, string>) => {
   return ka.length === kb.length && ka.every((k, i) => k === kb[i] && a[k] === b[k]);
 };
 
+const NO_TAB: Record<string, string> = {};
 /** Saved views for a list: one click applies a stored set of filters. */
-export function SavedViews({ entity, defaults = {} }: { entity: Entity; defaults?: Record<string, string> }) {
+export function SavedViews({ entity, defaults = {}, tab = NO_TAB, all = 'All' }: {
+  entity: SavedViewEntity; defaults?: Record<string, string>;
+  /** The open tab of a page that has its filters inside tabs: saved with a view, but no reason by itself to save one. */ tab?: Record<string, string>;
+  /** What the list shows without filters. */ all?: string;
+}) {
   const [sp, setSp] = useSearchParams();
   const qc = useQueryClient();
   const views = useQuery({ queryKey: ['views', entity], queryFn: () => api.get<{ data: View[]; canShare: boolean }>(`/views?entityType=${entity}`) });
   const [dialog, setDialog] = useState<{ mode: 'create' | 'rename'; view?: View } | null>(null);
   const [deleting, setDeleting] = useState<View | null>(null);
-  const cur = currentQuery(sp);
+  const cur = { ...tab, ...currentQuery(sp) };
   // Default values (e.g. the board layout) count as "no filter".
-  const meaningful = Object.fromEntries(Object.entries(cur).filter(([k, v]) => defaults[k] !== v));
+  const meaningful = Object.fromEntries(Object.entries(cur).filter(([k, v]) => defaults[k] !== v && !(k in tab)));
   const list = views.data?.data ?? [];
   const active = list.find((v) => same(v.query, cur));
   const apply = (q: Record<string, string>) => setSp(new URLSearchParams(q), { replace: false });
@@ -42,9 +47,9 @@ export function SavedViews({ entity, defaults = {} }: { entity: Entity; defaults
   if (views.isError) return null; // the list itself still works; views are an extra
   return (
     <div className="mb-3 flex flex-wrap items-center gap-1.5" role="toolbar" aria-label="Saved views">
-      <button type="button" onClick={() => apply({})} aria-pressed={!Object.keys(meaningful).length && !active}
+      <button type="button" onClick={() => apply(tab)} aria-pressed={!Object.keys(meaningful).length && !active}
         className={cn('h-8 rounded-full border px-3 text-[13px] font-medium', !Object.keys(meaningful).length && !active ? 'border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-600/20 dark:text-brand-100' : 'border-base text-muted hover:text-[var(--text)]')}>
-        All
+        {all}
       </button>
       {list.map((v) => {
         const on = active?.id === v.id;
@@ -79,13 +84,13 @@ export function SavedViews({ entity, defaults = {} }: { entity: Entity; defaults
       )}
       <ConfirmDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)} danger title={`Delete “${deleting?.name}”?`}
         description={deleting?.shared ? 'It disappears for everyone in the workspace. The records are not affected.' : 'The records are not affected.'}
-        confirmLabel="Delete view" onConfirm={async () => { if (deleting && await call(() => api.del(`/views/${deleting.id}`), 'View deleted')) { setDeleting(null); apply({}); } }} />
+        confirmLabel="Delete view" onConfirm={async () => { if (deleting && await call(() => api.del(`/views/${deleting.id}`), 'View deleted')) { setDeleting(null); apply(tab); } }} />
     </div>
   );
 }
 
 function ViewDialog({ entity, mode, view, canShare, query, onClose, onSaved }: {
-  entity: Entity; mode: 'create' | 'rename'; view?: View; canShare: boolean; query: Record<string, string>;
+  entity: SavedViewEntity; mode: 'create' | 'rename'; view?: View; canShare: boolean; query: Record<string, string>;
   onClose: () => void; onSaved: (v: View) => void;
 }) {
   const [name, setName] = useState(view?.name ?? '');

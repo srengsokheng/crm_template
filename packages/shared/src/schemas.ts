@@ -383,7 +383,8 @@ export const resetPasswordSchema = z.object({
 });
 
 // ───────── Saved list views ─────────
-export const SAVED_VIEW_ENTITIES = ['lead', 'deal', 'contact', 'company'] as const;
+export const SAVED_VIEW_ENTITIES = ['lead', 'deal', 'contact', 'company', 'product', 'document', 'activity'] as const;
+export type SavedViewEntity = (typeof SAVED_VIEW_ENTITIES)[number];
 /** The list's URL parameters (page is never stored). */
 const viewQuery = z.record(z.string().regex(/^[a-zA-Z]{1,30}$/), z.string().max(4000))
   .refine((o) => Object.keys(o).length <= 20, 'Too many filters')
