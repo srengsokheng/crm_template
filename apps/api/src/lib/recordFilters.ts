@@ -11,7 +11,7 @@ import { readerTimeZone } from './readerTime.ts';
 /** Built-in fields → their column. */
 const COLUMNS: Record<string, string> = {
   ownerId: 'owner_id', stageId: 'stage_id', typeId: 'type_id', industryId: 'industry_id', sizeId: 'size_id', sourceId: 'source_id', dealTypeId: 'deal_type_id',
-  amount: 'amount', annualRevenue: 'annual_revenue', expectedCloseDate: 'expected_close_date', closedAt: 'closed_at', createdAt: 'created_at',
+  amount: 'amount', annualRevenue: 'annual_revenue', expectedCloseDate: 'expected_close_date', closedAt: 'closed_at', createdAt: 'created_at', language: 'language',
 };
 const TIMES = ['closedAt', 'createdAt'];
 
@@ -64,7 +64,7 @@ export async function recordFilters(ctx: Ctx, entity: FilterEntity, alias: strin
     if (own) {
       const col = own.key === 'city' ? sql`${raw(alias)}.address->>'city'` : raw(`${alias}.${COLUMNS[own.key]}`) as unknown as Fragment;
       const value = own.kind !== 'date' ? sql`(${col})` : day(TIMES.includes(own.key) ? sql`(${col} AT TIME ZONE ${zone})` : col);
-      return { kind: own.kind, label: own.label, value, any: (v) => sql`${col} = ANY(${ids(v, ctx, own.choices === 'user')}::bigint[])` };
+      return { kind: own.kind, label: own.label, value, any: (v) => (typeof own.choices === 'object' && 'options' in own.choices ? sql`${col} = ANY(${v}::text[])` : sql`${col} = ANY(${ids(v, ctx, own.choices === 'user')}::bigint[])`) };
     }
     const def = defs.find((d) => `custom.${d.key}` === key);
     // The same answer for a field that is hidden from this person, was removed, or never existed.

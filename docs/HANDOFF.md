@@ -671,6 +671,15 @@ The research behind every decision is in this folder:
   headers stack Khmer over English; dates with Khmer month names), the customer page for quotes/invoices, the email
   button, the website chat widget (texts sent with its settings; English built in as fallback) and the guest video-call
   page. The team’s screens stay English. **All wording lives in one file — have a native speaker review the Khmer.**
+- **A customer’s own language** (migration 0059, `lib/customerLanguage.ts`): *Language* on a contact and on a company;
+  the person’s comes first, then their company’s, then the workspace’s. A quote or invoice follows its deal’s main
+  contact and company, and is read when it is made or opened (not stored): changing the language changes the PDF from then
+  on. It decides PDFs, receipts, statements, reminders, recurring invoices, feedback requests, booking emails, broadcast
+  footers, STOP/START answers, the pages behind their links, and the text filled in when emailing a document. Use
+  `customerLanguage(workspaceId, { contactId | companyId | dealId })` for anything new a customer gets. Public pages
+  before we know who it is (booking page, website chat) use the workspace’s. The page behind a booking’s link uses the
+  contact’s only when the phone number typed is theirs too, so nobody can find out who is a customer by typing an email.
+  It can be imported ("Khmer", "ខ្មែរ", "en", "Both"), exported, filtered, changed in bulk, merged and locked per role.
 
 - **Broadcasts** (migration 0035, `routes/broadcasts.ts`, `features/broadcasts/Broadcasts.tsx`; admins only, sidebar
   → Broadcasts): one message to many customers. **Telegram bot**: text to everyone who chatted with the bot privately
@@ -716,8 +725,8 @@ The earlier list is done (see section 2). Known follow-ups, collected from the p
 6. Broadcasts: only fake Telegram/Graph APIs and the mail queue have been used. Before large sends, check the
    platforms' limits (Telegram ~30 messages/second per bot; WhatsApp tiers by number quality) and the SMTP provider's
    bulk-mail rules (SPF/DKIM/DMARC for the sending domain).
-7. Payment reminders: they stop when an invoice is paid in the CRM — record bank payments promptly. WhatsApp uses one
-   template language per workspace/page (no per-customer language choice yet); a booking
+7. Payment reminders: they stop when an invoice is paid in the CRM — record bank payments promptly. WhatsApp messages use the
+   one template chosen per workspace/page, also for customers with another language of their own; a booking
    cancellation needs its own approved template.
 8. Booking: meetings in Google/Outlook calendars don't block booking times (the calendar link only goes out of the CRM); round-robin takes turns but doesn't
    weigh people (e.g. "Rita gets twice as many").

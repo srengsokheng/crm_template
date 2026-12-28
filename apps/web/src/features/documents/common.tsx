@@ -1,3 +1,4 @@
+import type { CustomerLanguage } from '@crm/shared';
 import { Badge } from '../../components/ui/primitives.tsx';
 import type { LineItem } from '../../lib/types.ts';
 
@@ -7,6 +8,8 @@ export interface DocFull extends DocSummary {
   dealId: number; dealTitle: string; canEdit: boolean; billToName: string; billToDetails: string; notes: string;
   listTotal: string; discount: string; tax: string; items: (LineItem & { id: number })[];
   paidAmount: string; balance: string; customerUrl: string | null; viewedAt: string | null; respondedByName: string | null; customerNote: string | null; signature: number[][] | null; signedIp: string | null; lastEmailedAt: string | null; suggestedRecipients: string[];
+  /** The customer's language: what the PDF, the email and their page are in. */
+  lang: CustomerLanguage;
   /** Invoices: who it was last emailed to. */
   emailTo?: string[] | null;
   payments: Payment[];

@@ -10,11 +10,12 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { ct, feedbackAnswerSchema, feedbackSettingsSchema, type CustomerLanguage, type FeedbackSettings } from '@crm/shared';
+import { ct, feedbackAnswerSchema, feedbackSettingsSchema, type FeedbackSettings } from '@crm/shared';
 import { config } from '../config.ts';
 import { pool, q, q1, sql, tx, type Db } from '../db/index.ts';
 import { audit } from '../lib/audit.ts';
 import { systemCtx, type Ctx } from '../lib/context.ts';
+import { customerLanguage } from '../lib/customerLanguage.ts';
 import { AppError, conflict, notFound } from '../lib/errors.ts';
 import { ctxOf } from '../lib/http.ts';
 import { customerMail, queueMail, workspaceSender } from '../lib/mailer.ts';
@@ -54,7 +55,7 @@ async function ask(db: Db, deal: { id: number; workspace_id: number; owner_id: n
     ON CONFLICT (deal_id) DO NOTHING RETURNING id`, db);
   if (!row) return false;
   const s = await documentSettings(deal.workspace_id, db);
-  const lang: CustomerLanguage = s.customerLanguage;
+  const lang = await customerLanguage(deal.workspace_id, { contactId: to.contact_id, dealId: deal.id }, db);
   const owner = deal.owner_id ? await q1<{ name: string; email: string }>(sql`SELECT name, email FROM users WHERE id = ${deal.owner_id}`, db) : null;
   await queueMail({
     ...customerMail({
@@ -177,7 +178,7 @@ export async function publicFeedbackRoutes(app: FastifyInstance) {
     if (!f) throw notFound('Link');
     const s = await documentSettings(f.workspace_id);
     const owner = f.owner_id ? await q1<{ name: string }>(sql`SELECT name FROM users WHERE id = ${f.owner_id}`) : null;
-    return { company: s.sellerName, owner: owner?.name ?? s.sellerName, lang: s.customerLanguage, rating: f.rating, comment: f.comment, expired: expired(f.sent_at) };
+    return { company: s.sellerName, owner: owner?.name ?? s.sellerName, lang: await customerLanguage(f.workspace_id, { contactId: f.contact_id, dealId: f.deal_id }), rating: f.rating, comment: f.comment, expired: expired(f.sent_at) };
   });
 
   app.post<{ Params: { token: string } }>('/public/feedback/:token', limit, async (req) => {

@@ -7,7 +7,7 @@
  * shown on the message). If the channel is off or the template isn't approved any more, nothing is sent — the email
  * still goes — rather than failing the reminder or the booking.
  */
-import type { WaTemplateSetting } from '@crm/shared';
+import type { CustomerLanguage, WaTemplateSetting } from '@crm/shared';
 import { q, q1, sql, type Db } from '../db/index.ts';
 import { listTemplates, renderTemplate } from './meta.ts';
 import { preview, type ChannelRow } from './store.ts';
@@ -17,6 +17,9 @@ export const waNumber = (phone: string) => {
   const d = phone.replace(/\D/g, '');
   return d.length >= 8 && d.length <= 15 ? d : null;
 };
+
+/** The language for dates put into a template: the template's own, not the customer's, so a message is in one language. */
+export const templateLanguage = (s: WaTemplateSetting | null | undefined): CustomerLanguage => (s?.language.startsWith('km') ? 'km' : 'en');
 
 interface Target { externalId: string; conversationId: number | null; contactId: number | null; title: string }
 

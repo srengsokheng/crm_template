@@ -13,7 +13,7 @@
  */
 import {
   contactCreateSchema, contactUpdateSchema, companyCreateSchema, companyUpdateSchema, dealCreateSchema, dealUpdateSchema,
-  IMPORT_LIMITS, IMPORT_TARGETS, leadCreateSchema, leadUpdateSchema, productCreateSchema, productUpdateSchema, normalizeContactValue, normalizeNumberCell, parseBoolCell,
+  IMPORT_LIMITS, IMPORT_TARGETS, leadCreateSchema, leadUpdateSchema, productCreateSchema, productUpdateSchema, normalizeContactValue, normalizeNumberCell, parseBoolCell, parseLanguageCell,
   parseDateCell, personName, splitFullName, splitListCell,
   calcLine, importPermissionEntity, lineItemSchema,
   type ContactMethodInput, type ImportEntity, type ImportOptions, type MatchKey,
@@ -248,6 +248,7 @@ export function buildRow(entity: ImportEntity, headers: string[], cells: string[
       case 'birthday': input.birthday = parseDateCell(v, options.dateFormat) ?? fail(`Birthday: "${v}" is not a date (${dateHint(options)})`); break;
       case 'amount': case 'annualRevenue': input[key] = normalizeNumberCell(v) ?? fail(`${labelOf(key)}: "${v}" is not an amount`); break;
       case 'currency': input.currency = v.toUpperCase(); break;
+      case 'language': input.language = parseLanguageCell(v) ?? fail(`Language: "${v}" is not one of English, Khmer or Both`); break;
       case 'stage': {
         const s = lk.stages.get(v.toLowerCase()) ?? fail(`Stage: no stage called "${v}" in the ${entity} pipeline`);
         // Deals may be imported as won or lost (history); leads only into open stages.

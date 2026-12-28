@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { ChevronDown, Download, ExternalLink, Mail, Plus, Trash2 } from 'lucide-react';
-import { moneyCompare } from '@crm/shared';
+import { ct, customerDate, moneyCompare } from '@crm/shared';
 import { api, ApiError, errorMessage } from '../../lib/api.ts';
 import { money } from '../../lib/format.ts';
 import { useMe } from '../../lib/hooks.ts';
@@ -102,14 +102,16 @@ export function EmailDialog({ doc, receipt, open, onOpenChange, onSent }: { doc:
   const { data: me } = useMe();
   const label = kindLabel(doc.kind).toLowerCase();
   const what = receipt ? `Receipt ${receipt.receiptNo}` : `${kindLabel(doc.kind)}${doc.number ? ` ${doc.number}` : ''}`;
-  const text = receipt ? `Thank you for your payment of ${money(receipt.amount, doc.currency)} for invoice ${doc.number}. The receipt is attached.`
-    : `Please find our ${label} attached.${doc.kind === 'invoice' && doc.dueDate ? ` Payment is due by ${dateOnly(doc.dueDate)}.` : ''}`;
+  const { lang } = doc;
+  const text = receipt ? ct(lang, 'mailReceipt', { amount: money(receipt.amount, doc.currency), number: doc.number ?? '' })
+    : [ct(lang, doc.kind === 'quote' ? 'mailQuote' : 'mailInvoice'), doc.kind === 'invoice' && doc.dueDate && ct(lang, 'mailDue', { date: customerDate(lang, doc.dueDate) })].filter(Boolean).join(' ');
+  const subject = ct(lang, 'mailSubject', { what: [ct(lang, receipt ? 'receipt' : doc.kind), receipt?.receiptNo ?? doc.number].filter(Boolean).join(' '), company: me?.workspace.name ?? '' });
   return (
     <MailDialog open={open} onOpenChange={onOpenChange} title={`Email ${receipt ? `receipt ${receipt.receiptNo}` : docTitle(doc)}`}
       description={doc.status === 'draft' ? `Sending gives the ${label} its number and marks it as sent.` : undefined}
       // A receipt goes to whoever got the invoice.
       to={receipt && doc.emailTo?.length ? doc.emailTo : doc.suggestedRecipients.slice(0, 1)} suggestions={doc.suggestedRecipients} suggestedFrom="From this deal:"
-      subject={`${what} from ${me?.workspace.name ?? 'us'}`} greeting={doc.billToName} text={text} attachment={`${receipt ? what : doc.number ?? kindLabel(doc.kind)}.pdf`}
+      lang={lang} subject={subject} greeting={doc.billToName} text={text} attachment={`${receipt ? what : doc.number ?? kindLabel(doc.kind)}.pdf`}
       onSend={async (mail) => {
         const r = await api.post<{ number?: string }>(receipt ? `/documents/${doc.id}/payments/${receipt.id}/email` : `/documents/${doc.id}/email`, mail);
         await onSent();

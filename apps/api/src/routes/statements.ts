@@ -17,6 +17,7 @@ import { audit } from '../lib/audit.ts';
 import { billedDeals, type Party } from '../lib/billing.ts';
 import type { Ctx } from '../lib/context.ts';
 import { AppError, badRequest } from '../lib/errors.ts';
+import { customerLanguage } from '../lib/customerLanguage.ts';
 import { ctxOf } from '../lib/http.ts';
 import { documentMail, queueMail, workspaceSender } from '../lib/mailer.ts';
 import { assertOnRecord, canOnRecord, scopeWhere } from '../lib/permissions.ts';
@@ -97,7 +98,7 @@ async function renderStatement(db: Db, ctx: Ctx, party: Party, id: number, perio
   const to = (await q1<{ name: string; details: string }>(sql`SELECT d.bill_to_name AS name, d.bill_to_details AS details FROM ${invoicesOf(ctx, party, id)} ORDER BY d.issue_date DESC, d.id DESC LIMIT 1`, db))!;
   const s = await documentSettings(ctx.workspaceId, db);
   const buffer = renderStatementPdf({ customer: to, from: period.from ?? null, until: period.until, accounts: list,
-    seller: { name: s.sellerName, details: s.companyDetails, footer: s.footer }, lang: s.customerLanguage });
+    seller: { name: s.sellerName, details: s.companyDetails, footer: s.footer }, lang: await customerLanguage(ctx.workspaceId, { [`${party}Id`]: id }, db) });
   return { buffer, filename: `Statement ${period.until}.pdf` };
 }
 
@@ -121,7 +122,7 @@ export async function statementRoutes(app: FastifyInstance) {
         someHidden(pool, ctx, party, id),
       ]);
       const canEmail = !hidden && canOnRecord(ctx, party, 'edit', row);
-      return { currencies: camelAll(currencies), unpaid: camelAll(unpaid), hidden, canEmail, suggestedRecipients: canEmail && currencies.length ? await recipients(pool, ctx, party, id) : [] };
+      return { currencies: camelAll(currencies), unpaid: camelAll(unpaid), hidden, canEmail, lang: await customerLanguage(ctx.workspaceId, { [`${party}Id`]: id }), suggestedRecipients: canEmail && currencies.length ? await recipients(pool, ctx, party, id) : [] };
     });
 
     app.get<P & { Querystring: { inline?: string } }>(`${base}/statement`, async (req, reply) => {

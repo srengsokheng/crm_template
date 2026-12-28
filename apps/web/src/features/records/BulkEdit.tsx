@@ -4,7 +4,7 @@ import { useFieldLock, useFields } from '../../lib/hooks.ts';
 import type { FieldDef } from '../../lib/types.ts';
 import { Button, Field, Input, Select } from '../../components/ui/primitives.tsx';
 import { Dialog } from '../../components/ui/overlays.tsx';
-import { CustomFieldInput, DictSelect } from './form.tsx';
+import { CustomFieldInput, DictSelect, LanguageSelect } from './form.tsx';
 
 export type BulkEntity = 'contact' | 'company' | 'lead' | 'deal';
 type Editor = (p: { id: string; value: unknown; onChange: (v: unknown) => void }) => ReactNode;
@@ -12,6 +12,9 @@ interface BulkField { key: string; label: string; required?: boolean; input: Edi
 
 const dict = (key: string, label: string, kind: string): BulkField => ({
   key, label, input: ({ id, value, onChange }) => <DictSelect id={id} kind={kind} value={value as number | null} onChange={onChange} />,
+});
+const language = (entity: 'contact' | 'company'): BulkField => ({
+  key: 'language', label: 'Language', input: ({ id, value, onChange }) => <LanguageSelect id={id} entity={entity} value={value as string | null} onChange={onChange} />,
 });
 const visibility: BulkField = {
   key: 'visibility', label: 'Visibility', required: true,
@@ -23,8 +26,8 @@ const visibility: BulkField = {
 };
 /** The fields worth setting on many records at once; names, amounts and contact details belong to one record. */
 const FIELDS: Record<BulkEntity, BulkField[]> = {
-  contact: [dict('typeId', 'Type', 'contact_type'), dict('sourceId', 'Source', 'lead_source'), visibility],
-  company: [dict('typeId', 'Type', 'company_type'), dict('industryId', 'Industry', 'industry'), dict('sizeId', 'Size', 'company_size'), visibility],
+  contact: [dict('typeId', 'Type', 'contact_type'), dict('sourceId', 'Source', 'lead_source'), language('contact'), visibility],
+  company: [dict('typeId', 'Type', 'company_type'), dict('industryId', 'Industry', 'industry'), dict('sizeId', 'Size', 'company_size'), language('company'), visibility],
   lead: [dict('sourceId', 'Source', 'lead_source'), visibility],
   deal: [
     { key: 'expectedCloseDate', label: 'Expected close', input: ({ id, value, onChange }) => <Input id={id} type="date" value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value || null)} /> },

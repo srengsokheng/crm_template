@@ -23,6 +23,7 @@ import { documentMail, queueMail, workspaceSender } from '../lib/mailer.ts';
 import { and, pool, q, q1, sql, tx, type Db } from '../db/index.ts';
 import { audit } from '../lib/audit.ts';
 import type { Ctx } from '../lib/context.ts';
+import { customerLanguage } from '../lib/customerLanguage.ts';
 import { renderDocumentPdf } from '../lib/documentPdf.ts';
 import { renderReceiptPdf } from '../lib/receiptPdf.ts';
 import { badRequest, conflict, notFound } from '../lib/errors.ts';
@@ -75,6 +76,9 @@ export async function documentSettings(workspaceId: number, db: Db = pool): Prom
   const parsed = documentSettingsSchema.safeParse(ws?.settings.documents ?? {});
   return { ...(parsed.success ? parsed.data : documentSettingsSchema.parse({})), sellerName: ws?.name ?? '' };
 }
+
+/** The language a document (and everything sent with it) is in: that of the deal's customer. */
+export const docLanguage = (doc: Pick<Doc, 'workspace_id' | 'deal_id'>, db: Db = pool) => customerLanguage(doc.workspace_id, { dealId: doc.deal_id }, db);
 
 export const loadItems = (docId: number, db: Db = pool) => q<Record<string, unknown>>(sql`SELECT id, product_id, name, unit_price, quantity, unit, discount_type,
   discount_value, tax_rate, tax_included, line_total, sort FROM document_items WHERE document_id = ${docId} ORDER BY sort, id`, db);
@@ -135,7 +139,7 @@ async function present(doc: Doc, db: Db = pool) {
   const balance = moneyMinus(doc.total, doc.paid_amount ?? 0);
   const { public_token_hash: _h, public_token_sealed: sealed, ...rest } = doc;
   const customerLink = doc.status !== 'draft' && sealed ? customerUrl(openSecret(sealed)) : null;
-  return { ...camel(rest as unknown as Record<string, unknown>), items: camelAll(await loadItems(doc.id, db)), payments, balance, customerUrl: customerLink };
+  return { ...camel(rest as unknown as Record<string, unknown>), items: camelAll(await loadItems(doc.id, db)), payments, balance, customerUrl: customerLink, lang: await docLanguage(doc, db) };
 }
 
 /** The next running number of a kind; the counter's row stays locked until the transaction ends, so numbers never repeat. */
@@ -203,7 +207,7 @@ export async function renderPdf(ctx: Ctx, doc: Doc, db: Db = pool): Promise<{ bu
     listTotal: doc.list_total, discount: doc.discount, tax: doc.tax, total: doc.total,
     paidAmount: doc.kind === 'invoice' ? doc.paid_amount : undefined,
     khqr: (() => { const k = invoiceKhqr(doc, s.khqr); return k.available ? { payload: k.payload, expiresAt: k.expiresAt } : undefined; })(),
-    items: camelAll(items) as never, seller: { name: s.sellerName, details: s.companyDetails, footer: s.footer }, lang: s.customerLanguage,
+    items: camelAll(items) as never, seller: { name: s.sellerName, details: s.companyDetails, footer: s.footer }, lang: await docLanguage(doc, db),
     acceptance: doc.kind === 'quote' && doc.status === 'accepted' && doc.responded_by_name && doc.responded_at
       ? { name: doc.responded_by_name, at: new Date(doc.responded_at).toISOString(), signature: doc.signature ?? null } : undefined,
   });
@@ -223,7 +227,7 @@ export async function renderReceipt(doc: Doc, paymentId: number, db: Db = pool):
     number: p.receipt_no, paidOn: p.paid_on, amount: p.amount, method: customerMethod(p.method), currency: doc.currency,
     invoiceNumber: doc.number ?? '', invoiceTotal: doc.total, paidSoFar: p.so_far, balance: moneyMinus(doc.total, p.so_far),
     receivedFrom: doc.bill_to_name, receivedFromDetails: doc.bill_to_details,
-    seller: { name: s.sellerName, details: s.companyDetails, footer: s.footer }, lang: s.customerLanguage,
+    seller: { name: s.sellerName, details: s.companyDetails, footer: s.footer }, lang: await docLanguage(doc, db),
   });
   return { buffer, filename: `Receipt ${p.receipt_no}.pdf`.replace(/[^\w .-]/g, '_'), number: p.receipt_no, amount: p.amount };
 }
@@ -381,11 +385,10 @@ export async function documentRoutes(app: FastifyInstance) {
       const { doc } = await loadDoc(db, ctx, Number(req.params.id), 'edit', true);
       const receipt = await renderReceipt(doc, Number(req.params.pid), db);
       const link = await ensureLink(db, doc);
-      const lang = (await documentSettings(ctx.workspaceId, db)).customerLanguage;
       const ws = await q1<{ name: string }>(sql`SELECT name FROM workspaces WHERE id = ${ctx.workspaceId}`, db);
       await queueMail({
         ...documentMail({ to: body.to, replyTo: ctx.email, subject: body.subject, message: body.message, sender: ctx.userName, workspace: ws!.name,
-          pdf: { filename: receipt.filename, base64: receipt.buffer.toString('base64') }, button: { label: ctLabel(lang, 'viewInvoice'), url: link } }),
+          pdf: { filename: receipt.filename, base64: receipt.buffer.toString('base64') }, button: { label: ctLabel(await docLanguage(doc, db), 'viewInvoice'), url: link } }),
         fromName: await workspaceSender(ctx.workspaceId, db),
       }, db, { workspaceId: ctx.workspaceId });
       await audit(db, ctx, 'deal', doc.deal_id, 'receipt_emailed', { document: { id: doc.id, number: doc.number, currency: doc.currency }, receipt: receipt.number, amount: receipt.amount, to: body.to });
@@ -407,7 +410,7 @@ export async function documentRoutes(app: FastifyInstance) {
       await queueMail({
         ...documentMail({ to: body.to, replyTo: ctx.email, subject: body.subject, message: body.message, sender: ctx.userName, workspace: ws!.name,
           pdf: { filename: pdf.filename, base64: pdf.buffer.toString('base64') },
-          button: { label: ctLabel((await documentSettings(ctx.workspaceId, db)).customerLanguage, doc.kind === 'quote' ? 'viewAccept' : 'viewPay'), url: link } }),
+          button: { label: ctLabel(await docLanguage(doc, db), doc.kind === 'quote' ? 'viewAccept' : 'viewPay'), url: link } }),
         fromName: await workspaceSender(ctx.workspaceId, db),
       }, db, { workspaceId: ctx.workspaceId });
       // Invoices remember who they went to: payment reminders go to the same people.

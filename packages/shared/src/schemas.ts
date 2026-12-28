@@ -5,6 +5,7 @@ import {
 } from './enums.ts';
 import { DATE_FORMATS, DUPLICATE_MODES, IMPORT_ENTITIES, IMPORT_LIMITS, MATCH_KEYS } from './imports.ts';
 import { isValidTimeZone } from './businessHours.ts';
+import { CUSTOMER_LANGUAGES } from './customerText.ts';
 
 /**
  * The schema for a PATCH: every field optional and **no defaults**. (`.partial()` keeps `.default()`s in zod 4, so a
@@ -111,10 +112,12 @@ export const listQuerySchema = z
 export type ListQuery = z.infer<typeof listQuerySchema>;
 
 // ───────── Contacts & companies ─────────
+/** What they get documents and emails in; empty = their company's, else the workspace's. */
+const language = z.enum(CUSTOMER_LANGUAGES, 'Pick a language').nullish();
 const contactBase = {
   firstName: optText(100), lastName: optText(100), jobTitle: optText(100), birthday: optDate,
   typeId: optId, sourceId: optId, primaryCompanyId: optId, companyIds: z.array(idSchema).max(50).optional(),
-  address: addressSchema, description: optText(5000), ownerId: optId, visibility, custom: customSchema, methods,
+  address: addressSchema, description: optText(5000), language, ownerId: optId, visibility, custom: customSchema, methods,
 };
 export const contactCreateSchema = z
   .object(contactBase)
@@ -123,7 +126,7 @@ export const contactUpdateSchema = z.object(contactBase).partial().extend({ vers
 
 const companyBase = {
   name: trimmed(200).min(1, 'Required'), typeId: optId, industryId: optId, sizeId: optId, sourceId: optId,
-  annualRevenue: optMoney, currency, address: addressSchema, description: optText(5000), ownerId: optId,
+  annualRevenue: optMoney, currency, address: addressSchema, description: optText(5000), language, ownerId: optId,
   visibility, custom: customSchema, methods,
 };
 export const companyCreateSchema = z.object(companyBase);
@@ -518,7 +521,7 @@ export const documentSettingsSchema = z.object({
   /** KHQR (Bakong) payment QR on invoices in KHR or USD. */
   khqr: khqrSettingsSchema.prefault({}),
   /** What customers read (PDFs, the customer page, email button, website chat, video-call page): English, Khmer, or both. */
-  customerLanguage: z.enum(['en', 'km', 'both']).default('en'),
+  customerLanguage: z.enum(CUSTOMER_LANGUAGES).default('en'),
   reminders: reminderSettingsSchema.prefault({}),
   /** Customers must draw a signature to accept a quote online (otherwise it's optional). */
   requireSignature: z.boolean().default(false),
@@ -547,13 +550,13 @@ export const LOCKABLE_FIELDS: Record<FieldEntity, { key: string; label: string }
     { key: 'firstName', label: 'First name' }, { key: 'lastName', label: 'Last name' }, { key: 'jobTitle', label: 'Job title' },
     { key: 'birthday', label: 'Birthday' }, { key: 'ownerId', label: 'Owner' }, { key: 'typeId', label: 'Contact type' },
     { key: 'sourceId', label: 'Source' }, { key: 'primaryCompanyId', label: 'Company' }, { key: 'address', label: 'Address' },
-    { key: 'description', label: 'Description' }, { key: 'visibility', label: 'Visibility' },
+    { key: 'description', label: 'Description' }, { key: 'language', label: 'Language' }, { key: 'visibility', label: 'Visibility' },
   ],
   company: [
     { key: 'name', label: 'Company name' }, { key: 'ownerId', label: 'Owner' }, { key: 'typeId', label: 'Company type' },
     { key: 'industryId', label: 'Industry' }, { key: 'sizeId', label: 'Size' }, { key: 'annualRevenue', label: 'Annual revenue' },
     { key: 'sourceId', label: 'Source' }, { key: 'address', label: 'Address' }, { key: 'description', label: 'Description' },
-    { key: 'visibility', label: 'Visibility' },
+    { key: 'language', label: 'Language' }, { key: 'visibility', label: 'Visibility' },
   ],
 };
 export const fieldRulesSchema = z.partialRecord(z.enum(FIELD_ENTITIES),

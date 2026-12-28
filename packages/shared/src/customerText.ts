@@ -1,11 +1,14 @@
 /**
  * Everything customers read, in English and Khmer: PDFs, the quote/invoice page, payment receipts, statements, the email button, the website chat
- * widget, the video-call page, broadcast opt-outs, payment reminders, online booking and feedback requests. The workspace picks English, Khmer, or both (Settings → Quotes & invoices).
+ * widget, the video-call page, broadcast opt-outs, payment reminders, online booking and feedback requests. The workspace picks English, Khmer, or both (Settings → Quotes & invoices);
+ * a contact or company can have its own.
  *
  * Khmer wording: drafted for this CRM — have a native speaker review it; change it only here.
  */
 export const CUSTOMER_LANGUAGES = ['en', 'km', 'both'] as const;
 export type CustomerLanguage = (typeof CUSTOMER_LANGUAGES)[number];
+/** How the team sees them. */
+export const CUSTOMER_LANGUAGE_LABELS: Record<CustomerLanguage, string> = { en: 'English', km: 'ខ្មែរ (Khmer)', both: 'ខ្មែរ + English' };
 
 const en = {
   quote: 'Quote', invoice: 'Invoice', number: 'Number', date: 'Date', dueDate: 'Due date', validUntil: 'Valid until', status: 'Status',
@@ -31,6 +34,11 @@ const en = {
   // Statement of account
   statement: 'Statement', periodFrom: 'From', periodUntil: 'Until', description: 'Description', invoiced: 'Invoiced', payment: 'Payment', balance: 'Balance',
   openingBalance: 'Opening balance', ofWhichOverdue: 'Of which overdue', noMovements: 'No invoices or payments in this period.',
+  // Emails with a document, as filled in for the sender (who can change them)
+  mailSubject: '{what} from {company}', mailHello: 'Hello,', mailRegards: 'Kind regards,', mailAnd: ' and ',
+  mailQuote: 'Please find our quote attached.', mailInvoice: 'Please find our invoice attached.', mailDue: 'Payment is due by {date}.',
+  mailReceipt: 'Thank you for your payment of {amount} for invoice {number}. The receipt is attached.',
+  mailStatement: 'Please find your statement of account attached.', mailBalance: 'The balance due is {amount}.', mailNothingDue: 'There is nothing left to pay. Thank you!',
   // Website chat widget
   chatOpen: 'Open chat', chatClose: 'Close chat', chatName: 'Your name (optional)', chatEmail: 'Email (optional)', chatMessage: 'Write a message…',
   chatSend: 'Send', chatAttach: 'Attach a photo or PDF', chatFile: 'Photo or PDF to send', chatTyping: '{name} is typing…', chatErrTooMany: 'Too many messages — please wait a minute.',
@@ -104,6 +112,10 @@ const km: Record<TextKey, string> = {
   invoiceTotal: 'សរុបក្នុងវិក្កយបត្រ', paidSoFar: 'បានបង់សរុប', receiptThanks: 'សូមអរគុណចំពោះការបង់ប្រាក់របស់អ្នក។', payments: 'ការបង់ប្រាក់', viewInvoice: 'មើលវិក្កយបត្រតាមអនឡាញ',
   statement: 'របាយការណ៍គណនី', periodFrom: 'ចាប់ពី', periodUntil: 'រហូតដល់', description: 'បរិយាយ', invoiced: 'បានចេញវិក្កយបត្រ', payment: 'ការបង់ប្រាក់', balance: 'សមតុល្យ',
   openingBalance: 'សមតុល្យដើមគ្រា', ofWhichOverdue: 'ក្នុងនោះហួសកំណត់', noMovements: 'មិនមានវិក្កយបត្រ ឬការបង់ប្រាក់ក្នុងរយៈពេលនេះទេ។',
+  mailSubject: '{what} ពី {company}', mailHello: 'ជម្រាបសួរ,', mailRegards: 'ដោយក្តីគោរព,', mailAnd: ' និង ',
+  mailQuote: 'សូមពិនិត្យមើលសម្រង់តម្លៃរបស់យើងដែលបានភ្ជាប់មកជាមួយ។', mailInvoice: 'សូមពិនិត្យមើលវិក្កយបត្ររបស់យើងដែលបានភ្ជាប់មកជាមួយ។', mailDue: 'សូមបង់ប្រាក់មុន ឬនៅថ្ងៃទី {date}។',
+  mailReceipt: 'សូមអរគុណចំពោះការបង់ប្រាក់ចំនួន {amount} សម្រាប់វិក្កយបត្រ {number}។ បង្កាន់ដៃត្រូវបានភ្ជាប់មកជាមួយ។',
+  mailStatement: 'សូមពិនិត្យមើលរបាយការណ៍គណនីរបស់អ្នកដែលបានភ្ជាប់មកជាមួយ។', mailBalance: 'ទឹកប្រាក់ដែលនៅត្រូវបង់គឺ {amount}។', mailNothingDue: 'មិនមានទឹកប្រាក់ត្រូវបង់ទេ។ សូមអរគុណ!',
   chatOpen: 'បើកការជជែក', chatClose: 'បិទការជជែក', chatName: 'ឈ្មោះរបស់អ្នក (មិនចាំបាច់)', chatEmail: 'អ៊ីមែល (មិនចាំបាច់)', chatMessage: 'សរសេរសារ…',
   chatSend: 'ផ្ញើ', chatAttach: 'ភ្ជាប់រូបភាព ឬ PDF', chatFile: 'រូបភាព ឬ PDF ដែលត្រូវផ្ញើ', chatTyping: '{name} កំពុងសរសេរ…', chatErrTooMany: 'សារច្រើនពេក — សូមរង់ចាំមួយនាទី។',
   chatErrSend: 'មិនអាចផ្ញើសាររបស់អ្នកបានទេ។ សូមព្យាយាមម្តងទៀត។', chatErrType: 'អាចផ្ញើបានតែរូបភាព (PNG, JPEG, GIF, WebP) និងឯកសារ PDF ប៉ុណ្ណោះ។',
@@ -159,6 +171,10 @@ export function ctLabel(lang: CustomerLanguage, key: TextKey, vars?: Record<stri
   if (lang === 'both') return `${fill(km[key], vars)} / ${fill(en[key], vars)}`;
   return ct(lang, key, vars);
 }
+
+/** An email's text: greeting, message and signature. */
+export const customerLetter = (lang: CustomerLanguage, to: string, text: string, from: string): string =>
+  [to.trim() ? ct(lang, 'reminderHello', { name: to.trim() }) : ct(lang, 'mailHello'), '', text, '', ct(lang, 'mailRegards'), from].join('\n');
 
 /** All texts for one language (the website chat widget gets these from the server). */
 export const customerTexts = (lang: CustomerLanguage): Record<TextKey, string> => (lang === 'en' ? { ...en } : { ...km });

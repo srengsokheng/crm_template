@@ -4,11 +4,11 @@ import { useAction, useFields, useMe, useFieldLock } from '../../lib/hooks.ts';
 import type { Method } from '../../lib/types.ts';
 import { Button, Field, Input } from '../../components/ui/primitives.tsx';
 import { Drawer } from '../../components/ui/overlays.tsx';
-import { changes, clean, CustomFieldInput, DictSelect, DuplicateHint, MethodsEditor, methodsPayload, UserSelect, useForm } from '../records/form.tsx';
+import { changes, clean, CustomFieldInput, DictSelect, DuplicateHint, LanguageSelect, MethodsEditor, methodsPayload, UserSelect, useForm } from '../records/form.tsx';
 
 /** The company as its page has it; passing one turns the drawer into "Edit company". */
 export interface CompanyRecord {
-  id: number; version: number; name: string; typeId: number | null; industryId: number | null; sizeId: number | null; ownerId: number;
+  id: number; version: number; name: string; typeId: number | null; industryId: number | null; sizeId: number | null; language: string | null; ownerId: number;
   methods: Method[]; custom: Record<string, unknown>;
 }
 
@@ -18,10 +18,10 @@ export function CompanyForm({ open, onClose, defaults, record }: { open: boolean
   const defs = useFields('company');
   const locked = useFieldLock();
   const initial = record ? {
-    name: record.name, typeId: record.typeId, industryId: record.industryId, sizeId: record.sizeId, ownerId: record.ownerId as number | null,
+    name: record.name, typeId: record.typeId, industryId: record.industryId, sizeId: record.sizeId, language: record.language, ownerId: record.ownerId as number | null,
     methods: record.methods.map(({ kind, label, value }) => ({ kind, label, value })) as Method[], custom: { ...record.custom } as Record<string, unknown>,
   } : {
-    name: (defaults?.name as string) ?? '', typeId: null as number | null, industryId: null as number | null, sizeId: null as number | null,
+    name: (defaults?.name as string) ?? '', typeId: null as number | null, industryId: null as number | null, sizeId: null as number | null, language: null as string | null,
     ownerId: me?.user.id ?? null as number | null,
     methods: [{ kind: 'website', label: 'work', value: '' }, { kind: 'phone', label: 'work', value: '' }] as Method[],
     custom: {} as Record<string, unknown>,
@@ -39,7 +39,7 @@ export function CompanyForm({ open, onClose, defaults, record }: { open: boolean
     onError: (e) => { f.fromError(e); return false; },
   });
   const create = useAction(() => api.post<{ id: number; name: string }>('/companies', clean({
-    name: v.name, typeId: v.typeId, industryId: v.industryId, sizeId: v.sizeId, ownerId: v.ownerId, methods: methodsPayload(v.methods), custom: v.custom,
+    name: v.name, typeId: v.typeId, industryId: v.industryId, sizeId: v.sizeId, language: v.language, ownerId: v.ownerId, methods: methodsPayload(v.methods), custom: v.custom,
   })), {
     success: 'Company created', invalidate: [['companies']],
     onSuccess: (r) => { onClose(); (defaults?.onCreated as ((x: { id: number; name: string }) => void) | undefined)?.(r); if (!defaults?.stay) nav(`/companies/${r.id}`); },
@@ -58,6 +58,7 @@ export function CompanyForm({ open, onClose, defaults, record }: { open: boolean
           {!locked('company', 'industryId') && <Field label="Industry" htmlFor="co-ind"><DictSelect id="co-ind" kind="industry" value={v.industryId} onChange={(x) => f.set('industryId', x)} /></Field>}
           {!locked('company', 'sizeId') && <Field label="Size" htmlFor="co-size"><DictSelect id="co-size" kind="company_size" value={v.sizeId} onChange={(x) => f.set('sizeId', x)} /></Field>}
           {!locked('company', 'ownerId') && <Field label="Owner" htmlFor="co-owner"><UserSelect id="co-owner" value={v.ownerId} onChange={(x) => f.set('ownerId', x)} /></Field>}
+          {!locked('company', 'language') && <div className="sm:col-span-2"><Field label="Language" htmlFor="co-lang" hint="For their quotes, invoices, emails and pages" error={f.errors.language}><LanguageSelect id="co-lang" entity="company" value={v.language} onChange={(x) => f.set('language', x)} /></Field></div>}
         </div>
         {defs.filter((d) => !locked('company', `custom.${d.key}`)).map((d) => (
           <Field key={d.id} label={d.label} required={d.required === 'always'} htmlFor={`cof-${d.key}`} error={f.errors[`custom.${d.key}`]} hint={d.helpText ?? undefined}>

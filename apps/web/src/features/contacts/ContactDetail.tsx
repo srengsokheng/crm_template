@@ -11,7 +11,7 @@ import { Button, Card, IconButton, Input, Select, Textarea } from '../../compone
 import { Menu } from '../../components/ui/overlays.tsx';
 import { MultiEntityPicker, type PickerItem } from '../../components/ui/EntityPicker.tsx';
 import { useCreate } from '../../app/create.tsx';
-import { AddressEditor, addressPayload, DictSelect, formatAddress, MethodsEditor, methodsPayload, UserSelect, type Address } from '../records/form.tsx';
+import { AddressEditor, addressPayload, DictSelect, formatAddress, LANGUAGE_DEFAULT, languageLabel, LanguageSelect, MethodsEditor, methodsPayload, UserSelect, type Address } from '../records/form.tsx';
 import { CustomFieldsRows, EditButton, EditRow, RecordError, RecordShell, RecordSkeleton, useDeleteWithUndo } from '../records/record.tsx';
 import { MethodsView } from '../records/MethodsView.tsx';
 import { RelatedDeals, type RelatedDeal } from '../records/RelatedDeals.tsx';
@@ -25,7 +25,7 @@ import { MergeUndoBanner } from '../records/MergeUndoBanner.tsx';
 
 interface Contact {
   id: number; version: number; firstName: string | null; lastName: string | null; jobTitle: string | null; birthday: string | null; typeId: number | null;
-  sourceId: number | null; ownerId: number; visibility: string; description: string | null; address: Address | null; custom: Record<string, unknown>; createdAt: string;
+  sourceId: number | null; ownerId: number; visibility: string; language: string | null; description: string | null; address: Address | null; custom: Record<string, unknown>; createdAt: string;
   methods: Method[]; companies: { id: number; name: string }[]; deals: RelatedDeal[]; dealsTotal: number; primaryCompanyId: number | null;
 }
 
@@ -82,6 +82,7 @@ export function ContactDetail() {
               onSave={(v) => patch({ companyIds: v.map((x) => x.id), primaryCompanyId: v[0]?.id ?? null })} />
             <EditRow label="Type" value={c.typeId} canEdit={edit} locked={locked('contact', 'typeId')} display={label(c.typeId)} renderEditor={(v, s) => <DictSelect kind="contact_type" value={v} onChange={s} />} onSave={(v) => patch({ typeId: v })} />
             <EditRow label="Source" value={c.sourceId} canEdit={edit} locked={locked('contact', 'sourceId')} display={label(c.sourceId)} renderEditor={(v, s) => <DictSelect kind="lead_source" value={v} onChange={s} />} onSave={(v) => patch({ sourceId: v })} />
+            <EditRow label="Language" value={c.language} canEdit={edit} locked={locked('contact', 'language')} display={languageLabel(c.language) ?? <span className="text-muted">{LANGUAGE_DEFAULT.contact}</span>} renderEditor={(v, s) => <LanguageSelect entity="contact" value={v} onChange={s} />} onSave={(v) => patch({ language: v })} />
             <EditRow label="Birthday" value={c.birthday ?? ''} canEdit={edit} locked={locked('contact', 'birthday')} display={date(c.birthday)} renderEditor={(v, s) => <Input type="date" value={v} onChange={(e) => s(e.target.value)} />} onSave={(v) => patch({ birthday: v || null })} />
             <EditRow label="Owner" value={c.ownerId} canEdit={edit} locked={locked('contact', 'ownerId')} display={userName(c.ownerId)} renderEditor={(v, s) => <UserSelect value={v} onChange={(x) => s(x ?? v)} />} onSave={(v) => patch({ ownerId: v })} />
             <EditRow label="Visibility" value={c.visibility} canEdit={edit} locked={locked('contact', 'visibility')} display={c.visibility === 'private' ? 'Private (owner & admins)' : 'Shared'} renderEditor={(v, s) => <Select value={v} onChange={(e) => s(e.target.value)}><option value="shared">Shared</option><option value="private">Private</option></Select>} onSave={(v) => patch({ visibility: v })} />

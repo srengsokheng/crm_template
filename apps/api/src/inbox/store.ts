@@ -1,9 +1,10 @@
 /** Writing incoming messages into the Inbox, shared by all channels. */
 import { q, q1, sql, type Db } from '../db/index.ts';
 import { notifyInbox } from './events.ts';
-import { ct, type CustomerLanguage } from '@crm/shared';
+import { ct } from '@crm/shared';
 import { audit } from '../lib/audit.ts';
 import { systemCtx } from '../lib/context.ts';
+import { customerLanguage } from '../lib/customerLanguage.ts';
 
 export interface ChannelRow {
   id: number; workspace_id: number; kind: 'webchat' | 'telegram_bot' | 'messenger' | 'instagram' | 'whatsapp' | 'telegram_user'; name: string; public_key: string;
@@ -102,7 +103,7 @@ const isKeyword = (body: string) => [...STOP_WORDS, ...START_WORDS].includes(key
 
 /**
  * Broadcast opt-out: "STOP" marks the chat as opted out (no broadcast reaches it again), "START" undoes it. When the
- * state changes, the customer gets a confirmation in the workspace's customer language. Normal replies still work.
+ * state changes, the customer gets a confirmation in their language. Normal replies still work.
  * The customer's latest word counts, also when an older one arrives after it.
  */
 async function optOutReply(db: Db, ch: ChannelRow, conversationId: number, msg: { id: number; position: number }, body: string): Promise<void> {
@@ -118,8 +119,8 @@ async function optOutReply(db: Db, ch: ChannelRow, conversationId: number, msg: 
     await audit(db, systemCtx(ch.workspace_id, 0), 'contact', changed.contact_id, stop ? 'chat_opted_out' : 'chat_opted_in',
       { channel: ch.kind, channelName: ch.name, conversationId, via: 'customer' }, 'system');
   }
-  const ws = await q1<{ name: string; lang: string | null }>(sql`SELECT name, settings->'documents'->>'customerLanguage' AS lang FROM workspaces WHERE id = ${ch.workspace_id}`, db);
-  const lang = (['en', 'km', 'both'].includes(ws?.lang ?? '') ? ws!.lang : 'en') as CustomerLanguage;
+  const ws = await q1<{ name: string }>(sql`SELECT name FROM workspaces WHERE id = ${ch.workspace_id}`, db);
+  const lang = await customerLanguage(ch.workspace_id, { contactId: changed.contact_id }, db);
   const text = ct(lang, stop ? 'optOutDone' : 'optInDone', { company: ws?.name ?? '' });
   const out = await q1<{ id: number }>(sql`INSERT INTO messages (workspace_id, conversation_id, direction, sender_name, body, status)
     VALUES (${ch.workspace_id}, ${conversationId}, 'out', ${ws?.name ?? ''}, ${text}, 'pending') RETURNING id`, db);
