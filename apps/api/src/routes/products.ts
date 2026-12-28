@@ -5,8 +5,9 @@ import { q, q1, sql, tx, type Db } from '../db/index.ts';
 import { audit, diff } from '../lib/audit.ts';
 import type { Ctx } from '../lib/context.ts';
 import { notFound } from '../lib/errors.ts';
+import { exportCsv } from '../lib/exportList.ts';
 import { ctxOf } from '../lib/http.ts';
-import { likeTerm, qs, runList } from '../lib/list.ts';
+import { likeTerm, qs, runList, type ListSpec } from '../lib/list.ts';
 import { requireAdmin, requireAny } from '../lib/permissions.ts';
 import { recordFilters } from '../lib/recordFilters.ts';
 import { assertRefs, camel, camelAll, insertRow, pickColumns, updateRow } from '../lib/records.ts';
@@ -44,12 +45,12 @@ export async function updateProduct(db: Db, ctx: Ctx, id: number, body: ProductU
 }
 
 export async function productRoutes(app: FastifyInstance) {
-  app.get('/products', async (req) => {
+  app.get('/products', async (req, reply) => {
     const ctx = ctxOf(req);
     requireAny(ctx, 'product', 'view');
     const query = parse(listQuerySchema, req.query);
     const active = qs.str(query.active);
-    const r = await runList({
+    const spec: ListSpec = {
       select: sql`p.id, p.name, p.sku, p.category_id, p.unit_price, p.currency, p.unit, p.tax_rate, p.tax_included, p.is_active, p.created_at, c.name AS category_name`,
       from: sql`products p LEFT JOIN product_categories c ON c.id = p.category_id`,
       where: [
@@ -61,7 +62,14 @@ export async function productRoutes(app: FastifyInstance) {
       search: (t) => sql`(p.name ILIKE ${likeTerm(t)} OR p.sku ILIKE ${likeTerm(t)})`,
       sorts: { name: 'lower(p.name)', unitPrice: 'p.unit_price', sku: 'lower(p.sku)', createdAt: 'p.created_at', category: 'lower(c.name)' },
       defaultSort: 'name',
-    }, query);
+    };
+    if (query.format === 'csv') {
+      // Named as the import knows them, so a price list can be exported, changed in a spreadsheet and imported again.
+      return exportCsv(reply, ctx, 'product', { ...spec, select: sql`${spec.select}, p.description, p.updated_at` }, query, 'p', [['ID', 'id'], ['Product name', 'name'], ['SKU', 'sku'],
+        ['Category', 'category_name'], ['Price', 'unit_price'], ['Currency', 'currency'], ['Unit', 'unit'], ['Tax %', 'tax_rate'], ['Tax included', 'tax_included'],
+        ['Active', 'is_active'], ['Description', 'description'], ['Created', 'created_at'], ['Updated', 'updated_at']], 'products');
+    }
+    const r = await runList(spec, query);
     return { ...r, data: camelAll(r.data as Record<string, unknown>[]) };
   });
 

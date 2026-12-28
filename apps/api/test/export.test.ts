@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { parseCsv } from '@crm/shared';
+import { parseCsv, suggestMapping } from '@crm/shared';
 import { pool } from '../src/db/pool.ts';
 import { getApp, inviteUser, signup, type Client } from './helpers.ts';
 
@@ -45,6 +45,76 @@ describe('list CSV export', () => {
     const log = (await c.get('/audit-log?entityType=export')).body.data;
     expect(log.map((e: any) => [e.changes.entity, e.changes.count])).toEqual([['lead', 1], ['deal', 1], ['company', 1], ['contact', 2], ['contact', 3]]);
     expect(log[3].changes.filters).toMatchObject({ q: 'buyer', sort: '-name' });
+  });
+
+  it('products: the catalog as a price list the import understands', async () => {
+    const { c } = await signup();
+    const category = (await c.post('/product-categories', { name: 'Robots' })).body;
+    await c.post('/products', { name: 'Robot arm', sku: 'R-1', unitPrice: '900.50', taxRate: 10, taxIncluded: true, unit: 'pcs', description: 'Six axes', categoryId: category?.id });
+    await c.post('/products', { name: 'Gripper', unitPrice: '50', isActive: false });
+    const r = await csv(c, '/products?format=csv&active=true');
+    expect(r.body!.headers).toEqual(['ID', 'Product name', 'SKU', 'Category', 'Price', 'Currency', 'Unit', 'Tax %', 'Tax included', 'Active', 'Description', 'Created', 'Updated']);
+    expect(r.body!.rows.map((x) => x.slice(1, 11))).toEqual([['Robot arm', 'R-1', 'Robots', '900.50', 'USD', 'pcs', '10.00', 'Yes', 'Yes', 'Six axes']]);
+    const known = suggestMapping('product', r.body!.headers);
+    expect(known).toEqual([null, 'name', 'sku', 'category', 'unitPrice', 'currency', 'unit', 'taxRate', 'taxIncluded', 'isActive', 'description', null, null]);
+  });
+
+  it('quotes and invoices: the open tab, what is still owed, and only for deals the person may export', async () => {
+    const { c: admin } = await signup();
+    await admin.post('/roles', { name: 'Own exporter', grants: { deal: { view: 'all', export: 'own', create: 'all', edit: 'all' } } });
+    const rep = await inviteUser(admin, 'Own exporter', 'Exa');
+    const viewer = await inviteUser(admin, 'Viewer');
+    const invoice = async (c: Client, title: string, send: boolean) => {
+      const deal = (await c.post('/deals', { title, amount: '100' })).body;
+      const doc = (await c.post(`/deals/${deal.id}/documents`, { kind: 'invoice' })).body;
+      const filled = await c.patch(`/documents/${doc.id}`, { billToName: `${title} Ltd`, dueDate: '2020-01-31', items: [{ name: 'Work', unitPrice: '100', quantity: '1' }] });
+      expect(filled.status).toBe(200);
+      if (send) expect((await c.post(`/documents/${doc.id}/status`, { status: 'sent' })).status).toBeLessThan(300);
+      return doc.id as number;
+    };
+    const paid = await invoice(admin, 'Alpha', true);
+    await invoice(admin, 'Beta', false);
+    await invoice(rep.c, 'Gamma', true);
+    expect((await admin.post(`/documents/${paid}/payments`, { amount: '30', paidOn: '2020-02-01' })).status).toBeLessThan(300);
+
+    const all = await csv(admin, '/documents?format=csv&sort=billTo');
+    expect(all.body!.headers).toEqual(['ID', 'Type', 'Number', 'Status', 'Customer', 'Deal', 'Issued', 'Due / valid until', 'Overdue', 'Currency', 'Discount', 'Tax', 'Total', 'Paid', 'Balance', 'Last emailed', 'Created']);
+    const pick = (r: string[]) => [r[1], r[3], r[4], r[5], r[7], r[8], r[12], r[13], r[14]];
+    expect(all.body!.rows.map(pick)).toEqual([
+      ['invoice', 'sent', 'Alpha Ltd', 'Alpha', '2020-01-31', 'Yes', '100.00', '30.00', '70.00'],
+      ['invoice', 'draft', 'Beta Ltd', 'Beta', '2020-01-31', 'No', '100.00', '0.00', ''], // nobody owes a draft
+      ['invoice', 'sent', 'Gamma Ltd', 'Gamma', '2020-01-31', 'Yes', '100.00', '0.00', '100.00'],
+    ]);
+    expect((await csv(admin, '/documents?format=csv&kind=invoice&status=overdue&q=alpha')).body!.rows.map((r) => r[5])).toEqual(['Alpha']);
+    expect((await rep.c.get('/documents')).body.total).toBe(3); // sees all of them
+    expect((await csv(rep.c, '/documents?format=csv')).body!.rows.map((r) => r[5])).toEqual(['Gamma']); // exports their own deals'
+    expect((await csv(viewer.c, '/documents?format=csv')).status).toBe(403);
+  });
+
+  it('activities: the open tab in the reader’s time, with the records they belong to', async () => {
+    const { c: admin } = await signup();
+    await admin.patch('/workspace', { timezone: 'Asia/Phnom_Penh' });
+    await admin.post('/roles', { name: 'Own exporter', grants: { activity: { view: 'all', export: 'own', create: 'all' } } });
+    const exp = await inviteUser(admin, 'Own exporter', 'Exa');
+    const rep = await inviteUser(admin, 'Sales rep');
+    const deal = (await admin.post('/deals', { title: 'Robots', amount: '1' })).body;
+    const contact = (await admin.post('/contacts', { firstName: 'Dara' })).body;
+    await admin.post('/activities', { kind: 'call', subject: 'Call Dara', dueAt: '2035-03-01T01:30:00Z', durationMinutes: 15, priority: 'high', links: [{ entityType: 'deal', entityId: deal.id }, { entityType: 'contact', entityId: contact.id }] });
+    await admin.post('/activities', { kind: 'task', subject: 'Hers', dueAt: '2035-03-02T20:00:00Z', assigneeId: exp.id });
+    await admin.post('/activities', { kind: 'task', subject: 'No date yet' });
+
+    const mine = await csv(admin, '/activities?format=csv&bucket=upcoming&assigneeId=me');
+    expect(mine.body!.headers).toEqual(['ID', 'Type', 'Subject', 'Status', 'Due', 'Minutes', 'Priority', 'Assigned to', 'Records', 'Description', 'Location', 'Direction', 'Outcome', 'Completed', 'Created']);
+    expect(mine.body!.rows).toHaveLength(1);
+    expect(mine.body!.rows[0]!.slice(1, 7)).toEqual(['call', 'Call Dara', 'open', '2035-03-01 08:30', '15', 'high']); // 01:30 UTC
+    expect(mine.body!.rows[0]![8]!.split('; ').sort()).toEqual(['Contact: Dara', 'Deal: Robots']);
+    // Their own time zone wins over the workspace's.
+    await exp.c.patch('/auth/profile', { name: 'Exa', timezone: 'Europe/Berlin' });
+    const hers = await csv(exp.c, '/activities?format=csv&bucket=upcoming&assigneeId=all'); // sees both, exports own
+    expect(hers.body!.rows.map((r) => [r[2], r[4]])).toEqual([['Hers', '2035-03-02 21:00']]);
+    expect((await csv(rep.c, '/activities?format=csv')).status).toBe(403);
+    const log = (await admin.get('/audit-log?entityType=export')).body.data;
+    expect(log.map((e: any) => [e.changes.entity, e.changes.count])).toEqual([['activity', 1], ['activity', 1]]);
   });
 
   it('neutralises spreadsheet formulas in exported values', async () => {

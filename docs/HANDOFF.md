@@ -130,11 +130,14 @@ The research behind every decision is in this folder:
   the page; "Not a duplicate" hides the pair for everyone (needs edit on both; audited as `not_duplicate`;
   table `duplicate_dismissals`, migration 0008).
 
-- **CSV export of lists** (Export beside the filters on Contacts, Companies, Leads and Deals; `?format=csv` on the list
-  endpoints, `lib/exportList.ts`): exactly the current filters, search and sort, all pages (max 50,000 rows), plus one
-  column per custom field (option labels, user names, Yes/No). Needs the role's Export permission and only includes
-  records in the export scope; formula-like values are neutralised; every export is in the audit log ("Exported 18
-  contacts to CSV", with the filters used).
+- **CSV export of lists** (Export beside the filters on Contacts, Companies, Leads, Deals, Products, Quotes & invoices and
+  Activities; `?format=csv` on the list endpoints, `lib/exportList.ts`): exactly the current filters, search, sort and open
+  tab, all pages (max 50,000 rows), plus one column per custom field (option labels, user names, Yes/No). Times are in the
+  person's own time zone, as `2026-12-31 08:30`. Needs the role's Export permission and only includes records in the export
+  scope: quotes and invoices follow the right to export deals, and products have no owner, so any export right is for the
+  whole catalog. A products file can be changed in a spreadsheet and imported again (choose Update, and tick Name next to
+  SKU when some products have no SKU, or those are added a second time). Formula-like values are neutralised; every export
+  is in the audit log ("Exported 18 contacts to CSV", with the filters used).
 
 - **Automation upgrades** (migration 0009): a **"When a field changes"** trigger for deals and leads (built-in fields
   such as amount, owner, close date, probability, description, or any custom field; optionally only while in a given

@@ -90,6 +90,21 @@ describe('CSV import — deals', () => {
 });
 
 describe('CSV import — products', () => {
+  it('an exported price list comes back with only the changed prices changed', async () => {
+    const { c } = await signup();
+    const category = (await c.post('/product-categories', { name: 'Robots' })).body;
+    await c.post('/products', { name: 'Arm', sku: 'A-1', unitPrice: '900.50', taxRate: 10, taxIncluded: true, unit: 'set', categoryId: category.id, description: '- six axes\n- "quiet", 40 kg' });
+    await c.post('/products', { name: 'Old gripper', unitPrice: '50', currency: 'KHR', isActive: false });
+    const list = async () => (await Promise.all((await c.get('/products?sort=name')).body.data.map(async (p: any) => (await c.get(`/products/${p.id}`)).body)))
+      .map(({ updatedAt: _u, version: _v, ...p }: any) => p);
+    const before = await list();
+    const file = (await c.raw('GET', '/products?format=csv', { headers: {} })).body.toString();
+    expect(file).toContain('900.50');
+    const { report } = await importAll(c, 'product', file.replace('900.50', '950'), { duplicateMode: 'update', matchBy: ['sku', 'name'] }); // the gripper has no SKU
+    expect(report).toMatchObject({ created: 0, updated: 2, failed: 0 });
+    expect(await list()).toEqual(before.map((p: any) => (p.name === 'Arm' ? { ...p, unitPrice: '950.00' } : p)));
+  });
+
   it('imports products with price, tax, unit, active flag; matches by SKU; categories must exist unless added', async () => {
     const { c } = await signup();
     await c.post('/product-categories', { name: 'Robots' });

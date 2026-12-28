@@ -18,7 +18,8 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { z } from 'zod';
 import { calcLine, calcTotals, documentCreateSchema, documentEmailSchema, documentSettingsSchema, documentStatusSchema, documentUpdateSchema, lineItemSchema, listQuerySchema, moneyCompare, moneyMinus, paymentSchema, ctLabel } from '@crm/shared';
 import { config } from '../config.ts';
-import { likeTerm, qs, runList } from '../lib/list.ts';
+import { exportCsv } from '../lib/exportList.ts';
+import { likeTerm, qs, runList, type ListSpec } from '../lib/list.ts';
 import { documentMail, queueMail, workspaceSender } from '../lib/mailer.ts';
 import { and, pool, q, q1, sql, tx, type Db } from '../db/index.ts';
 import { audit } from '../lib/audit.ts';
@@ -301,7 +302,7 @@ export async function documentRoutes(app: FastifyInstance) {
   });
 
   // ── All quotes and invoices the user can see (through their deals) ──
-  app.get('/documents', async (req) => {
+  app.get('/documents', async (req, reply) => {
     const ctx = ctxOf(req);
     requireAny(ctx, 'deal', 'view');
     const query = parse(listQuerySchema, req.query);
@@ -312,7 +313,7 @@ export async function documentRoutes(app: FastifyInstance) {
     const visible = [sql`d.workspace_id = ${ctx.workspaceId}`, sql`dl.deleted_at IS NULL`, scopeWhere(ctx, 'deal', 'view', 'dl'),
       // One customer's documents; the totals below are then theirs too.
       companyId ? billedDeals('company', companyId) : null, contactId ? billedDeals('contact', contactId) : null];
-    const r = await runList({
+    const spec: ListSpec = {
       select: sql`d.id, d.kind, d.number, d.status, d.currency, d.total, d.paid_amount, (d.total - d.paid_amount)::text AS balance,
         d.issue_date, d.due_date, d.bill_to_name, d.deal_id, dl.title AS deal_title, d.created_at, d.last_emailed_at,
         (d.kind = 'invoice' AND d.status = 'sent' AND d.due_date < current_date) AS overdue`,
@@ -327,7 +328,16 @@ export async function documentRoutes(app: FastifyInstance) {
       search: (t) => sql`(d.number ILIKE ${likeTerm(t)} OR d.bill_to_name ILIKE ${likeTerm(t)} OR dl.title ILIKE ${likeTerm(t)})`,
       sorts: { number: 'd.number', issueDate: 'd.issue_date', dueDate: 'd.due_date', total: 'd.total', balance: '(d.total - d.paid_amount)', createdAt: 'd.created_at', billTo: 'lower(d.bill_to_name)' },
       defaultSort: '-createdAt',
-    }, query);
+    };
+    if (query.format === 'csv') {
+      // Only invoices that were sent have a balance; a draft or voided one isn't owed.
+      return exportCsv(reply, ctx, 'document', { ...spec, select: sql`${spec.select}, d.discount, d.tax,
+          CASE WHEN d.kind = 'invoice' THEN d.paid_amount END AS paid, CASE WHEN d.kind = 'invoice' AND d.status IN ('sent', 'paid') THEN d.total - d.paid_amount END AS owed` },
+      query, 'dl', [['ID', 'id'], ['Type', 'kind'], ['Number', 'number'], ['Status', 'status'], ['Customer', 'bill_to_name'], ['Deal', 'deal_title'], ['Issued', 'issue_date'],
+        ['Due / valid until', 'due_date'], ['Overdue', 'overdue'], ['Currency', 'currency'], ['Discount', 'discount'], ['Tax', 'tax'], ['Total', 'total'], ['Paid', 'paid'],
+        ['Balance', 'owed'], ['Last emailed', 'last_emailed_at'], ['Created', 'created_at']], 'quotes-invoices');
+    }
+    const r = await runList(spec, query);
     // Money owed across all unpaid invoices (not just this page or filter), in the base currency.
     const owed = await q1<{ outstanding: string; overdue: string; overdue_count: number; missing: string[] }>(sql`SELECT
         coalesce(sum(crm_to_base(d.total - d.paid_amount, d.currency, ${ctx.baseCurrency}, ${ctx.workspaceId}, current_date)), 0)::text AS outstanding,

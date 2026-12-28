@@ -6,7 +6,8 @@ import { cancelBooking, changeBooking, changeByEdit, liveBooking } from '../lib/
 import type { Ctx } from '../lib/context.ts';
 import { badRequest, forbidden, notFound } from '../lib/errors.ts';
 import { ctxOf } from '../lib/http.ts';
-import { feedCursorColumn, feedQuery, feedResult, feedWhere, likeTerm, qs, runList } from '../lib/list.ts';
+import { exportCsv } from '../lib/exportList.ts';
+import { feedCursorColumn, feedQuery, feedResult, feedWhere, likeTerm, qs, runList, type ListSpec } from '../lib/list.ts';
 import { assertOnRecord, pipelineAllowed, requireAny, scopeOf, scopeWhere } from '../lib/permissions.ts';
 import { recordFilters } from '../lib/recordFilters.ts';
 import { assertMembers, camel, camelAll } from '../lib/records.ts';
@@ -111,13 +112,13 @@ export const CALENDAR_CAP = 500;
 
 export async function activityRoutes(app: FastifyInstance) {
   // ─────────────── Activities ───────────────
-  app.get('/activities', async (req) => {
+  app.get('/activities', async (req, reply) => {
     const ctx = ctxOf(req);
     requireAny(ctx, 'activity', 'view');
     const query = parse(listQuerySchema, req.query);
     const assignee = query.assigneeId === 'me' || query.assigneeId === undefined ? ctx.userId : qs.id(query.assigneeId);
     const bucket = qs.str(query.bucket); // overdue | today | upcoming | nodate | done
-    const r = await runList({
+    const spec: ListSpec = {
       select: activitySelect(ctx),
       from: sql`activities a LEFT JOIN users u ON u.id = a.assignee_id`,
       where: [
@@ -134,7 +135,14 @@ export async function activityRoutes(app: FastifyInstance) {
       search: (t) => sql`(a.subject ILIKE ${likeTerm(t)} OR a.description ILIKE ${likeTerm(t)})`,
       sorts: { dueAt: 'a.due_at', createdAt: 'a.created_at', completedAt: 'a.completed_at', subject: 'lower(a.subject)', priority: "array_position(ARRAY['high','normal','low'], a.priority)" },
       defaultSort: bucket === 'done' ? '-completedAt' : 'dueAt',
-    }, query);
+    };
+    if (query.format === 'csv') {
+      const records = (row: Record<string, unknown>) => (row.links as { entityType: string; title: string }[]).map((l) => `${l.entityType[0].toUpperCase()}${l.entityType.slice(1)}: ${l.title}`).join('; ');
+      return exportCsv(reply, ctx, 'activity', spec, query, 'a', [['ID', 'id'], ['Type', 'kind'], ['Subject', 'subject'], ['Status', 'status'], ['Due', 'due_at'],
+        ['Minutes', 'duration_minutes'], ['Priority', 'priority'], ['Assigned to', 'assignee_name'], ['Records', records], ['Description', 'description'], ['Location', 'location'],
+        ['Direction', 'direction'], ['Outcome', 'outcome'], ['Completed', 'completed_at'], ['Created', 'created_at']], 'activities');
+    }
+    const r = await runList(spec, query);
     return { ...r, data: camelAll(r.data as Record<string, unknown>[]) };
   });
 

@@ -10,7 +10,7 @@ import type { ListResponse } from '../../lib/types.ts';
 import { Badge, Button, Checkbox, EmptyState, Field, Input, PageHeader, Select, Textarea } from '../../components/ui/primitives.tsx';
 import { Drawer } from '../../components/ui/overlays.tsx';
 import { DataTable, Pagination, type Column } from '../../components/ui/DataTable.tsx';
-import { BulkBar, FilterSelect, NoMatches, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
+import { BulkBar, ExportLink, FilterSelect, NoMatches, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
 import { RecordFilters } from '../records/RecordFilters.tsx';
 import { SavedViews } from '../records/SavedViews.tsx';
 import { clean, useForm } from '../records/form.tsx';
@@ -42,7 +42,7 @@ export function ProductsPage() {
         {can('product', 'create') && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing('new')}>New product</Button>}
       </>} />
       <SavedViews entity="product" />
-      <Toolbar>
+      <Toolbar right={can('product', 'export') && <ExportLink path="/products" params={lp.params} />}>
         <SearchBox value={lp.get('q')} onChange={(v) => lp.set({ q: v })} placeholder="Search name or SKU" />
         <FilterSelect label="Category" value={lp.get('categoryId')} onChange={(v) => lp.set({ categoryId: v })} options={(meta?.productCategories ?? []).map((c) => ({ value: String(c.id), label: c.name }))} />
         <FilterSelect label="Status" value={lp.get('active')} onChange={(v) => lp.set({ active: v })} options={[{ value: 'true', label: 'Active' }, { value: 'false', label: 'Archived' }]} />
