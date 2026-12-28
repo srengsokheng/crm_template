@@ -4,6 +4,7 @@ import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
 import { Link } from 'react-router';
 import { CUSTOMER_LANGUAGE_LABELS, CUSTOMER_LANGUAGES, type CustomerLanguage } from '@crm/shared';
 import { api, ApiError, qsOf } from '../../lib/api.ts';
+import { fromLocalInput, toLocalInput } from '../../lib/format.ts';
 import { useDebounced, useDict, useMeta } from '../../lib/hooks.ts';
 import type { FieldDef, Method, Stage } from '../../lib/types.ts';
 import { Checkbox, IconButton, Input, Select, Textarea } from '../../components/ui/primitives.tsx';
@@ -131,7 +132,7 @@ export function CustomFieldInput({ def, value, onChange, invalid, id }: { def: F
     case 'number': return <Input id={id} invalid={invalid} type="number" value={(value as number | string) ?? ''} onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))} />;
     case 'money': return <Input id={id} invalid={invalid} inputMode="decimal" value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} placeholder="0.00" />;
     case 'date': return <Input id={id} invalid={invalid} type="date" value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} />;
-    case 'datetime': return <Input id={id} invalid={invalid} type="datetime-local" value={value ? String(value).slice(0, 16) : ''} onChange={(e) => onChange(e.target.value ? new Date(e.target.value).toISOString() : null)} />;
+    case 'datetime': return <Input id={id} invalid={invalid} type="datetime-local" value={toLocalInput(value as string)} onChange={(e) => onChange(fromLocalInput(e.target.value))} />;
     case 'boolean': return <Checkbox checked={value === true} onChange={(v) => onChange(v)} label={def.label} />;
     case 'url': return <Input id={id} invalid={invalid} type="url" placeholder="https://" value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} />;
     case 'select': return (
