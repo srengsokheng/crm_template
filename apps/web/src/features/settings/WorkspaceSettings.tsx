@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { workspaceUpdateSchema } from '@crm/shared';
 import { AlertTriangle, RotateCcw, Send } from 'lucide-react';
 import { api } from '../../lib/api.ts';
 import { useAction, useMe } from '../../lib/hooks.ts';
@@ -7,7 +8,7 @@ import { Badge, Button, Card, Checkbox, ErrorState, Field, Input, Select, Skelet
 import { errorMessage } from '../../lib/api.ts';
 import { dateTime, number, relative } from '../../lib/format.ts';
 import { fileSize } from '../records/Attachments.tsx';
-import { useForm } from '../records/form.tsx';
+import { check, useForm } from '../records/form.tsx';
 import { AdminOnly } from './SettingsLayout.tsx';
 
 export function WorkspaceSettings() {
@@ -16,22 +17,22 @@ export function WorkspaceSettings() {
   const f = useForm({
     name: me?.workspace.name ?? '', baseCurrency: me?.workspace.baseCurrency ?? 'USD', useLeads: me?.workspace.useLeads ?? true,
     timezone: me?.workspace.timezone ?? 'UTC', workingHours: me?.workspace.workingHours ?? { days: [1, 2, 3, 4, 5], start: '09:00', end: '17:00' },
-  });
+  }, (x) => check(workspaceUpdateSchema, x));
   const wh = f.values.workingHours;
   const zones = useMemo(() => { try { return (Intl as unknown as { supportedValuesOf(k: string): string[] }).supportedValuesOf('timeZone'); } catch { return ['UTC']; } }, []);
-  const save = useAction(() => api.patch('/workspace', f.values), { success: 'Workspace saved', onSuccess: () => qc.invalidateQueries(), onError: (e) => { f.fromError(e); return false; } });
+  const save = useAction(() => api.patch('/workspace', f.values), { success: 'Workspace saved', onSuccess: () => qc.invalidateQueries(), onError: f.fromError });
   return (
     <AdminOnly>
       <Card title="Workspace">
-        <form className="max-w-md space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined); }}>
-          <Field label="Workspace name" htmlFor="ws-name" error={f.errors.name}><Input id="ws-name" value={f.values.name} onChange={(e) => f.set('name', e.target.value)} /></Field>
-          <Field label="Default currency" htmlFor="ws-cur" hint="Used for new records and in reports"><Select id="ws-cur" value={f.values.baseCurrency} onChange={(e) => f.set('baseCurrency', e.target.value)}>
+        <form {...f.bind} className="max-w-md space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined); }}>
+          <Field label="Workspace name" htmlFor="ws-name" error={f.errors.name} name="name"><Input id="ws-name" value={f.values.name} onChange={(e) => f.set('name', e.target.value)} /></Field>
+          <Field label="Default currency" htmlFor="ws-cur" hint="Used for new records and in reports" name="baseCurrency" error={f.errors.baseCurrency}><Select id="ws-cur" value={f.values.baseCurrency} onChange={(e) => f.set('baseCurrency', e.target.value)}>
             {['USD', 'EUR', 'GBP', 'KHR', 'THB', 'SGD', 'JPY', 'CNY', 'AUD', 'CAD'].map((c) => <option key={c}>{c}</option>)}</Select></Field>
           <div className="space-y-1">
             <Checkbox checked={f.values.useLeads} onChange={(v) => f.set('useLeads', v)} label={<span className="font-medium">Use leads</span>} />
             <p className="pl-6 text-xs text-muted">Qualify new inquiries as leads before creating deals. Turn off to work with deals and contacts only.</p>
           </div>
-          <Field label="Time zone" htmlFor="ws-tz" hint="Used for reminders and working hours" error={f.errors.timezone}>
+          <Field label="Time zone" htmlFor="ws-tz" hint="Used for reminders and working hours" error={f.errors.timezone} name="timezone">
             <Select id="ws-tz" value={f.values.timezone} onChange={(e) => f.set('timezone', e.target.value)}>
               {(zones.includes(f.values.timezone) ? zones : [f.values.timezone, ...zones]).map((z) => <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>)}
             </Select>

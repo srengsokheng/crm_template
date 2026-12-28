@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { productCreateSchema } from '@crm/shared';
 import { Package, Plus, Upload } from 'lucide-react';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
 import { money, plural } from '../../lib/format.ts';
@@ -13,7 +14,7 @@ import { DataTable, Pagination, type Column } from '../../components/ui/DataTabl
 import { BulkBar, ExportLink, FilterSelect, NoMatches, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
 import { RecordFilters } from '../records/RecordFilters.tsx';
 import { SavedViews } from '../records/SavedViews.tsx';
-import { clean, useForm } from '../records/form.tsx';
+import { check, clean, useForm } from '../records/form.tsx';
 
 interface Product { id: number; name: string; sku: string | null; categoryId: number | null; categoryName: string | null; unitPrice: string; currency: string; unit: string; taxRate: string | null; taxIncluded: boolean; isActive: boolean; description?: string | null }
 
@@ -62,32 +63,33 @@ function ProductForm({ product, onClose }: { product: Product | null; onClose: (
   const { data: me } = useMe();
   const { data: meta } = useMeta();
   const full = useQuery({ queryKey: ['product', product?.id], enabled: !!product, queryFn: () => api.get<Product & { usage: { deals: number; wonRevenue: string } }>(`/products/${product!.id}`) });
+  const payload = <T extends { unitPrice: string }>(x: T) => clean({ ...x, unitPrice: x.unitPrice.trim() || '0' });
   const f = useForm({
     name: product?.name ?? '', sku: product?.sku ?? '', categoryId: product?.categoryId ?? null as number | null, unitPrice: product?.unitPrice ?? '',
     currency: product?.currency ?? me?.workspace.baseCurrency ?? 'USD', unit: product?.unit ?? 'pcs', taxRate: product?.taxRate ?? '',
     taxIncluded: product?.taxIncluded ?? false, isActive: product?.isActive ?? true, description: product?.description ?? '',
-  });
+  }, (x) => check(productCreateSchema, payload(x)));
   const v = f.values;
   const save = useAction(() => {
-    const body = clean({ ...v, unitPrice: v.unitPrice || '0', taxRate: v.taxRate === '' ? null : Number(v.taxRate) });
+    const body = payload(v);
     return product ? api.patch(`/products/${product.id}`, body) : api.post('/products', body);
-  }, { success: product ? 'Product saved' : 'Product created', invalidate: [['products'], ['picker']], onSuccess: onClose, onError: (e) => { f.fromError(e); return false; } });
+  }, { success: product ? 'Product saved' : 'Product created', invalidate: [['products'], ['picker']], onSuccess: onClose, onError: f.fromError });
   return (
     <Drawer open onOpenChange={(o) => !o && onClose()} title={product ? 'Edit product' : 'New product'}
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={save.isPending} onClick={() => save.mutate(undefined)}>{product ? 'Save' : 'Create product'}</Button></>}>
-      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined); }}>
-        <Field label="Name" required htmlFor="p-name" error={f.errors.name}><Input id="p-name" autoFocus value={v.name} invalid={!!f.errors.name} onChange={(e) => f.set('name', e.target.value)} /></Field>
+      <form {...f.bind} className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined); }}>
+        <Field label="Name" required htmlFor="p-name" error={f.errors.name} name="name"><Input id="p-name" autoFocus value={v.name} onChange={(e) => f.set('name', e.target.value)} /></Field>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="SKU / code" htmlFor="p-sku" error={f.errors.sku}><Input id="p-sku" value={v.sku} onChange={(e) => f.set('sku', e.target.value)} /></Field>
-          <Field label="Category" htmlFor="p-cat"><Select id="p-cat" value={v.categoryId ?? ''} onChange={(e) => f.set('categoryId', e.target.value ? Number(e.target.value) : null)}>
+          <Field label="SKU / code" htmlFor="p-sku" error={f.errors.sku} name="sku"><Input id="p-sku" value={v.sku} onChange={(e) => f.set('sku', e.target.value)} /></Field>
+          <Field label="Category" htmlFor="p-cat" name="categoryId" error={f.errors.categoryId}><Select id="p-cat" value={v.categoryId ?? ''} onChange={(e) => f.set('categoryId', e.target.value ? Number(e.target.value) : null)}>
             <option value="">None</option>{(meta?.productCategories ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
-          <Field label="Unit price" htmlFor="p-price" error={f.errors.unitPrice}><Input id="p-price" inputMode="decimal" placeholder="0.00" value={v.unitPrice} invalid={!!f.errors.unitPrice} onChange={(e) => f.set('unitPrice', e.target.value)} /></Field>
-          <Field label="Currency" htmlFor="p-cur"><Select id="p-cur" value={v.currency} onChange={(e) => f.set('currency', e.target.value)}>{['USD', 'EUR', 'GBP', 'KHR', 'THB', 'SGD', 'JPY', 'CNY', 'AUD', 'CAD'].map((c) => <option key={c}>{c}</option>)}</Select></Field>
-          <Field label="Unit" htmlFor="p-unit"><Input id="p-unit" value={v.unit} onChange={(e) => f.set('unit', e.target.value)} /></Field>
-          <Field label="Tax rate %" htmlFor="p-tax" error={f.errors.taxRate}><Input id="p-tax" inputMode="decimal" value={v.taxRate} onChange={(e) => f.set('taxRate', e.target.value)} /></Field>
+          <Field label="Unit price" htmlFor="p-price" error={f.errors.unitPrice} name="unitPrice"><Input id="p-price" inputMode="decimal" placeholder="0.00" value={v.unitPrice} onChange={(e) => f.set('unitPrice', e.target.value)} /></Field>
+          <Field label="Currency" htmlFor="p-cur" name="currency" error={f.errors.currency}><Select id="p-cur" value={v.currency} onChange={(e) => f.set('currency', e.target.value)}>{['USD', 'EUR', 'GBP', 'KHR', 'THB', 'SGD', 'JPY', 'CNY', 'AUD', 'CAD'].map((c) => <option key={c}>{c}</option>)}</Select></Field>
+          <Field label="Unit" htmlFor="p-unit" name="unit" error={f.errors.unit}><Input id="p-unit" value={v.unit} onChange={(e) => f.set('unit', e.target.value)} /></Field>
+          <Field label="Tax rate %" htmlFor="p-tax" error={f.errors.taxRate} name="taxRate"><Input id="p-tax" inputMode="decimal" value={v.taxRate} onChange={(e) => f.set('taxRate', e.target.value)} /></Field>
         </div>
         <Checkbox checked={v.taxIncluded} onChange={(x) => f.set('taxIncluded', x)} label="Price includes tax" />
-        <Field label="Description" htmlFor="p-desc"><Textarea id="p-desc" value={v.description ?? ''} onChange={(e) => f.set('description', e.target.value)} /></Field>
+        <Field label="Description" htmlFor="p-desc" name="description" error={f.errors.description}><Textarea id="p-desc" value={v.description ?? ''} onChange={(e) => f.set('description', e.target.value)} /></Field>
         {product && <Checkbox checked={v.isActive} onChange={(x) => f.set('isActive', x)} label="Active (available for new deals)" />}
         {full.data && <p className="text-xs text-muted">Used in {plural(full.data.usage.deals, 'deal')} · {money(full.data.usage.wonRevenue, v.currency)} won revenue</p>}
         <button type="submit" className="hidden" />

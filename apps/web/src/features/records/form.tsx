@@ -1,26 +1,113 @@
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState, type FocusEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
 import { Link } from 'react-router';
-import { CUSTOMER_LANGUAGE_LABELS, CUSTOMER_LANGUAGES, type CustomerLanguage } from '@crm/shared';
+import { checkCustomValue, CUSTOMER_LANGUAGE_LABELS, CUSTOMER_LANGUAGES, fieldErrors, isEmptyValue, type CustomerLanguage } from '@crm/shared';
 import { api, ApiError, qsOf } from '../../lib/api.ts';
 import { fromLocalInput, toLocalInput } from '../../lib/format.ts';
 import { useDebounced, useDict, useMeta } from '../../lib/hooks.ts';
 import type { FieldDef, Method, Stage } from '../../lib/types.ts';
 import { Checkbox, IconButton, Input, Select, Textarea } from '../../components/ui/primitives.tsx';
 
-/** Tiny form state helper with server-side field errors. */
-export function useForm<T extends Record<string, unknown>>(initial: T) {
+type Errors = Record<string, string>;
+const isUnder = (key: string, path: string) => key === path || key.startsWith(`${path}.`);
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/** Empty rows aren't sent, so the server's "methods.0" is the first row that is filled in: name the row people see. */
+function inRows(fields: Errors, rows: unknown): Errors {
+  if (!Array.isArray(rows)) return fields;
+  const sent = (rows as Method[]).flatMap((m, i) => (m.value.trim() ? [i] : []));
+  return Object.fromEntries(Object.entries(fields).map(([k, x]) => [k.replace(/^methods\.(\d+)/, (_m, n: string) => `methods.${sent[Number(n)] ?? n}`), x]));
+}
+
+/** The paths that change when field `k` goes from `a` to `b`: one custom field or one row, not the whole list of them. */
+function changedPaths(k: string, a: unknown, b: unknown): string[] {
+  if (k === 'custom') { const x = (a ?? {}) as Record<string, unknown>, y = (b ?? {}) as Record<string, unknown>; return Object.keys(y).filter((c) => !same(x[c], y[c])).map((c) => `custom.${c}`); }
+  if (k === 'methods') return (b as Method[]).flatMap((m, i) => ((a as Method[]).includes(m) ? [] : [`methods.${i}`]));
+  return [k];
+}
+
+/**
+ * Form state with an error per field. Errors come from the server when it refuses the form, and from `rules` (see
+ * `check`) when somebody leaves a field they changed. Rules only inform: the server decides what can be saved.
+ * Put `{...f.bind}` on the form and give every Field its `name`.
+ */
+export function useForm<T extends Record<string, unknown>>(initial: T, rules?: (v: T) => Errors) {
   const [values, setValues] = useState<T>(initial);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Errors>({});
+  const [refused, setRefused] = useState(0);
+  const root = useRef<HTMLElement | null>(null);
+  const pressed = useRef(false);
+  const edited = useRef(new Set<string>());
+  const broken = (v: T) => inRows(rules?.(v) ?? {}, v.methods);
+  const now = useRef({ values, broken });
+  useEffect(() => { now.current = { values, broken }; });
+
   const set = <K extends keyof T>(k: K, v: T[K]) => {
     setValues((s) => ({ ...s, [k]: v }));
-    if (errors[k as string]) setErrors((e) => { const n = { ...e }; delete n[k as string]; return n; });
+    const paths = changedPaths(k as string, values[k], v);
+    for (const p of paths) edited.current.add(p);
+    setErrors((shown) => {
+      if (!Object.keys(shown).length) return shown;
+      // Typing takes a field's error away; so does solving it elsewhere (a last name, where a first or last name is needed).
+      const before = broken(values), after = broken({ ...values, [k]: v });
+      const old = k === 'methods' ? (values[k] as Method[]) : [], rows = k === 'methods' ? (v as Method[]) : [];
+      return Object.fromEntries(Object.entries(shown).flatMap(([key, message]) => {
+        const row = k === 'methods' ? /^methods\.(\d+)(.*)$/.exec(key) : null;
+        if (row) { const at = rows.indexOf(old[Number(row[1])]); return at < 0 ? [] : [[`methods.${at}${row[2]}`, message]]; }
+        return paths.some((p) => isUnder(key, p)) || (before[key] === message && after[key] !== message) ? [] : [[key, message]];
+      }));
+    });
   };
-  const fromError = (e: unknown) => {
-    if (e instanceof ApiError && e.fields) setErrors(e.fields);
+
+  const leave = (box: HTMLElement) => {
+    const path = box.dataset.field!, { values: v, broken: wrong } = now.current;
+    // Still in it (they only switched windows), or never touched: an empty field nobody has filled in yet is no mistake.
+    if (box.contains(document.activeElement) || !edited.current.has(path)) return;
+    const found = Object.entries(wrong(v)).filter(([key]) => isUnder(key, path));
+    if (found.length) setErrors((e) => ({ ...e, ...Object.fromEntries(found) }));
   };
-  return { values, set, setValues, errors, setErrors, fromError };
+  const bind = {
+    ref: (el: HTMLElement | null) => { root.current = el; },
+    onPointerDownCapture: () => { pressed.current = true; window.addEventListener('pointerup', () => { pressed.current = false; }, { once: true }); },
+    onBlur: (e: FocusEvent<HTMLElement>) => {
+      const box = e.target.closest<HTMLElement>('[data-field]');
+      if (!rules || !box || box.contains(e.relatedTarget)) return;
+      // A message moves what is below it: wait for the end of a click, or the button that was clicked is no longer there.
+      const check = () => window.setTimeout(() => leave(box));
+      if (pressed.current) window.addEventListener('pointerup', check, { once: true }); else check();
+    },
+  };
+
+  /** Shows what the server refused. True when all of it stands next to a field, so nothing else has to say it (no toast over the buttons). */
+  const fromError = (e: unknown): boolean => {
+    if (!(e instanceof ApiError) || !e.fields) return false;
+    const fields = inRows(e.fields, now.current.values.methods);
+    setErrors(fields);
+    setRefused((n) => n + 1);
+    const boxes = [...(root.current?.querySelectorAll<HTMLElement>('[data-field]') ?? [])];
+    return Object.keys(fields).length > 0 && Object.keys(fields).every((k) => boxes.some((b) => isUnder(k, b.dataset.field!)));
+  };
+  // Refused: go to the first field that is wrong.
+  useEffect(() => {
+    if (!refused || !root.current) return;
+    const box = [...root.current.querySelectorAll<HTMLElement>('[data-field]')].find((b) => Object.keys(errors).some((k) => isUnder(k, b.dataset.field!)));
+    (root.current.querySelector<HTMLElement>('[aria-invalid="true"]') ?? box?.querySelector<HTMLElement>('input, select, textarea, button'))?.focus();
+  }, [refused]); // eslint-disable-line react-hooks/exhaustive-deps -- only when refused, not while the errors go away
+  return { values, set, setValues, errors, setErrors, fromError, bind };
+}
+
+/** The rules for `useForm`: the shared schema on what would be sent, and the workspace's own fields. */
+export function check(schema: Parameters<typeof fieldErrors>[0], body: Record<string, unknown>, defs: FieldDef[] = [], required = (d: FieldDef) => d.required === 'always'): Errors {
+  const out = fieldErrors(schema, body);
+  const custom = (body.custom ?? {}) as Record<string, unknown>;
+  for (const d of defs) {
+    const v = custom[d.key];
+    if (isEmptyValue(v)) { if (required(d)) out[`custom.${d.key}`] = 'Required'; continue; }
+    const r = checkCustomValue(d, v);
+    if (!r.ok) out[`custom.${d.key}`] = r.message;
+  }
+  return out;
 }
 
 /**
@@ -54,16 +141,17 @@ const LABELS: Record<Method['kind'], string[]> = {
 export function MethodsEditor({ value, onChange, errors = {}, kinds = ['email', 'phone'] }: {
   value: Method[]; onChange: (v: Method[]) => void; errors?: Record<string, string>; kinds?: Method['kind'][];
 }) {
+  const id = useId();
   const update = (i: number, patch: Partial<Method>) => onChange(value.map((m, j) => (j === i ? { ...m, ...patch } : m)));
   return (
     <div className="space-y-2">
       {value.map((m, i) => (
-        <div key={i} className="space-y-1">
+        <div key={i} className="space-y-1" data-field={`methods.${i}`}>
           <div className="flex gap-2">
             <Select aria-label="Type" className="w-28 shrink-0" value={m.kind} onChange={(e) => update(i, { kind: e.target.value as Method['kind'], label: LABELS[e.target.value as Method['kind']][0] })}>
               {(['email', 'phone', 'website', 'messenger'] as const).map((k) => <option key={k} value={k}>{KIND_LABELS[k]}</option>)}
             </Select>
-            <Input aria-label={KIND_LABELS[m.kind]} value={m.value} invalid={!!errors[`methods.${i}.value`]}
+            <Input aria-label={KIND_LABELS[m.kind]} value={m.value} invalid={!!errors[`methods.${i}.value`]} aria-describedby={errors[`methods.${i}.value`] ? `${id}-${i}` : undefined}
               type={m.kind === 'email' ? 'email' : m.kind === 'phone' ? 'tel' : 'text'}
               placeholder={m.kind === 'email' ? 'name@company.com' : m.kind === 'phone' ? '+1 555 010 0199' : m.kind === 'website' ? 'https://' : '@handle'}
               onChange={(e) => update(i, { value: e.target.value })} />
@@ -72,7 +160,7 @@ export function MethodsEditor({ value, onChange, errors = {}, kinds = ['email', 
             </Select>
             <IconButton label="Remove" onClick={() => onChange(value.filter((_, j) => j !== i))}><Trash2 className="size-4" /></IconButton>
           </div>
-          {errors[`methods.${i}.value`] && <p className="text-xs text-rose-600">{errors[`methods.${i}.value`]}</p>}
+          {errors[`methods.${i}.value`] && <p id={`${id}-${i}`} className="text-xs text-rose-600" role="alert">{errors[`methods.${i}.value`]}</p>}
         </div>
       ))}
       <div className="flex flex-wrap gap-2">

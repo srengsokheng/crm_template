@@ -16,7 +16,7 @@ while making the product calm, obvious and fast for a first-time user.
 > | Record page tabs, "More fields (n)" (§3.4) | One page without tabs; phones and upright tablets have a *Details / Next steps & history* switch. Empty fields show "—" |
 > | Pipelines: drag to reorder, "Automations (3)" per stage (§3.6) | Up/down buttons; rules are only under Settings → Automation |
 > | Roles: Duplicate, member list (§3.8) | Built: "Copy" and "Who has it"; people get their role under Settings → Users & teams |
-> | Validate on blur (§5) | On save, with the message next to the field |
+> | Validate on blur (§5) | Built for the contact, company, lead, deal, activity, product, custom field and workspace forms, for fields that were changed; other dialogs check on save |
 > | Combobox, DatePicker, MoneyInput (§4) | `EntityPicker`, the browser's date fields, plain inputs |
 
 Design principles:

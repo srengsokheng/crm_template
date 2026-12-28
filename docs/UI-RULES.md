@@ -73,9 +73,14 @@ one-off in the feature.
 - A refused form says what is wrong in words: the server's message names the first field ("First name: Required", see
   `fieldLabel` in `apps/api/src/lib/validate.ts`), and `fields` has every field's exact name to mark the inputs with.
 - Validation comes from the shared zod schemas; show the API's `fields` errors next to the inputs, keep what the user
-  typed, and focus the first invalid field.
+  typed, and focus the first invalid field. `useForm(initial, rules)` does this: `<form {...f.bind}>`, a `name` on every
+  `Field`, `onError: f.fromError`, and `check(schema, payload, customFieldDefs)` as the rules.
+- A field somebody changed is checked when they leave it, never while typing and never when it was only passed through.
+  These checks inform; Save always asks the server. Plain words for limits come from `z.config` in
+  `packages/shared/src/schemas.ts`, those for a workspace's own fields from `checkCustomValue`.
 - The submit button is disabled while saving and shows progress ("Saving…"); Enter submits single-line forms.
-- Success: close the dialog/drawer and `toast.success`. Failure: keep it open and `toast.error(errorMessage(e))`.
+- Success: close the dialog/drawer and `toast.success`. Failure: keep it open and `toast.error(errorMessage(e))`, unless
+  every mistake is already shown next to its field (`fromError` says so).
 - Fields the user's role can't change are read-only (`useFieldLock`), hidden ones aren't rendered at all.
 - Destructive or irreversible actions: `ConfirmDialog` that says what happens and whether it can be undone.
 
