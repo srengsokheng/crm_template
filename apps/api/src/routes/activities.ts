@@ -8,6 +8,7 @@ import { badRequest, forbidden, notFound } from '../lib/errors.ts';
 import { ctxOf } from '../lib/http.ts';
 import { feedCursorColumn, feedQuery, feedResult, feedWhere, likeTerm, qs, runList } from '../lib/list.ts';
 import { assertOnRecord, pipelineAllowed, requireAny, scopeOf, scopeWhere } from '../lib/permissions.ts';
+import { recordFilters } from '../lib/recordFilters.ts';
 import { assertMembers, camel, camelAll } from '../lib/records.ts';
 import { redactChanges } from '../lib/fieldAccess.ts';
 import { parse } from '../lib/validate.ts';
@@ -128,6 +129,7 @@ export async function activityRoutes(app: FastifyInstance) {
         bucket === 'today' ? sql`a.due_at >= date_trunc('day', now()) AND a.due_at < date_trunc('day', now()) + interval '1 day'` : null,
         bucket === 'upcoming' ? sql`a.due_at >= date_trunc('day', now()) + interval '1 day'` : null,
         bucket === 'nodate' ? sql`a.due_at IS NULL` : null,
+        await recordFilters(ctx, 'activity', 'a', query.filter),
       ],
       search: (t) => sql`(a.subject ILIKE ${likeTerm(t)} OR a.description ILIKE ${likeTerm(t)})`,
       sorts: { dueAt: 'a.due_at', createdAt: 'a.created_at', completedAt: 'a.completed_at', subject: 'lower(a.subject)', priority: "array_position(ARRAY['high','normal','low'], a.priority)" },

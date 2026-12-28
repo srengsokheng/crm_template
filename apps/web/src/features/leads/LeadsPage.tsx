@@ -16,7 +16,7 @@ import { StageBadge } from '../../components/ui/StageBadge.tsx';
 import { useCreate } from '../../app/create.tsx';
 import { RecordFilters } from '../records/RecordFilters.tsx';
 import { SavedViews } from '../records/SavedViews.tsx';
-import { columnChoice, ExportLink, BulkBar, FilterSelect, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
+import { columnChoice, ExportLink, BulkBar, FilterSelect, NoMatches, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
 import { Board, BoardSkeleton, useBoardMore, type BoardCard, type BoardStat } from '../deals/Board.tsx';
 import { useStageMove } from '../deals/useStageMove.tsx';
 
@@ -26,6 +26,8 @@ interface LeadRow {
   status: string; stageId: number; stageName: string; stageColor: string; sourceName: string | null; ownerName: string | null; ownerId: number;
   email: string | null; phone: string | null; nextActivity: NextActivity | null; stageChangedAt: string; createdAt: string;
 }
+
+const NARROW = ['q', 'ownerId', 'sourceId', 'tier', 'filter'];
 
 export function LeadsPage() {
   const nav = useNavigate();
@@ -99,7 +101,7 @@ export function LeadsPage() {
           <BulkBar entityPath="leads" selected={selected} clear={() => setSelected(new Set())} canDelete={can('lead', 'delete')} canEdit={can('lead', 'edit')} />
           <DataTable columns={colChoice.visible} rows={list.data?.data ?? []} loading={list.isLoading} error={list.error ? errorMessage(list.error) : null} onRetry={() => list.refetch()}
             sort={lp.sort} onSort={(s) => lp.set({ sort: s })} href={(r) => `/leads/${r.id}`} selected={selected} onSelect={setSelected}
-            empty={<EmptyState icon={<Zap className="size-5" />} title="No open leads" description="New inquiries show up here. Converted and disqualified leads are hidden." />}
+            empty={lp.any(...NARROW) ? <NoMatches what="open leads" icon={<Zap className="size-5" />} lp={lp} keys={NARROW} /> : <EmptyState icon={<Zap className="size-5" />} title="No open leads" description="New inquiries show up here. Converted and disqualified leads are hidden." />}
             footer={<Pagination page={lp.page} pageSize={lp.pageSize} total={list.data?.total ?? 0} onPage={(p) => lp.set({ page: p }, false)} onPageSize={(n) => lp.set({ pageSize: n })} />} />
         </>
       )}

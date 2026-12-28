@@ -12,10 +12,12 @@ import { HeaderActions } from '../../components/ui/overlays.tsx';
 import { DataTable, Pagination, type Column } from '../../components/ui/DataTable.tsx';
 import { useCreate } from '../../app/create.tsx';
 import { SavedViews } from '../records/SavedViews.tsx';
-import { columnChoice, ExportLink, BulkBar, FilterSelect, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
+import { columnChoice, ExportLink, BulkBar, FilterSelect, NoMatches, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
 import { RecordFilters } from '../records/RecordFilters.tsx';
 
 interface Row { id: number; name: string; typeId: number | null; industryId: number | null; website: string | null; phone: string | null; ownerName: string | null; contactsCount: number; openDealsCount: number; createdAt: string }
+
+const NARROW = ['q', 'ownerId', 'typeId', 'industryId', 'filter'];
 
 export function CompaniesPage() {
   const nav = useNavigate();
@@ -60,8 +62,8 @@ export function CompaniesPage() {
       <BulkBar entityPath="companies" selected={selected} clear={() => setSelected(new Set())} canDelete={can('company', 'delete')} canEdit={can('company', 'edit')} />
       <DataTable columns={colChoice.visible} rows={q.data?.data ?? []} loading={q.isLoading} error={q.error ? errorMessage(q.error) : null} onRetry={() => q.refetch()}
         sort={lp.sort} onSort={(s) => lp.set({ sort: s })} href={(r) => `/companies/${r.id}`} selected={selected} onSelect={setSelected}
-        empty={<EmptyState icon={<Building2 className="size-5" />} title={lp.get('q') ? 'No companies match your search' : 'No companies yet'}
-          action={!lp.get('q') && can('company', 'create') ? <Button variant="primary" onClick={() => create.open('company')}>Add a company</Button> : undefined} />}
+        empty={lp.any(...NARROW) ? <NoMatches what="companies" icon={<Building2 className="size-5" />} lp={lp} keys={NARROW} /> : <EmptyState icon={<Building2 className="size-5" />} title="No companies yet"
+          action={can('company', 'create') ? <Button variant="primary" onClick={() => create.open('company')}>Add a company</Button> : undefined} />}
         footer={<Pagination page={lp.page} pageSize={lp.pageSize} total={q.data?.total ?? 0} onPage={(p) => lp.set({ page: p }, false)} onPageSize={(n) => lp.set({ pageSize: n })} />} />
     </div>
   );

@@ -17,12 +17,15 @@ import { DeleteButton } from '../../components/ui/overlays.tsx';
 import { Pagination } from '../../components/ui/DataTable.tsx';
 import { useCreate } from '../../app/create.tsx';
 import { ACTIVITY_ICON, deleteTexts } from '../records/Timeline.tsx';
-import { FilterSelect, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
+import { RecordFilters } from '../records/RecordFilters.tsx';
+import { FilterSelect, NoMatches, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
 
 const BUCKETS = [
   { value: 'overdue', label: 'Overdue' }, { value: 'today', label: 'Today' }, { value: 'upcoming', label: 'Upcoming' }, { value: 'nodate', label: 'No date' }, { value: 'done', label: 'Done' },
 ] as const;
 const PATH: Record<string, string> = { deal: 'deals', lead: 'leads', contact: 'contacts', company: 'companies' };
+
+const NARROW = ['q', 'kind', 'filter'];
 
 export function ActivitiesPage() {
   const can = useCan();
@@ -63,11 +66,12 @@ export function ActivitiesPage() {
           {(meta?.users ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
         </Select>
         <FilterSelect label="Type" value={lp.get('kind')} onChange={(v) => lp.set({ kind: v })} options={['task', 'call', 'meeting', 'email', 'deadline'].map((k) => ({ value: k, label: k[0].toUpperCase() + k.slice(1) }))} />
+        <RecordFilters entity="activity" value={lp.get('filter')} onChange={(v) => lp.set({ filter: v })} />
       </Toolbar>
       <Card padded={false}>
         {q.isLoading || !ready ? <div className="space-y-2 p-4">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-12" />)}</div>
           : q.error ? <ErrorState message={errorMessage(q.error)} onRetry={() => q.refetch()} />
-          : !q.data?.data.length ? <EmptyState icon={<ListTodo className="size-5" />} title={bucket === 'overdue' ? 'Nothing overdue' : bucket === 'done' ? 'Nothing completed yet' : 'Nothing here'} description={bucket === 'today' ? 'Plan your next steps from any deal or lead.' : undefined} />
+          : !q.data?.data.length ? lp.any(...NARROW) ? <NoMatches what="activities" icon={<ListTodo className="size-5" />} lp={lp} keys={NARROW} /> : <EmptyState icon={<ListTodo className="size-5" />} title={bucket === 'overdue' ? 'Nothing overdue' : bucket === 'done' ? 'Nothing completed yet' : 'Nothing here'} description={bucket === 'today' ? 'Plan your next steps from any deal or lead.' : undefined} />
           : (
             <ul className="divide-y divide-[var(--border)]">
               {q.data.data.map((a) => {

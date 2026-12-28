@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { formatFilters, parseFilters, periodDays, type RecordFilter } from '@crm/shared';
+import { FILTER_OPS, formatFilters, parseFilters, periodDays, RECORD_FILTERS, type FilterEntity, type RecordFilter } from '@crm/shared';
 import { pool } from '../src/db/pool.ts';
 import { getApp, inviteUser, signup, type Client } from './helpers.ts';
 
@@ -119,6 +119,103 @@ describe('filtering lists', () => {
     expect((await c.get(url('/deals', [f(key.Visit, 'period', 'this_year')]))).status).toBe(200);
     expect((await c.get(url('/deals', [f(key.Renewal, 'period', 'this_year')]))).status).toBe(200);
     await c.del(`/deals/${odd.id}`);
+  });
+});
+
+describe('filtering products, quotes & invoices, and activities', () => {
+  it('products', async () => {
+    const { c } = await signup();
+    const cat = await ok(c.post('/product-categories', { name: 'Arms' }));
+    await ok(c.post('/products', { name: 'X1', sku: 'ARM-1', unitPrice: '100', categoryId: cat.id, taxRate: 10, taxIncluded: true }));
+    await ok(c.post('/products', { name: 'X2', unitPrice: '9.50', currency: 'KHR', unit: 'hour' }));
+    await ok(c.post('/products', { name: 'X3', unitPrice: '2000', isActive: false, description: 'Heavy duty' }));
+    const names = async (...list: RecordFilter[]) => (await ok(c.get(url('/products', list)))).data.map((x: any) => x.name);
+    expect(await names(f('unitPrice', 'min', '50'))).toEqual(['X1', 'X3']);
+    expect(await names(f('unitPrice', 'max', '100'), f('currency', 'has', 'usd'))).toEqual(['X1']);
+    expect(await names(f('categoryId', 'any', String(cat.id)))).toEqual(['X1']);
+    expect(await names(f('categoryId', 'empty'))).toEqual(['X2', 'X3']);
+    expect(await names(f('sku', 'empty'))).toEqual(['X2', 'X3']);
+    expect(await names(f('taxIncluded', 'yes'))).toEqual(['X1']);
+    expect(await names(f('isActive', 'no'))).toEqual(['X3']);
+    expect(await names(f('taxRate', 'min', '5'))).toEqual(['X1']);
+    expect(await names(f('unit', 'has', 'hour'))).toEqual(['X2']);
+    expect(await names(f('description', 'has', 'heavy'), f('createdAt', 'period', 'today'))).toEqual(['X3']);
+    // Together with the list's own search, sort and total.
+    expect(await ok(c.get(url('/products', [f('unitPrice', 'min', '50')], '&q=X&sort=-unitPrice&pageSize=1')))).toMatchObject({ total: 2, data: [{ name: 'X3' }] });
+    // Products have no fields of their own: nothing to ask about.
+    for (const bad of [f('custom.x', 'has', 'y'), f('ownerId', 'any', 'me'), f('unitPrice', 'has', '1')]) expect((await c.get(url('/products', [bad]))).status).toBe(400);
+  });
+
+  it('quotes and invoices, only on deals the person may see', async () => {
+    const s = await signup(); const { c } = s;
+    const role = (await ok(c.get('/roles'))).data.find((r: any) => r.name === 'Sales rep');
+    await ok(c.patch(`/roles/${role.id}`, { grants: { ...role.grants, deal: { ...role.grants.deal, view: 'own' } } }));
+    const rep = await inviteUser(c, 'Sales rep');
+    const make = async (title: string, kind: string, price: string, ownerId: number, send = true) => {
+      const company = await ok(c.post('/companies', { name: `${title} Co` }));
+      const deal = await ok(c.post('/deals', { title, ownerId, companyId: company.id }));
+      await ok(c.put(`/deals/${deal.id}/line-items`, { items: [{ name: 'Item', unitPrice: price, quantity: 1, unit: 'pcs' }] }));
+      const doc = await ok(c.post(`/deals/${deal.id}/documents`, { kind }));
+      return send ? ok(c.post(`/documents/${doc.id}/status`, { status: 'sent' })) : doc;
+    };
+    const a = await make('Pepper', 'invoice', '1000', s.me.user.id);
+    await make('Rice', 'invoice', '50', rep.id);
+    await make('Salt', 'quote', '3000', rep.id);
+    await make('Tin', 'quote', '7', s.me.user.id, false);
+    await ok(c.post(`/documents/${a.id}/payments`, { amount: '900', paidOn: '2026-01-02' }));
+    await ok(c.post(`/documents/${a.id}/email`, { to: ['p@pepper.test'], subject: 'S', message: 'M' }));
+    const titles = async (list: RecordFilter[], who = c) => (await ok(who.get(url('/documents', list, '&sort=createdAt')))).data.map((d: any) => d.dealTitle);
+    expect(await titles([f('kind', 'any', 'invoice')])).toEqual(['Pepper', 'Rice']);
+    expect(await titles([f('status', 'any', 'draft', 'accepted')])).toEqual(['Tin']);
+    expect(await titles([f('total', 'min', '1000')])).toEqual(['Pepper', 'Salt']);
+    // What is still owed: 100 of 1000, and never anything on a quote.
+    expect(await titles([f('balance', 'min', '1')])).toEqual(['Pepper', 'Rice']);
+    expect(await titles([f('balance', 'min', '60')])).toEqual(['Pepper']);
+    expect(await titles([f('balance', 'empty')])).toEqual(['Salt', 'Tin']);
+    expect(await titles([f('billTo', 'has', 'rice co')])).toEqual(['Rice']);
+    expect(await titles([f('ownerId', 'any', 'me')])).toEqual(['Pepper', 'Tin']);
+    expect(await titles([f('ownerId', 'any', 'me')], rep.c)).toEqual(['Rice', 'Salt']);
+    expect(await titles([f('issueDate', 'empty')])).toEqual(['Tin']);
+    expect(await titles([f('dueDate', 'period', 'past')])).toEqual([]);
+    expect(await titles([f('emailedAt', 'period', 'today')])).toEqual(['Pepper']);
+    expect(await titles([f('kind', 'any', 'invoice'), f('emailedAt', 'empty')])).toEqual(['Rice']);
+    expect(await titles([f('viewedAt', 'filled')])).toEqual([]);
+    // A filter never shows more than the person's own scope.
+    expect(await titles([f('total', 'min', '1')], rep.c)).toEqual(['Rice', 'Salt']);
+    expect(await titles([f('ownerId', 'any', String(s.me.user.id))], rep.c)).toEqual([]);
+    // The money owed on top stays that of everything, not of the filter.
+    expect((await ok(c.get(url('/documents', [f('kind', 'any', 'quote')])))).totals.outstanding).toBe('150.00');
+  });
+
+  it('activities, inside the chosen tab and person', async () => {
+    const s = await signup(); const { c } = s;
+    const rep = await inviteUser(c, 'Sales rep');
+    const act = (subject: string, extra: Record<string, unknown> = {}, who = c) => ok(who.post('/activities', { kind: 'task', subject, dueAt: '2035-03-10T09:00:00.000Z', ...extra }));
+    await act('Call Sok', { kind: 'call', priority: 'high' });
+    await act('Visit', { kind: 'meeting', location: 'Riverside, Phnom Penh', dueAt: '2035-04-10T09:00:00.000Z' });
+    await act('From rep', { assigneeId: s.me.user.id }, rep.c);
+    const undated = await act('Someday', { dueAt: null });
+    const subjects = async (list: RecordFilter[], more = '&bucket=upcoming') => (await ok(c.get(url('/activities', list, more)))).data.map((x: any) => x.subject).sort();
+    expect(await subjects([])).toEqual(['Call Sok', 'From rep', 'Visit']);
+    expect(await subjects([f('kind', 'any', 'call', 'meeting')])).toEqual(['Call Sok', 'Visit']);
+    expect(await subjects([f('priority', 'any', 'high')])).toEqual(['Call Sok']);
+    expect(await subjects([f('location', 'has', 'phnom')])).toEqual(['Visit']);
+    expect(await subjects([f('dueAt', 'until', '2035-03-31')])).toEqual(['Call Sok', 'From rep']);
+    expect(await subjects([f('createdBy', 'any', String(rep.id))])).toEqual(['From rep']);
+    expect(await subjects([f('kind', 'any', 'task')], '&bucket=nodate')).toEqual(['Someday']);
+    await ok(c.patch(`/activities/${undated.id}`, { status: 'done' }));
+    expect(await subjects([f('completedAt', 'period', 'today')], '&bucket=done')).toEqual(['Someday']);
+    expect((await c.get(url('/activities', [f('subject', 'has', 'x')]))).status).toBe(400);
+  });
+
+  it('every field offered for every list is one the server knows', async () => {
+    const { c } = await signup();
+    const paths = { contact: '/contacts', company: '/companies', lead: '/leads', deal: '/deals', product: '/products', document: '/documents', activity: '/activities' };
+    const value: Record<string, string[]> = { has: ['x'], min: ['1'], max: ['1'], period: ['today'], from: ['2026-01-01'], until: ['2026-01-01'], any: ['1'] };
+    for (const [entity, path] of Object.entries(paths) as [FilterEntity, string][]) for (const field of RECORD_FILTERS[entity]) for (const op of FILTER_OPS[field.kind]) {
+      const r = await c.get(url(path, [f(field.key, op, ...(value[op] ?? []))]));
+      expect(r.status, `${entity} ${field.key} ${op}: ${JSON.stringify(r.body)}`).toBe(200);
+    }
   });
 });
 

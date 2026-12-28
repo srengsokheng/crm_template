@@ -24,7 +24,7 @@ function useFilterFields(entity: FilterEntity, pipelineId?: number): FilterField
     const ops = (kind: FilterKind, always?: boolean) => FILTER_OPS[kind].filter((o) => !always || (o !== 'filled' && o !== 'empty'));
     const own = RECORD_FILTERS[entity].map((f): FilterField => {
       const { choices: from } = f;
-      const choices = from === 'user' ? people : from === 'stage' ? stages
+      const choices = from === 'user' ? people : from === 'stage' ? stages : from === 'category' ? data.productCategories.map((x) => ({ value: String(x.id), label: x.name }))
         : !from ? [] : 'options' in from ? from.options.map(([value, label]) => ({ value, label }))
         : data.dictionaries.filter((d) => d.kind === from.dictionary).map((d) => ({ value: String(d.id), label: d.label, old: !d.isActive }));
       return { key: f.key, label: f.label, kind: f.kind, ops: ops(f.kind, f.always), choices, custom: false };
