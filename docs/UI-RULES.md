@@ -16,7 +16,8 @@ seb1n/awesome-ai-agent-skills, extended with the table, list, form and state rul
   page sections `space-y-4`, form fields `space-y-3`.
 - **Radius**: `--radius-control` (inputs, buttons) and `--radius-card` (cards, tables, dialogs). Nothing else.
 - **Numbers** right-aligned with `tabular` in tables; money only through `money()` from `lib/format.ts`; dates through
-  `date()`, `dateTime()`, `relative()`, never `toLocaleString()` in components.
+  `date()`, `dateTime()`, `relative()`, never `toLocaleString()` in components. Short dates (`dateTime()`, `dueLabel()`)
+  add the year when it isn't this year.
 
 ## 2. Components — use these, don't rebuild them
 

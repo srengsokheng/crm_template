@@ -87,7 +87,7 @@ export function ActivitiesPage() {
                     </button>
                     <div className="min-w-0 flex-1">
                       <div className={cn('flex flex-wrap items-center gap-1.5 text-sm font-medium wrap-anywhere', done && 'text-muted line-through')}>
-                        <Icon className="size-3.5 text-muted" />{a.subject}{a.priority === 'high' && !done && <Badge tone="red">High</Badge>}{a.booking && <Badge>Booked online</Badge>}
+                        <span className="min-w-0"><Icon className="mr-1.5 inline size-3.5 align-[-2px] text-muted" />{a.subject}</span>{a.priority === 'high' && !done && <Badge tone="red">High</Badge>}{a.booking && <Badge>Booked online</Badge>}
                       </div>
                       <div className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-muted">
                         <span className={cn(!done && due.tone === 'overdue' && 'font-medium text-rose-600', !done && due.tone === 'today' && 'font-medium text-amber-600')}>{done ? `Completed ${relative(a.completedAt)}` : a.dueAt ? dateTime(a.dueAt) : 'No due date'}</span>
