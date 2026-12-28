@@ -78,6 +78,9 @@ one-off in the feature.
 - A field somebody changed is checked when they leave it, never while typing and never when it was only passed through.
   These checks inform; Save always asks the server. Plain words for limits come from `z.config` in
   `packages/shared/src/schemas.ts`, those for a workspace's own fields from `checkCustomValue`.
+- A form for a new record asks for what is needed most of the time; seldom-used built-in fields go into `MoreFields`, which
+  names them, remembers being open, and opens for a mistake. Required fields and the workspace's own fields stay outside;
+  editing shows everything.
 - The submit button is disabled while saving and shows progress ("Saving…"); Enter submits single-line forms.
 - Success: close the dialog/drawer and `toast.success`. Failure: keep it open and `toast.error(errorMessage(e))`, unless
   every mistake is already shown next to its field (`fromError` says so).

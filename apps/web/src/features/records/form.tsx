@@ -1,11 +1,11 @@
-import { useEffect, useId, useRef, useState, type FocusEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { Link } from 'react-router';
 import { checkCustomValue, CUSTOMER_LANGUAGE_LABELS, CUSTOMER_LANGUAGES, fieldErrors, isEmptyValue, type CustomerLanguage } from '@crm/shared';
 import { api, ApiError, qsOf } from '../../lib/api.ts';
 import { fromLocalInput, toLocalInput } from '../../lib/format.ts';
-import { useDebounced, useDict, useMeta } from '../../lib/hooks.ts';
+import { useDebounced, useDict, useLocalStorage, useMeta } from '../../lib/hooks.ts';
 import type { FieldDef, Method, Stage } from '../../lib/types.ts';
 import { Checkbox, IconButton, Input, Select, Textarea } from '../../components/ui/primitives.tsx';
 
@@ -33,6 +33,7 @@ function changedPaths(k: string, a: unknown, b: unknown): string[] {
  * Put `{...f.bind}` on the form and give every Field its `name`.
  */
 export function useForm<T extends Record<string, unknown>>(initial: T, rules?: (v: T) => Errors) {
+  const [start] = useState<T>(initial);
   const [values, setValues] = useState<T>(initial);
   const [errors, setErrors] = useState<Errors>({});
   const [refused, setRefused] = useState(0);
@@ -94,7 +95,37 @@ export function useForm<T extends Record<string, unknown>>(initial: T, rules?: (
     const box = [...root.current.querySelectorAll<HTMLElement>('[data-field]')].find((b) => Object.keys(errors).some((k) => isUnder(k, b.dataset.field!)));
     (root.current.querySelector<HTMLElement>('[aria-invalid="true"]') ?? box?.querySelector<HTMLElement>('input, select, textarea, button'))?.focus();
   }, [refused]); // eslint-disable-line react-hooks/exhaustive-deps -- only when refused, not while the errors go away
-  return { values, set, setValues, errors, setErrors, fromError, bind };
+  const isChanged = (k: string) => !same(start[k], values[k]);
+  return { values, set, setValues, errors, setErrors, fromError, bind, isChanged };
+}
+
+/**
+ * The fields of a new record that are seldom needed, behind one line that names them. Whoever needs them opens it once:
+ * the browser remembers. It opens by itself for a field that is wrong. `all` (editing) = no line, every field shows.
+ * Required fields and the ones a workspace added itself don't belong in here.
+ */
+export function MoreFields({ of, form, fields, without, all, children }: {
+  of: string; form: Pick<ReturnType<typeof useForm>, 'errors' | 'isChanged'>; fields: Record<string, string>; without: (name: string) => boolean; all?: boolean; children: ReactNode;
+}) {
+  const id = useId();
+  const names = Object.keys(fields).filter((k) => !without(k));
+  const [kept, keep] = useLocalStorage(`more-fields-${of}`, false);
+  const [open, setOpen] = useState(kept);
+  if (!open && names.some((k) => form.errors[k])) setOpen(true);
+  if (all) return children;
+  if (!names.length) return null;
+  const changed = names.filter(form.isChanged).length;
+  return (
+    <div>
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => { setOpen(!open); keep(!open); }}
+        className="flex min-h-9 w-full items-center gap-1.5 rounded-[var(--radius-control)] pr-2 text-left text-[13px] hover:bg-[var(--surface-2)]">
+        <ChevronRight className={`size-4 shrink-0 transition-transform ${open ? 'rotate-90' : ''}`} />
+        <span className="shrink-0 font-medium">More fields</span>
+        {!open && <span className="min-w-0 truncate text-muted">{changed ? `${changed} filled in` : names.map((k) => fields[k]).join(', ')}</span>}
+      </button>
+      <div id={id} hidden={!open}><div className="space-y-4 pt-2">{children}</div></div>
+    </div>
+  );
 }
 
 /** The rules for `useForm`: the shared schema on what would be sent, and the workspace's own fields. */
@@ -148,7 +179,7 @@ export function MethodsEditor({ value, onChange, errors = {}, kinds = ['email', 
       {value.map((m, i) => (
         <div key={i} className="space-y-1" data-field={`methods.${i}`}>
           <div className="flex gap-2">
-            <Select aria-label="Type" className="w-28 shrink-0" value={m.kind} onChange={(e) => update(i, { kind: e.target.value as Method['kind'], label: LABELS[e.target.value as Method['kind']][0] })}>
+            <Select aria-label="Type" className="w-32 shrink-0" value={m.kind} onChange={(e) => update(i, { kind: e.target.value as Method['kind'], label: LABELS[e.target.value as Method['kind']][0] })}>
               {(['email', 'phone', 'website', 'messenger'] as const).map((k) => <option key={k} value={k}>{KIND_LABELS[k]}</option>)}
             </Select>
             <Input aria-label={KIND_LABELS[m.kind]} value={m.value} invalid={!!errors[`methods.${i}.value`]} aria-describedby={errors[`methods.${i}.value`] ? `${id}-${i}` : undefined}
