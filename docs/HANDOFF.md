@@ -28,7 +28,9 @@ The research behind every decision is in this folder:
 - Leads: board + list, stages, sources, disqualify with reason, **conversion** to contact/company/deal in one transaction
   with duplicate suggestions; open activities follow the lead.
 - Deals: multiple pipelines, Kanban drag-and-drop with optimistic updates and undo, won/lost drop zones and buttons,
-  lost reasons, reopen, list view with sum, line items with server-side money math (auto vs manual amount).
+  lost reasons, reopen, list view with sum, line items with server-side money math (auto vs manual amount). Every board
+  column, and the board as a whole, also shows the **weighted** sum: each amount × the deal's own probability (which
+  starts as its stage's), as on Home and in Reports. `GET /deals/board` returns it per stage and in `total` (open deals).
 - Activities (task/call/meeting/email/deadline) linked to several records, reminders → notifications, "My day", overdue.
 - **Customer timeline** (`GET /timeline/:type/:id`, `routes/timeline.ts`; "History" on contact, company, lead and deal
   pages): one stream, newest first, paged with a cursor, filters All / Chats / Notes / Activities / Changes. It merges

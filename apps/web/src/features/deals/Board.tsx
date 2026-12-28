@@ -42,7 +42,14 @@ export interface BoardCard {
   /** Small tag under the title (e.g. the lead score). */
   badge?: ReactNode;
 }
-export interface BoardStat { stageId: number; count: number; sum: string }
+export interface BoardStat { stageId: number; count: number; sum: string; /** Deals: each amount × its chance to win. */ weighted?: string }
+
+export const WEIGHTED_HINT = 'Each amount × the deal’s chance to win';
+/** "$3K weighted" next to a sum; nothing without a value to weigh. */
+function Weighted({ stat, currency, compact, before, className }: { stat?: BoardStat; currency: string; compact?: boolean; before?: string; className?: string }) {
+  if (stat?.weighted === undefined || !Number(stat.sum)) return null;
+  return <>{before}<span className={className} title={WEIGHTED_HINT}>{money(stat.weighted, currency, { compact })} weighted</span></>;
+}
 
 /** Cards per column at first, per "Show more" click, and the most one column shows (the API caps it too). */
 export const BOARD_PAGE = 50;
@@ -109,7 +116,7 @@ function PhoneBoard({ stages, cards, stats, currency, onMove, onQuickAdd, closed
       <section aria-label={`${stage.name} stage`} className="pt-3">
         <div className="mb-3 flex min-h-9 items-center gap-2 text-[13px] text-muted">
           <span className={cn('h-4 w-1 shrink-0 rounded-full', STAGE_SOLID[stage.color] ?? 'bg-slate-400')} />
-          <span className="min-w-0 flex-1 truncate tabular">{money(stat(stage)?.sum ?? 0, currency)}{stage.probability != null && ` · ${stage.probability}%`}</span>
+          <span className="min-w-0 flex-1 tabular">{money(stat(stage)?.sum ?? 0, currency)}{stage.probability != null && ` · ${stage.probability}%`}<Weighted stat={stat(stage)} currency={currency} before=" · " className="whitespace-nowrap" /></span>
           {onQuickAdd && <Button icon={<Plus className="size-4" />} onClick={() => { onShowStage(stage.id); onQuickAdd(stage); }}>Add</Button>}
         </div>
         <div className="flex flex-col gap-2">
@@ -187,7 +194,7 @@ function WideBoard({ stages, cards, stats, currency, onMove, onQuickAdd, closedZ
             const st = stats.find((x) => x.stageId === s.id);
             const list = cards.filter((c) => c.stageId === s.id);
             return (
-              <Column key={s.id} stage={s} count={st?.count ?? 0} sum={money(st?.sum ?? 0, currency, { compact: true })} onQuickAdd={onQuickAdd}>
+              <Column key={s.id} stage={s} count={st?.count ?? 0} sum={money(st?.sum ?? 0, currency, { compact: true })} weighted={<Weighted stat={st} currency={currency} compact className="truncate" />} onQuickAdd={onQuickAdd}>
                 {list.map((c) => <DraggableCard key={c.id} card={c} disabled={!canDrag(c)} />)}
                 <MoreCards stage={s} count={st?.count ?? 0} shown={list.length} onLoadMore={onLoadMore} loadingStage={loadingStage} />
                 {!list.length && <p className="py-6 text-center text-xs text-muted">Drop here</p>}
@@ -207,7 +214,7 @@ function WideBoard({ stages, cards, stats, currency, onMove, onQuickAdd, closedZ
   );
 }
 
-function Column({ stage, count, sum, children, onQuickAdd }: { stage: Stage; count: number; sum: string; children: ReactNode; onQuickAdd?: (s: Stage) => void }) {
+function Column({ stage, count, sum, weighted, children, onQuickAdd }: { stage: Stage; count: number; sum: string; weighted: ReactNode; children: ReactNode; onQuickAdd?: (s: Stage) => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: `stage-${stage.id}` });
   return (
     <section ref={setNodeRef} aria-label={`${stage.name} stage`}
@@ -218,7 +225,7 @@ function Column({ stage, count, sum, children, onQuickAdd }: { stage: Stage; cou
           <h2 className="truncate text-[13px] font-semibold">{stage.name}</h2>
           <span className="rounded-full bg-[var(--surface)] px-1.5 text-xs font-medium text-muted">{count}</span>
         </div>
-        <div className="mt-0.5 text-xs text-muted tabular">{sum}{stage.probability != null && <span> · {stage.probability}%</span>}</div>
+        <div className="mt-0.5 flex justify-between gap-2 text-xs text-muted tabular"><span className="shrink-0">{sum}{stage.probability != null && <span> · {stage.probability}%</span>}</span>{weighted}</div>
       </header>
       {onQuickAdd && (
         <button type="button" onClick={() => onQuickAdd(stage)} className="mx-3 mb-2 inline-flex items-center justify-center gap-1 rounded-md border border-dashed border-base py-1.5 text-xs font-medium text-muted hover:bg-[var(--surface)] hover:text-[var(--text)]">

@@ -32,7 +32,7 @@ test('deals on a phone: one stage at a time, move without dragging, back returns
   await expect(tab(page, 'Qualified')).toHaveAttribute('aria-selected', 'true');
   await expect(tab(page, 'Qualified')).toContainText('2');
   await expect(stage(page, 'Qualified').getByRole('article')).toHaveCount(2);
-  await expect(stage(page, 'Qualified')).toContainText('$2,000');
+  await expect(stage(page, 'Qualified')).toContainText('$2,000 · 25% · $500 weighted');
   expect(await page.evaluate(() => { const el = document.querySelector('main')!; return el.scrollWidth - el.clientWidth; })).toBe(0);
 
   // Move one on: it leaves this stage, the counts follow, and Undo brings it back.

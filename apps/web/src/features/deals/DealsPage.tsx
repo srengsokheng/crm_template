@@ -15,7 +15,7 @@ import { useCreate } from '../../app/create.tsx';
 import { RecordFilters } from '../records/RecordFilters.tsx';
 import { SavedViews } from '../records/SavedViews.tsx';
 import { columnChoice, ExportLink, BulkBar, FilterSelect, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
-import { Board, BoardSkeleton, useBoardMore, type BoardCard, type BoardStat } from './Board.tsx';
+import { Board, BoardSkeleton, useBoardMore, WEIGHTED_HINT, type BoardCard, type BoardStat } from './Board.tsx';
 import { useStageMove } from './useStageMove.tsx';
 
 interface DealRow {
@@ -43,14 +43,14 @@ export function DealsPage() {
   const boardKey = ['deals-board', filters];
   const board = useQuery({
     queryKey: boardKey, enabled: view === 'board' && !!pipelineId, placeholderData: keepPreviousData,
-    queryFn: () => api.get<{ stats: BoardStat[]; deals: DealRow[] }>(`/deals/board${qsOf(filters)}`),
+    queryFn: () => api.get<{ stats: BoardStat[]; total: { sum: string; weighted: string }; deals: DealRow[] }>(`/deals/board${qsOf(filters)}`),
   });
   const list = useQuery({
     queryKey: ['deals', { ...lp.params, pipelineId }], enabled: view === 'list', placeholderData: keepPreviousData,
     queryFn: () => api.get<ListResponse<DealRow>>(`/deals${qsOf({ ...lp.params, pipelineId })}`),
   });
   const mover = useStageMove('deal', {
-    onOptimistic: (id, stageId) => qc.setQueryData<{ stats: BoardStat[]; deals: DealRow[] }>(boardKey, (old) => old && ({
+    onOptimistic: (id, stageId) => qc.setQueryData<NonNullable<typeof board.data>>(boardKey, (old) => old && ({
       ...old, deals: old.deals.map((d) => (d.id === id ? { ...d, stageId } : d)).filter((d) => pipeline?.stages.find((s) => s.id === d.stageId)?.kind === 'open'),
     })),
   });
@@ -85,6 +85,10 @@ export function DealsPage() {
       <Toolbar right={<>
         {view === 'list' && colChoice.picker}
         {view === 'list' && list.data?.aggregates && <span className="text-[13px] text-muted">Total <span className="font-semibold text-[var(--text)] tabular">{money(list.data.aggregates.amountSum, currency)}</span></span>}
+        {view === 'board' && !!Number(board.data?.total.sum) && (
+          <span className="text-[13px] text-muted">Total <span className="font-semibold text-[var(--text)] tabular">{money(board.data!.total.sum, currency)}</span>
+            <span className="tabular" title={WEIGHTED_HINT}> · {money(board.data!.total.weighted, currency)} weighted</span></span>
+        )}
         {can('deal', 'export') && <ExportLink path="/deals" params={lp.params} />}
       </>}>
         {pipelines.length > 1 && (

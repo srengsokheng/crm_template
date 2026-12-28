@@ -11,7 +11,7 @@ while making the product calm, obvious and fast for a first-time user.
 > | Keys `N`, `E` and `/` (§5) | Built, with an off switch under Your account. `⌘K` / `Ctrl+K` opens search, `Esc` closes dialogs, arrow keys move between tabs and in pickers, and cards move with `Space` and the arrows |
 > | Sidebar (§2) | Also has Inbox, Broadcasts, Calendar and Invoices; no workspace switcher. Phone tabs: Home, Activities, Deals, Contacts, More |
 > | Phones: *Details / Timeline* switch (§3.4, P17) | Record pages put the cards below each other. The stage selector + list (§3.2) is built |
-> | Weighted sum when hovering a column (§3.2) | The column shows the stage's probability; the weighted total is on Home and in Reports |
+> | Weighted sum when hovering a column (§3.2) | Always shown, in the column header and as a total for the board (no hovering, so it works on touch screens) |
 > | Bulk actions Assign, Edit field, Export (§3.3) | Change owner, Edit field and Delete; Export downloads the whole filtered list |
 > | Record page tabs, "More fields (n)" (§3.4) | One page without tabs; phones and upright tablets have a *Details / Next steps & history* switch. Empty fields show "—" |
 > | Pipelines: drag to reorder, "Automations (3)" per stage (§3.6) | Up/down buttons; rules are only under Settings → Automation |

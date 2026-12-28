@@ -13,11 +13,15 @@ test('kanban: drag between stages, required-field prompt, lost reason, undo', as
   const col = (n: string) => page.getByRole('region', { name: `${n} stage` });
   await expect(col('New').getByText('Drag me')).toBeVisible();
   await expect(col('New')).toContainText('$1.2K');
+  // What the deals are worth, each by its chance to win: per stage, and for the whole board.
+  await expect(col('New')).toContainText('$120 weighted');
+  await expect(page.getByText('Total $2,000 · $320 weighted')).toBeVisible();
 
   // New → Qualified
   await drag(page, col('New').getByText('Drag me'), col('Qualified'));
   await expect(page.getByText('Moved to Qualified: Drag me')).toBeVisible();
   await expect(col('Qualified').getByText('Drag me')).toBeVisible();
+  await expect(col('Qualified')).toContainText('$500 weighted');
 
   // Qualified → Proposal needs the Segment field
   await drag(page, col('Qualified').getByText('Drag me'), col('Proposal'));
