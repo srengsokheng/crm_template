@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { api, signUp } from './helpers.ts';
 
@@ -132,4 +133,22 @@ test('settings forms check as well', async ({ page }) => {
   await name.fill('x'.repeat(101));
   await page.getByLabel('Default currency').focus();
   await expect(name).toHaveAccessibleDescription('At most 100 characters');
+});
+
+test('pop-up messages are readable in light and dark', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await signUp(page);
+  await page.route('**/api/v1/companies', (r) => (r.request().postDataJSON()?.name === 'Refused' ? r.fulfill({ status: 409, json: { error: { code: 'CONFLICT', message: 'Somebody was faster' } } }) : r.continue()));
+  for (const colorScheme of ['light', 'dark'] as const) for (const [name, says] of [['Acme', 'Company created'], ['Refused', 'Somebody was faster']]) {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    await page.goto('/companies');
+    await page.getByRole('button', { name: 'New company' }).first().click();
+    await page.getByLabel('Company name').fill(name);
+    await page.getByRole('button', { name: 'Create company' }).click();
+    const toast = page.locator('[data-sonner-toast]').filter({ hasText: says });
+    await expect(toast).toHaveCSS('opacity', '1');
+    const r = await new AxeBuilder({ page }).include('[data-sonner-toast]').withRules(['color-contrast']).analyze();
+    expect(r.passes.length, `${colorScheme}: ${says}`).toBe(1);
+    expect(r.violations.flatMap((v) => v.nodes.map((n) => n.any[0]?.data?.contrastRatio)), `${colorScheme}: ${says}`).toEqual([]);
+  }
 });
