@@ -33,6 +33,7 @@ into `main`.
 - ~~Filter lists by custom fields~~ — done: **Filter** on Deals, Leads, Contacts and Companies, for built-in and custom fields, and on Products, Invoices and Activities; also on boards, in saved views and exports (`filter=`).
 - ~~Column picker per list~~ — done: **Columns** on Deals, Leads, Contacts and Companies lists; kept in the URL (`cols=`), so saved views and links keep it.
 - ~~Saved views on every list~~ — done: also on Products, Quotes & invoices and Activities (where a view keeps the open tab).
+- ~~Export on every list~~ — done: also Products (a price list to change and import again), Quotes & invoices and Activities.
 
 ## 3. Missing features
 

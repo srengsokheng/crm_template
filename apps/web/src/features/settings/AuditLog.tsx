@@ -20,7 +20,7 @@ const TYPE_LABEL: Record<string, string> = { export: 'Export', deal: 'Deal', lea
 const PATH: Record<string, (id: number) => string> = {
   deal: (id) => `/deals/${id}`, lead: (id) => `/leads/${id}`, contact: (id) => `/contacts/${id}`, company: (id) => `/companies/${id}`, import: (id) => `/imports/${id}`,
 };
-const EXPORT_NOUN: Record<string, string> = { contact: 'contacts', company: 'companies', lead: 'leads', deal: 'deals' };
+const EXPORT_NOUN: Record<string, string> = { contact: 'contacts', company: 'companies', lead: 'leads', deal: 'deals', product: 'products', document: 'quotes and invoices', activity: 'activities' };
 const ACTION_LABEL = (a: string) => a.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
 export function AuditLog() {

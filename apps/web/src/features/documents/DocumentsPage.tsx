@@ -2,12 +2,13 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { FileText, X } from 'lucide-react';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
 import { money, personName } from '../../lib/format.ts';
+import { useCan } from '../../lib/hooks.ts';
 import { Card, EmptyState, PageHeader, Segmented } from '../../components/ui/primitives.tsx';
 import { RecurringList } from './Recurring.tsx';
 import { DataTable, Pagination, type Column } from '../../components/ui/DataTable.tsx';
 import { RecordFilters } from '../records/RecordFilters.tsx';
 import { SavedViews } from '../records/SavedViews.tsx';
-import { FilterSelect, NoMatches, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
+import { ExportLink, FilterSelect, NoMatches, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
 import { dateOnly, DocStatus, docTitle, type DocKind } from './common.tsx';
 
 interface Row {
@@ -31,6 +32,7 @@ const NARROW = ['q', 'filter', 'companyId', 'contactId'];
 
 /** Every quote and invoice the user can see (through their deals), with money still owed. */
 export function DocumentsPage() {
+  const can = useCan();
   const lp = useListParams({ sort: '-createdAt' });
   const view = VIEWS[lp.get('view')] ? lp.get('view') : 'all';
   const params = { ...lp.params, view: undefined, ...VIEWS[view].params };
@@ -80,6 +82,7 @@ export function DocumentsPage() {
       <Toolbar right={<>
         <div className="max-sm:hidden"><Segmented size="sm" value={view} onChange={show} options={Object.entries(VIEWS).map(([value, v]) => ({ value, label: v.label }))} /></div>
         <div className="sm:hidden"><FilterSelect label="Show" value={view === 'all' ? '' : view} onChange={show} options={Object.entries(VIEWS).filter(([value]) => value !== 'all').map(([value, v]) => ({ value, label: v.label }))} /></div>
+        {view !== 'recurring' && can('deal', 'export') && <ExportLink path="/documents" params={params} />}
       </>}>
         {view !== 'recurring' && <SearchBox value={lp.get('q')} onChange={(v) => lp.set({ q: v })} placeholder="Search number, customer or deal" />}
         {view !== 'recurring' && <RecordFilters entity="document" value={lp.get('filter')} onChange={(v) => lp.set({ filter: v })} />}

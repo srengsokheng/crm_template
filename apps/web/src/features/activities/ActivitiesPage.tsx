@@ -19,7 +19,7 @@ import { useCreate } from '../../app/create.tsx';
 import { ACTIVITY_ICON, deleteTexts } from '../records/Timeline.tsx';
 import { RecordFilters } from '../records/RecordFilters.tsx';
 import { SavedViews } from '../records/SavedViews.tsx';
-import { FilterSelect, NoMatches, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
+import { ExportLink, FilterSelect, NoMatches, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
 
 const BUCKETS = [
   { value: 'overdue', label: 'Overdue' }, { value: 'today', label: 'Today' }, { value: 'upcoming', label: 'Upcoming' }, { value: 'nodate', label: 'No date' }, { value: 'done', label: 'Done' },
@@ -61,7 +61,7 @@ export function ActivitiesPage() {
         items={BUCKETS.map((b) => ({ value: b.value, label: b.label,
           badge: b.value !== 'done' && counts.data && counts.data[b.value] > 0 ? <span className={cn('rounded-full px-1.5 text-[11px]', b.value === 'overdue' ? 'bg-rose-500 text-white' : 'bg-[var(--surface-2)]')}>{counts.data[b.value]}</span> : undefined }))} />
       <SavedViews entity="activity" tab={{ bucket }} all="My activities" />
-      <Toolbar>
+      <Toolbar right={can('activity', 'export') && <ExportLink path="/activities" params={params} />}>
         <SearchBox value={lp.get('q')} onChange={(v) => lp.set({ q: v })} placeholder="Search activities" />
         <Select aria-label="Assigned to" className="w-auto min-w-40" value={lp.get('assigneeId') || 'me'} onChange={(e) => lp.set({ assigneeId: e.target.value === 'me' ? null : e.target.value })}>
           <option value="me">Assigned to me</option><option value="all">Everyone I can see</option>

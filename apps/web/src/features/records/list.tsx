@@ -63,7 +63,7 @@ export function FilterSelect({ label, value, onChange, options }: { label: strin
 }
 
 /** Download the list as CSV with the current filters, search and sort. */
-export function ExportLink({ path, params }: { path: string; params: Record<string, string> }) {
+export function ExportLink({ path, params }: { path: string; params: Record<string, string | undefined> }) {
   const { page: _p, pageSize: _s, ...rest } = params;
   void _p; void _s;
   return (
