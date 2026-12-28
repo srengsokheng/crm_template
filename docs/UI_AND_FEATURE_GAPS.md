@@ -53,6 +53,7 @@ into `main`.
 | ~~P1~~ | ~~**What a customer owes**~~ — done: balance per currency and unpaid invoices on company and contact pages, and a statement of account (PDF) to preview, download or email |
 | ~~P1~~ | ~~**Language per customer**~~ — done: English, Khmer or both on a contact or company; their documents, emails and pages follow it, everyone else gets the workspace's; see “A customer’s own language” in `docs/HANDOFF.md` |
 | ~~P1~~ | ~~**Calendars that block bookings**~~ — done: people add their Google, Outlook or Apple calendar in Settings → Your account and can't be booked while they are busy there; see “Calendars that block bookings” in `docs/HANDOFF.md` |
+| ~~P2~~ | ~~**Weighted totals on the deal board**~~ — done: per stage and for the whole board, each amount by its chance to win |
 
 ## How to verify UI work
 

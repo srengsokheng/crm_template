@@ -235,7 +235,10 @@ export async function dealRoutes(app: FastifyInstance) {
     return { ...r, data: camelAll(r.data as Record<string, unknown>[]) };
   });
 
-  /** Kanban board for one pipeline: every stage with count, sum and the first N cards. */
+  /**
+   * Kanban board for one pipeline: every stage with count, sum, weighted sum (each amount × the deal's probability) and
+   * the first N cards, and both sums of all open deals.
+   */
   app.get('/deals/board', async (req) => {
     const ctx = ctxOf(req);
     requireAny(ctx, 'deal', 'view');
@@ -243,13 +246,15 @@ export async function dealRoutes(app: FastifyInstance) {
     const pipelineId = qs.id(query.pipelineId) ?? (await resolvePipelineStage(pool, ctx, 'deal')).pipeline_id;
     const { limit, stageIds, limits } = boardLimits(query);
     const where = [...dealFilters(ctx, { ...query, pipelineId: String(pipelineId) }), await recordFilters(ctx, 'deal', 'd', query.filter), query.q ? dealSearch(query.q) : null].filter(Boolean);
-    const stats = await q<{ stage_id: number; count: number; sum: string }>(sql`SELECT d.stage_id, count(*)::int AS count, coalesce(sum(${dealInBase(ctx)}),0)::text AS sum
+    const sums = sql`coalesce(sum(${dealInBase(ctx)}), 0)::text AS sum, coalesce(sum(${dealInBase(ctx)} * coalesce(d.probability, 0) / 100.0), 0)::numeric(18,2)::text AS weighted`;
+    const stats = await q<{ stage_id: number; count: number; sum: string; weighted: string }>(sql`SELECT d.stage_id, count(*)::int AS count, ${sums}
       FROM ${DEAL_FROM} WHERE ${and(where)} GROUP BY d.stage_id`);
+    const total = await q1<{ sum: string; weighted: string }>(sql`SELECT ${sums} FROM ${DEAL_FROM} WHERE ${and([...where, sql`d.status = 'open'`])}`);
     const rows = await q(sql`SELECT * FROM (
         SELECT ${DEAL_SELECT}, row_number() OVER (PARTITION BY d.stage_id ORDER BY d.stage_changed_at DESC, d.id DESC) AS rn
         FROM ${DEAL_FROM} WHERE ${and(where)}) x
       WHERE rn <= coalesce((SELECT m.lim FROM unnest(${stageIds}::bigint[], ${limits}::int[]) AS m(sid, lim) WHERE m.sid = x.stage_id), ${limit})`);
-    return { pipelineId, stats: camelAll(stats), deals: camelAll(rows) };
+    return { pipelineId, stats: camelAll(stats), total, deals: camelAll(rows) };
   });
 
   app.get<IdParams>('/deals/:id', async (req) => {
