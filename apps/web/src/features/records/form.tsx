@@ -79,14 +79,18 @@ export function useForm<T extends Record<string, unknown>>(initial: T, rules?: (
     },
   };
 
-  /** Shows what the server refused. True when all of it stands next to a field, so nothing else has to say it (no toast over the buttons). */
+  /**
+   * Shows what the server refused. True when the fields say all of it, so no toast has to cover the buttons: every one
+   * of them is on the form, and the message is only their own words ("Title: Required") and no further advice.
+   */
   const fromError = (e: unknown): boolean => {
     if (!(e instanceof ApiError) || !e.fields) return false;
     const fields = inRows(e.fields, now.current.values.methods);
     setErrors(fields);
     setRefused((n) => n + 1);
     const boxes = [...(root.current?.querySelectorAll<HTMLElement>('[data-field]') ?? [])];
-    return Object.keys(fields).length > 0 && Object.keys(fields).every((k) => boxes.some((b) => isUnder(k, b.dataset.field!)));
+    const repeats = e.code === 'REQUIRED_FIELDS' || Object.values(fields).some((m) => e.message === m || e.message.endsWith(`: ${m}`));
+    return repeats && Object.keys(fields).every((k) => boxes.some((b) => isUnder(k, b.dataset.field!)));
   };
   // Refused: go to the first field that is wrong.
   useEffect(() => {

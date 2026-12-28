@@ -80,7 +80,7 @@ one-off in the feature.
   `packages/shared/src/schemas.ts`, those for a workspace's own fields from `checkCustomValue`.
 - The submit button is disabled while saving and shows progress ("Saving…"); Enter submits single-line forms.
 - Success: close the dialog/drawer and `toast.success`. Failure: keep it open and `toast.error(errorMessage(e))`, unless
-  every mistake is already shown next to its field (`fromError` says so).
+  the fields already say all of it (`fromError` returns true then).
 - Fields the user's role can't change are read-only (`useFieldLock`), hidden ones aren't rendered at all.
 - Destructive or irreversible actions: `ConfirmDialog` that says what happens and whether it can be undone.
 
