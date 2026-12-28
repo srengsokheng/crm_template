@@ -117,12 +117,14 @@ The research behind every decision is in this folder:
   of invoices waiting for money (never of quotes), and the totals above the list stay those of everything. On activities the
   filters work inside the open tab and the chosen person. Amounts are compared as they are, whatever the currency: add a
   condition on Currency when a list has several.
-- **Saved views** on the contacts, companies, leads and deals lists: a bar of chips above the filters ("All" + views).
+- **Saved views** on the contacts, companies, leads, deals, products, quotes & invoices and activities lists: a bar of chips
+  above the filters ("All" + views; on activities "My activities", and a view also keeps the open tab).
   A view stores the list's URL filters (search, owner, type/stage/source, sort, board/list — never the page). "Save view"
   appears when the filters don't match a view; the active view's menu renames or deletes it; "Update a view" overwrites
   one with the current filters. Personal views are private (even from admins); shared views (`owner_id` NULL) are visible
   to everyone and only admins create/change them. Max 50 personal views per list. Views only store filters — what a
-  person sees is still limited by their role. API: `GET/POST /views`, `PATCH/DELETE /views/:id` (migration 0007).
+  person sees is still limited by their role, and who can't open a list doesn't get its views (quotes and invoices follow
+  the right to see deals). API: `GET/POST /views`, `PATCH/DELETE /views/:id` (migrations 0007, 0061).
 
 - **Find duplicates** (`/duplicates/contact|company`, "Find duplicates" on the Contacts and Companies lists): every pair
   of records that share an email, phone, website (normalised) or exactly the same name, strongest matches first (max

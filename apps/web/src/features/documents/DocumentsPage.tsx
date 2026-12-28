@@ -6,6 +6,7 @@ import { Card, EmptyState, PageHeader, Segmented } from '../../components/ui/pri
 import { RecurringList } from './Recurring.tsx';
 import { DataTable, Pagination, type Column } from '../../components/ui/DataTable.tsx';
 import { RecordFilters } from '../records/RecordFilters.tsx';
+import { SavedViews } from '../records/SavedViews.tsx';
 import { FilterSelect, NoMatches, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
 import { dateOnly, DocStatus, docTitle, type DocKind } from './common.tsx';
 
@@ -74,6 +75,7 @@ export function DocumentsPage() {
           Amounts in {t.missingRates.join(', ')} aren’t in these totals yet — add an exchange rate in Settings → Currencies.
         </p>
       )}
+      <SavedViews entity="document" />
       {/* Phones: the seven tabs don't fit next to each other. */}
       <Toolbar right={<>
         <div className="max-sm:hidden"><Segmented size="sm" value={view} onChange={show} options={Object.entries(VIEWS).map(([value, v]) => ({ value, label: v.label }))} /></div>

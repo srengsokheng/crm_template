@@ -12,6 +12,7 @@ import { Drawer } from '../../components/ui/overlays.tsx';
 import { DataTable, Pagination, type Column } from '../../components/ui/DataTable.tsx';
 import { BulkBar, FilterSelect, NoMatches, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
 import { RecordFilters } from '../records/RecordFilters.tsx';
+import { SavedViews } from '../records/SavedViews.tsx';
 import { clean, useForm } from '../records/form.tsx';
 
 interface Product { id: number; name: string; sku: string | null; categoryId: number | null; categoryName: string | null; unitPrice: string; currency: string; unit: string; taxRate: string | null; taxIncluded: boolean; isActive: boolean; description?: string | null }
@@ -40,6 +41,7 @@ export function ProductsPage() {
         {can('product', 'import') && <Button icon={<Upload className="size-4" />} onClick={() => nav('/import/product')}>Import</Button>}
         {can('product', 'create') && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing('new')}>New product</Button>}
       </>} />
+      <SavedViews entity="product" />
       <Toolbar>
         <SearchBox value={lp.get('q')} onChange={(v) => lp.set({ q: v })} placeholder="Search name or SKU" />
         <FilterSelect label="Category" value={lp.get('categoryId')} onChange={(v) => lp.set({ categoryId: v })} options={(meta?.productCategories ?? []).map((c) => ({ value: String(c.id), label: c.name }))} />
