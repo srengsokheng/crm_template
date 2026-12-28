@@ -5,7 +5,7 @@ Already done there and not repeated here: password reset and change, account ema
 import/export, audit log, duplicates/merge, "Load more" feeds, `docs/UI-RULES.md`, attachments, quotes/invoices and
 payments (KHQR), payment reminders, inbox (Telegram, Meta, WhatsApp), broadcasts, booking pages, calls, webhooks,
 targets, axe checks in e2e (`e2e/a11y.spec.ts`), keyboard Kanban move (`e2e/board.spec.ts`).
-Integration follow-ups (CJK PDFs, real Telegram/Meta accounts, TURN/SFU, broadcast limits, outside calendars blocking booking times,
+Integration follow-ups (CJK PDFs, real Telegram/Meta accounts, TURN/SFU, broadcast limits,
 KHQR Bakong API…) are listed in `docs/HANDOFF.md` §3 — not duplicated here.
 Skills that help are in `.claude/skills/` (see its README).
 
@@ -52,6 +52,7 @@ into `main`.
 | ~~P1~~ | ~~**Payment receipts**~~ — done: a numbered receipt for every payment (PDF in the customer's language), emailed from the invoice or while recording the payment, and on the customer's invoice page |
 | ~~P1~~ | ~~**What a customer owes**~~ — done: balance per currency and unpaid invoices on company and contact pages, and a statement of account (PDF) to preview, download or email |
 | ~~P1~~ | ~~**Language per customer**~~ — done: English, Khmer or both on a contact or company; their documents, emails and pages follow it, everyone else gets the workspace's; see “A customer’s own language” in `docs/HANDOFF.md` |
+| ~~P1~~ | ~~**Calendars that block bookings**~~ — done: people add their Google, Outlook or Apple calendar in Settings → Your account and can't be booked while they are busy there; see “Calendars that block bookings” in `docs/HANDOFF.md` |
 
 ## How to verify UI work
 

@@ -81,8 +81,10 @@ async function furnish(w: Awaited<ReturnType<typeof signup>>, mark: string): Pro
   const team = (await ok(c.post('/teams', { name: `${mark} team`, memberIds: [] }))).id;
   const rate = (await ok(c.post('/exchange-rates', { currency: 'EUR', rate: '1.1', validFrom: today }))).id;
   const user = (await inviteUser(c, 'Sales rep', `${mark} Rep`)).id;
+  const calendar = (await pool.query(`INSERT INTO outside_calendars (workspace_id, user_id, name, host, url_hash, url_sealed, next_check_at)
+    VALUES ($1, $2, $3, 'calendar.example.test', $3, 'x', now() + interval '1 day') RETURNING id::int`, [w.me.workspace.id, w.me.user.id, mark])).rows[0].id;
   return { company, contact, contact2, undoable, category, product, deal, won, lead, activity, note, attachment, document, payment, recurring, page: page.id, booking, channel: channel.id, conversation, comment,
-    message, chatFile, call, reply, view, rule, imported, broadcast, pipeline: pipeline.id, stage, field, item, role, team, rate, user, type };
+    message, chatFile, call, reply, view, rule, imported, broadcast, pipeline: pipeline.id, stage, field, item, role, team, rate, user, type, calendar };
 }
 
 /** Whose record a route is about: `:id` (and further ids) from a furnished workspace. */
@@ -96,6 +98,7 @@ const target: [RegExp, (i: Ids) => Ids][] = [
   [/^\/views\//, (i) => ({ id: i.view })], [/^\/exchange-rates\//, (i) => ({ id: i.rate })], [/^\/attachments\//, (i) => ({ id: i.attachment })], [/^\/documents\//, (i) => ({ id: i.document, pid: i.payment })],
   [/^\/channels\//, (i) => ({ id: i.channel })], [/^\/calls\//, (i) => ({ id: i.call })], [/^\/recurring-invoices\//, (i) => ({ id: i.recurring })], [/^\/broadcasts\//, (i) => ({ id: i.broadcast })],
   [/^\/booking-pages\//, (i) => ({ id: i.page })], [/^\/bookings\//, (i) => ({ id: i.booking })], [/^\/reports\//, () => ({ key: 'won-deals' })], [/^\/settings\/email\/failures\//, () => ({ id: 1 })],
+  [/^\/account\/outside-calendars\//, (i) => ({ id: i.calendar })],
   [/^\/:entity\//, (i) => ({ entity: 'deals', id: i.deal })],
 ];
 /** Needs no session: each checks its own secret, and has tests of its own. */

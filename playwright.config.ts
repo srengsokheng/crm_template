@@ -28,6 +28,7 @@ export default defineConfig({
     url: `http://localhost:${port}/api/v1/health`,
     reuseExistingServer: false,
     timeout: 60_000,
-    env: { E2E_PORT: String(port), INLINE_WORKER: 'true', META_GRAPH_URL: 'http://127.0.0.1:47123', CALL_ICE_SERVERS: '[]', TELEGRAM_API_URL: 'http://127.0.0.1:47125' }, // e2e/inbox-meta.spec.ts fakes Meta there
+    env: { E2E_PORT: String(port), INLINE_WORKER: 'true', META_GRAPH_URL: 'http://127.0.0.1:47123', CALL_ICE_SERVERS: '[]', TELEGRAM_API_URL: 'http://127.0.0.1:47125',
+      WEBHOOK_ALLOW_HTTP: 'true', WEBHOOK_ALLOW_PRIVATE: 'true' }, // fakes on this computer: e2e/inbox-meta.spec.ts, e2e/outside-calendars.spec.ts
   },
 });

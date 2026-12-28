@@ -562,8 +562,24 @@ The research behind every decision is in this folder:
   they want also tasks, emails and deadlines (shown as free time). Read only: changes are made in the CRM. Each reading
   uses the person's rights at that moment, and names only records they may open. "New link" ends the old one; turning
   someone's access off deletes it. The card says when an app last read it. The address must be reachable from the
-  internet for Google and Outlook, and they decide how often they look (usually a few times a day). Not the other way
-  round: what is in someone's Google calendar doesn't block booking times.
+  internet for Google and Outlook, and they decide how often they look (usually a few times a day). The other way
+  round is the next item.
+
+- **Calendars that block bookings** (migration 0060, `lib/outsideCalendars.ts`, `lib/icsBusy.ts`, `routes/outsideCalendars.ts`,
+  `OutsideCalendarsCard.tsx`): Settings → Your account. A person pastes the secret address (.ics) of up to 5 calendars they
+  keep in Google, Outlook or Apple; while they are busy there, customers can't book them and the team can't move a booking
+  there (`busyOf` in `lib/bookings.ts`). Only from when to when is kept (`busy`, a `tstzmultirange`), never what it is about;
+  the address is encrypted, not shown again and not in the audit log; nobody else sees it, admins neither. Turning
+  someone's access off deletes it.
+  - **Reading**: the worker reads each calendar every 10 minutes (5 at once; at most 10 MB and 20 seconds). HTTPS and public
+    addresses only, each redirect checked again (`publicLookup` in `lib/webhooks.ts`, shared with outgoing webhooks). When it
+    fails, the times known so far keep counting, the next tries wait longer (up to 6 hours), the card says why, and after 6
+    failures in a row (about 5 hours) the person gets a notification.
+  - **What counts** (`readBusy`): repeating events with changed and canceled dates, whole days, time zones by name or
+    described in the file (Outlook). Free, canceled and declined events don't count, nor CRM meetings copied to that calendar. A
+    way of repeating it doesn't know (e.g. hourly) blocks only the first date, and the card says so. Checked against a known
+    calendar library with 6,400 random repeating events.
+  - An appointment made outside in the last 10 minutes can still be booked over; "Check now" reads at once.
 
 - **Recurring invoices** (migration 0034, `routes/recurring.ts`): "Repeat…" on an invoice → every 1/2/3/6/12 months
   from a start date, forever or N times; each new invoice is a **draft** to check or **sent by email** (PDF, customer
@@ -731,7 +747,8 @@ The earlier list is done (see section 2). Known follow-ups, collected from the p
 7. Payment reminders: they stop when an invoice is paid in the CRM — record bank payments promptly. WhatsApp messages use the
    one template chosen per workspace/page, also for customers with another language of their own; a booking
    cancellation needs its own approved template.
-8. Booking: meetings in Google/Outlook calendars don't block booking times (the calendar link only goes out of the CRM); round-robin takes turns but doesn't
+8. Booking: outside calendars are read every 10 minutes, not at the moment of booking, and were tested with files written like
+   Google's and Outlook's, not with real accounts; round-robin takes turns but doesn't
    weigh people (e.g. "Rita gets twice as many").
 9. KHQR: confirm payments automatically through the Bakong Open API (needs a token from the NBC); scan a printed QR
    with a real bank app before relying on it.
@@ -899,7 +916,7 @@ Nobody can turn it off while a workspace they work in asks for it. Reminders and
 - Duplicate hints show only records the person may see. Automation rules and roles are for admins only.
 - Opening a chat marks it as read for the team only if you may answer in it.
 - An invitation link alone never opens an account that already exists: whoever invited them has the link too.
-- Turning someone's access off also ends their Telegram notifications and their calendar link.
+- Turning someone's access off also ends their Telegram notifications, their calendar link and the calendars they added.
 - Ids kept in a JSON setting (automation rules, WhatsApp notices) have no foreign key: check them when saving and when using them.
 - Values PostgreSQL refuses (class 22: a zero byte, a number that is too big) answer 400 and don't count as server errors.
 

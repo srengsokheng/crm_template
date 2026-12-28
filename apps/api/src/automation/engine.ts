@@ -24,6 +24,7 @@ import { runPaymentReminders } from '../routes/reminders.ts';
 import { runFeedbackRequests } from '../routes/feedback.ts';
 import { beat, recordError } from '../lib/monitor.ts';
 import { files } from '../lib/files.ts';
+import { refreshOutsideCalendars } from '../lib/outsideCalendars.ts';
 import { deliverWebhook, type Delivery } from '../lib/webhooks.ts';
 import { config } from '../config.ts';
 import { deliver, queueMail, reminderMail, type Mail, digestMail, workspaceSender } from '../lib/mailer.ts';
@@ -442,6 +443,7 @@ export const STEPS: Step[] = [
   { name: 'broadcasts', every: 0, run: async () => count(await runBroadcasts(), (n) => `sent ${n} broadcast message(s)`) },
   { name: 'calls', every: 10_000, run: async () => count((await endEmptyCalls()).length, (n) => `ended ${n} empty call(s)`) },
   { name: 'Telegram accounts', every: 5_000, run: async (log) => count(await syncTelegramUsers(log), (n) => `caught up ${n} Telegram account message(s)`) },
+  { name: 'outside calendars', every: 10_000, run: async () => { await refreshOutsideCalendars(); } },
   { name: 'events', every: 0, run: async () => count(await processOutbox(), (n) => `worker processed ${n} event(s)`) },
   { name: 'jobs', every: 0, run: async () => count(await processJobs(), (n) => `worker processed ${n} job(s)`) },
 ];

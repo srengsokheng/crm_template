@@ -6,6 +6,7 @@ import { useMe } from '../../lib/hooks.ts';
 import { Button, Card, Field, Input, Select, Skeleton } from '../../components/ui/primitives.tsx';
 import { relative } from '../../lib/format.ts';
 import { CalendarLinkCard } from './CalendarLinkCard.tsx';
+import { OutsideCalendarsCard } from './OutsideCalendarsCard.tsx';
 import { TelegramAlertsCard } from './TelegramAlertsCard.tsx';
 import { InstallAppCard } from './InstallAppCard.tsx';
 import { ShortcutsCard } from './ShortcutsCard.tsx';
@@ -25,6 +26,7 @@ export function AccountSettings() {
       <SessionsCard />
       <TelegramAlertsCard />
       <CalendarLinkCard />
+      <OutsideCalendarsCard />
       <ShortcutsCard />
       <InstallAppCard />
     </div>
