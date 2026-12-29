@@ -27,10 +27,13 @@ export function date(v: string | Date | null | undefined, opts: Intl.DateTimeFor
   return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-US', opts);
 }
 
+/** For short dates that leave the year out: it is there when it isn't this year. */
+const otherYear = (d: Date): Intl.DateTimeFormatOptions => (d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' });
+
 export function dateTime(v: string | Date | null | undefined): string {
   if (!v) return '—';
   const d = new Date(v);
-  return d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return d.toLocaleString('en-US', { month: 'short', day: 'numeric', ...otherYear(d), hour: 'numeric', minute: '2-digit' });
 }
 
 export const clockTime = (v: string | Date) => new Date(v).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
@@ -53,9 +56,11 @@ export function dueLabel(v: string | null | undefined): { text: string; tone: 'o
   const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const t = d.getTime();
   const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  if (t < now.getTime()) return { text: t >= startToday ? `Today ${time}` : `${date(v, { month: 'short', day: 'numeric' })}`, tone: 'overdue' };
+  if (t < now.getTime()) return { text: t >= startToday ? `Today ${time}` : date(v, { month: 'short', day: 'numeric', ...otherYear(d) }), tone: 'overdue' };
   if (t < startToday + 864e5) return { text: `Today ${time}`, tone: 'today' };
   if (t < startToday + 2 * 864e5) return { text: `Tomorrow ${time}`, tone: 'future' };
+  // Another year: the year instead of the weekday, except for the next weeks around New Year.
+  if (d.getFullYear() !== now.getFullYear() && t > startToday + 31 * 864e5) return { text: date(v), tone: 'future' };
   return { text: date(v, { weekday: 'short', month: 'short', day: 'numeric' }), tone: 'future' };
 }
 
