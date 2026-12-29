@@ -6,7 +6,7 @@ import { Button, Field, Input, Select, Textarea } from '../../components/ui/prim
 import { Drawer } from '../../components/ui/overlays.tsx';
 import { EntityPicker, MultiEntityPicker, type PickerItem } from '../../components/ui/EntityPicker.tsx';
 import { personName } from '../../lib/format.ts';
-import { changes, check, clean, CustomFieldInput, DictSelect, useRequiredAt, UserSelect, useForm } from '../records/form.tsx';
+import { changes, check, clean, CustomFieldInput, DictSelect, MoreFields, useRequiredAt, UserSelect, useForm } from '../records/form.tsx';
 
 /** The deal as the record page has it; passing one turns the drawer into "Edit deal" (stage stays on the stage bar). */
 export interface DealRecord {
@@ -66,6 +66,17 @@ export function DealForm({ open, onClose, defaults, record }: { open: boolean; o
     onError: f.fromError,
   });
   const save = record ? update : create;
+  /** Seldom needed for a new deal. */
+  const more = (
+    <MoreFields of="deal" form={f} all={!!record} fields={{ ownerId: 'Owner', dealTypeId: 'Deal type', sourceId: 'Source', description: 'Description' }} without={(k) => locked('deal', k)}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {!locked('deal', 'ownerId') && <Field label="Owner" htmlFor="d-owner" name="ownerId" error={f.errors.ownerId}><UserSelect id="d-owner" value={v.ownerId} onChange={(x) => f.set('ownerId', x)} /></Field>}
+        {!locked('deal', 'dealTypeId') && <Field label="Deal type" htmlFor="d-type" name="dealTypeId" error={f.errors.dealTypeId}><DictSelect id="d-type" kind="deal_type" value={v.dealTypeId} onChange={(x) => f.set('dealTypeId', x)} /></Field>}
+        {!locked('deal', 'sourceId') && <Field label="Source" htmlFor="d-src" name="sourceId" error={f.errors.sourceId}><DictSelect id="d-src" kind="lead_source" value={v.sourceId} onChange={(x) => f.set('sourceId', x)} /></Field>}
+      </div>
+      {!locked('deal', 'description') && <Field label="Description" htmlFor="d-desc" name="description" error={f.errors.description}><Textarea id="d-desc" value={v.description} onChange={(e) => f.set('description', e.target.value)} /></Field>}
+    </MoreFields>
+  );
   return (
     <Drawer open={open} onOpenChange={(o) => !o && onClose()} title={record ? 'Edit deal' : 'New deal'}
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={save.isPending} onClick={() => save.mutate(undefined)}>{record ? 'Save changes' : 'Create deal'}</Button></>}>
@@ -82,20 +93,16 @@ export function DealForm({ open, onClose, defaults, record }: { open: boolean; o
           )}
           {!record && <Field label="Stage" htmlFor="d-stage" error={f.errors.stageId} name="stageId"><Select id="d-stage" value={v.stageId ?? ''} onChange={(e) => f.set('stageId', Number(e.target.value))}>{stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>}
           {!locked('deal', 'expectedCloseDate') && <Field label="Expected close" htmlFor="d-close" error={f.errors.expectedCloseDate} name="expectedCloseDate"><Input id="d-close" type="date" value={v.expectedCloseDate} onChange={(e) => f.set('expectedCloseDate', e.target.value)} /></Field>}
-          {!locked('deal', 'ownerId') && <Field label="Owner" htmlFor="d-owner" name="ownerId" error={f.errors.ownerId}><UserSelect id="d-owner" value={v.ownerId} onChange={(x) => f.set('ownerId', x)} /></Field>}
         </div>
         {!locked('deal', 'companyId') && <Field label="Company" htmlFor="d-co"><EntityPicker id="d-co" entity="companies" value={v.company} onChange={(x) => f.set('company', x)} placeholder="Search companies" /></Field>}
         {!locked('deal', 'contactIds') && <Field label="Contacts"><MultiEntityPicker entity="contacts" value={v.contacts} onChange={(x) => f.set('contacts', x)} placeholder="Add contact" /></Field>}
-        <div className="grid gap-3 sm:grid-cols-2">
-          {!locked('deal', 'dealTypeId') && <Field label="Deal type" htmlFor="d-type" name="dealTypeId" error={f.errors.dealTypeId}><DictSelect id="d-type" kind="deal_type" value={v.dealTypeId} onChange={(x) => f.set('dealTypeId', x)} /></Field>}
-          {!locked('deal', 'sourceId') && <Field label="Source" htmlFor="d-src" name="sourceId" error={f.errors.sourceId}><DictSelect id="d-src" kind="lead_source" value={v.sourceId} onChange={(x) => f.set('sourceId', x)} /></Field>}
-        </div>
-        {!locked('deal', 'description') && <Field label="Description" htmlFor="d-desc" name="description" error={f.errors.description}><Textarea id="d-desc" value={v.description} onChange={(e) => f.set('description', e.target.value)} /></Field>}
+        {record && more}
         {defs.filter((d) => !locked('deal', `custom.${d.key}`)).map((d) => (
           <Field key={d.id} label={d.label} required={req.isRequired(d, v.stageId)} htmlFor={`df-${d.key}`} error={f.errors[`custom.${d.key}`]} hint={d.helpText ?? undefined} name={`custom.${d.key}`}>
             <CustomFieldInput id={`df-${d.key}`} def={d} value={v.custom[d.key]} onChange={(x) => f.set('custom', { ...v.custom, [d.key]: x })} />
           </Field>
         ))}
+        {!record && more}
         <button type="submit" className="hidden" />
       </form>
     </Drawer>

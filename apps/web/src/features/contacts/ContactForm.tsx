@@ -6,7 +6,7 @@ import type { Method } from '../../lib/types.ts';
 import { Button, Field, Input, Textarea } from '../../components/ui/primitives.tsx';
 import { Drawer } from '../../components/ui/overlays.tsx';
 import { EntityPicker, type PickerItem } from '../../components/ui/EntityPicker.tsx';
-import { changes, check, clean, CustomFieldInput, DictSelect, DuplicateHint, LanguageSelect, MethodsEditor, methodsPayload, UserSelect, useForm } from '../records/form.tsx';
+import { changes, check, clean, CustomFieldInput, DictSelect, DuplicateHint, LanguageSelect, MethodsEditor, methodsPayload, MoreFields, UserSelect, useForm } from '../records/form.tsx';
 
 /** The contact as its page has it; passing one turns the drawer into "Edit contact". */
 export interface ContactRecord {
@@ -54,6 +54,17 @@ export function ContactForm({ open, onClose, defaults, record }: { open: boolean
     onError: f.fromError,
   });
   const save = record ? update : create;
+  /** Seldom needed for a new contact. */
+  const more = (
+    <MoreFields of="contact" form={f} all={!!record} fields={{ jobTitle: 'Job title', typeId: 'Type', ownerId: 'Owner', language: 'Language' }} without={(k) => locked('contact', k)}>
+      {!locked('contact', 'jobTitle') && <Field label="Job title" htmlFor="c-title" name="jobTitle" error={f.errors.jobTitle}><Input id="c-title" value={v.jobTitle} onChange={(e) => f.set('jobTitle', e.target.value)} /></Field>}
+      <div className="grid gap-3 sm:grid-cols-2">
+        {!locked('contact', 'typeId') && <Field label="Type" htmlFor="c-type" name="typeId" error={f.errors.typeId}><DictSelect id="c-type" kind="contact_type" value={v.typeId} onChange={(x) => f.set('typeId', x)} /></Field>}
+        {!locked('contact', 'ownerId') && <Field label="Owner" htmlFor="c-owner" name="ownerId" error={f.errors.ownerId}><UserSelect id="c-owner" value={v.ownerId} onChange={(x) => f.set('ownerId', x)} /></Field>}
+        {!locked('contact', 'language') && <div className="sm:col-span-2"><Field label="Language" htmlFor="c-lang" hint="For their quotes, invoices, emails and pages" error={f.errors.language} name="language"><LanguageSelect id="c-lang" entity="contact" value={v.language} onChange={(x) => f.set('language', x)} /></Field></div>}
+      </div>
+    </MoreFields>
+  );
   return (
     <Drawer open={open} onOpenChange={(o) => !o && onClose()} title={record ? 'Edit contact' : 'New contact'}
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={save.isPending} onClick={() => save.mutate(undefined)}>{record ? 'Save changes' : 'Create contact'}</Button></>}>
@@ -62,22 +73,18 @@ export function ContactForm({ open, onClose, defaults, record }: { open: boolean
           {!locked('contact', 'firstName') && <Field label="First name" htmlFor="c-first" error={f.errors.firstName} name="firstName"><Input id="c-first" autoFocus value={v.firstName} onChange={(e) => f.set('firstName', e.target.value)} /></Field>}
           {!locked('contact', 'lastName') && <Field label="Last name" htmlFor="c-last" error={f.errors.lastName} name="lastName"><Input id="c-last" value={v.lastName} onChange={(e) => f.set('lastName', e.target.value)} /></Field>}
         </div>
-        {!locked('contact', 'jobTitle') && <Field label="Job title" htmlFor="c-title" name="jobTitle" error={f.errors.jobTitle}><Input id="c-title" value={v.jobTitle} onChange={(e) => f.set('jobTitle', e.target.value)} /></Field>}
         {!locked('contact', 'primaryCompanyId') && <Field label="Company" htmlFor="c-company"><EntityPicker id="c-company" entity="companies" value={v.company} onChange={(x) => f.set('company', x)} placeholder="Search companies" /></Field>}
         <Field label="Email & phone"><MethodsEditor value={v.methods} onChange={(m) => f.set('methods', m)} errors={f.errors} kinds={['email', 'phone', 'messenger']} /></Field>
         {!record && <DuplicateHint emails={v.methods.filter((m) => m.kind === 'email').map((m) => m.value)} phones={v.methods.filter((m) => m.kind === 'phone').map((m) => m.value)}
           name={[v.firstName, v.lastName].filter(Boolean).join(' ')} />}
-        <div className="grid gap-3 sm:grid-cols-2">
-          {!locked('contact', 'typeId') && <Field label="Type" htmlFor="c-type" name="typeId" error={f.errors.typeId}><DictSelect id="c-type" kind="contact_type" value={v.typeId} onChange={(x) => f.set('typeId', x)} /></Field>}
-          {!locked('contact', 'ownerId') && <Field label="Owner" htmlFor="c-owner" name="ownerId" error={f.errors.ownerId}><UserSelect id="c-owner" value={v.ownerId} onChange={(x) => f.set('ownerId', x)} /></Field>}
-          {!locked('contact', 'language') && <div className="sm:col-span-2"><Field label="Language" htmlFor="c-lang" hint="For their quotes, invoices, emails and pages" error={f.errors.language} name="language"><LanguageSelect id="c-lang" entity="contact" value={v.language} onChange={(x) => f.set('language', x)} /></Field></div>}
-        </div>
+        {record && more}
         {record && !locked('contact', 'description') && <Field label="Notes" htmlFor="c-desc" name="description" error={f.errors.description}><Textarea id="c-desc" value={v.description} onChange={(e) => f.set('description', e.target.value)} /></Field>}
         {defs.filter((d) => !locked('contact', `custom.${d.key}`)).map((d) => (
           <Field key={d.id} label={d.label} required={d.required === 'always'} htmlFor={`cf-${d.key}`} error={f.errors[`custom.${d.key}`]} hint={d.helpText ?? undefined} name={`custom.${d.key}`}>
             <CustomFieldInput id={`cf-${d.key}`} def={d} value={v.custom[d.key]} onChange={(x) => f.set('custom', { ...v.custom, [d.key]: x })} />
           </Field>
         ))}
+        {!record && more}
         <button type="submit" className="hidden" />
       </form>
     </Drawer>
