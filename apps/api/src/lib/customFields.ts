@@ -1,3 +1,4 @@
+import { checkCustomValue, isEmptyValue } from '@crm/shared';
 import { q, sql, type Db, pool } from '../db/index.ts';
 import { AppError, badRequest } from './errors.ts';
 
@@ -13,42 +14,10 @@ export async function loadDefs(workspaceId: number, entityType: string, db: Db =
     ${includeInactive ? sql`` : sql`AND is_active`} ORDER BY sort, id`, db);
 }
 
-const isEmpty = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
-
 function coerce(def: FieldDef, v: unknown): unknown {
-  const bad = (msg: string) => { throw badRequest(`${def.label}: ${msg}`, { [`custom.${def.key}`]: msg }); };
-  switch (def.type) {
-    case 'text': case 'textarea': {
-      if (typeof v !== 'string') bad('must be text');
-      const s = (v as string).trim();
-      if (s.length > (def.type === 'text' ? 500 : 10000)) bad('is too long');
-      return s;
-    }
-    case 'url': {
-      if (typeof v !== 'string' || !/^https?:\/\/\S+$/i.test(v.trim())) bad('must be a link starting with http:// or https://');
-      return (v as string).trim();
-    }
-    case 'number': {
-      const n = typeof v === 'number' ? v : Number(v);
-      if (!Number.isFinite(n)) bad('must be a number');
-      return n;
-    }
-    case 'money': {
-      const s = String(v).trim();
-      if (!/^\d{1,16}(\.\d{1,2})?$/.test(s)) bad('must be an amount like 1500.00');
-      return s;
-    }
-    case 'date': if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) bad('must be a date'); return v;
-    case 'datetime': if (typeof v !== 'string' || Number.isNaN(Date.parse(v))) bad('must be a date and time'); return new Date(v as string).toISOString();
-    case 'boolean': if (typeof v !== 'boolean') bad('must be yes or no'); return v;
-    case 'select': if (!def.options.some((o) => o.id === v)) bad('is not one of the options'); return v;
-    case 'multiselect': {
-      if (!Array.isArray(v) || v.some((x) => !def.options.some((o) => o.id === x))) bad('contains an unknown option');
-      return Array.from(new Set(v as string[]));
-    }
-    case 'user': { const n = Number(v); if (!Number.isInteger(n) || n <= 0) bad('must be a user'); return n; }
-    default: return v;
-  }
+  const r = checkCustomValue(def, v);
+  if (!r.ok) throw badRequest(`${def.label}: ${r.message}`, { [`custom.${def.key}`]: r.message });
+  return r.value;
 }
 
 /** Validate & merge custom values. Unknown keys are rejected; empty values remove the key. */
@@ -59,7 +28,7 @@ export function mergeCustom(defs: FieldDef[], input: Record<string, unknown> | u
   for (const [k, v] of Object.entries(input)) {
     const def = byKey.get(k);
     if (!def) throw badRequest(`Unknown field "${k}"`, { [`custom.${k}`]: 'Unknown field' });
-    if (isEmpty(v)) delete out[k];
+    if (isEmptyValue(v)) delete out[k];
     else out[k] = coerce(def, v);
   }
   return out;
@@ -82,7 +51,7 @@ export async function missingRequired(defs: FieldDef[], custom: Record<string, u
     const s = info.get(id);
     return !!s && s.pipeline_id === target.pipeline_id && target.sort >= s.sort;
   });
-  return defs.filter((d) => d.is_active && isEmpty(custom[d.key]) && (d.required === 'always' || (d.required === 'from_stage' && reached(d))));
+  return defs.filter((d) => d.is_active && isEmptyValue(custom[d.key]) && (d.required === 'always' || (d.required === 'from_stage' && reached(d))));
 }
 
 export async function assertRequired(defs: FieldDef[], custom: Record<string, unknown>, stageId?: number | null, db: Db = pool): Promise<void> {

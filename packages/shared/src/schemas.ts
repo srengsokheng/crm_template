@@ -7,6 +7,35 @@ import { DATE_FORMATS, DUPLICATE_MODES, IMPORT_ENTITIES, IMPORT_LIMITS, MATCH_KE
 import { isValidTimeZone } from './businessHours.ts';
 import { CUSTOMER_LANGUAGES } from './customerText.ts';
 
+/** Words for the rules that don't bring their own message, instead of zod's "Too big: expected string to have <=200 characters". */
+z.config({
+  customError: (i) => {
+    if (i.code === 'invalid_type') return i.input === undefined || i.input === null ? 'Required' : i.expected === 'number' || i.expected === 'int' ? 'Enter a number' : undefined;
+    if (i.code === 'too_big') {
+      if (i.origin === 'string') return `At most ${i.maximum} characters`;
+      if (i.origin === 'number') return `${i.inclusive === false ? 'Must be less than' : 'At most'} ${i.maximum}`;
+      if (i.origin === 'array') return `At most ${i.maximum} entries`;
+    }
+    if (i.code === 'too_small') {
+      if (i.origin === 'string') return Number(i.minimum) <= 1 ? 'Required' : `At least ${i.minimum} characters`;
+      if (i.origin === 'number') return `${i.inclusive === false ? 'Must be more than' : 'At least'} ${i.minimum}`;
+      if (i.origin === 'array') return Number(i.minimum) <= 1 ? 'Required' : `At least ${i.minimum} entries`;
+    }
+    return undefined;
+  },
+});
+
+/** What is wrong per field (exact path, the first message of each; "_" = the whole). Empty when all is fine. */
+export function fieldErrors(schema: z.ZodType, data: unknown): Record<string, string> {
+  const r = schema.safeParse(data ?? {});
+  return r.success ? {} : issuesByField(r.error);
+}
+export function issuesByField(error: z.ZodError): Record<string, string> {
+  const fields: Record<string, string> = {};
+  for (const issue of error.issues) fields[issue.path.map(String).join('.') || '_'] ??= issue.message;
+  return fields;
+}
+
 /**
  * The schema for a PATCH: every field optional and **no defaults**. (`.partial()` keeps `.default()`s in zod 4, so a
  * PATCH that sends one field would silently reset the others to their defaults — e.g. a product's price to 0.)
@@ -184,10 +213,12 @@ export const closeDealSchema = z.object({
 export const disqualifySchema = z.object({ reasonId: optId, stageId: optId, note: optText(1000) });
 
 // ───────── Products & line items ─────────
+const PERCENT = 'Enter a number from 0 to 100';
+const percent = z.coerce.number(PERCENT).min(0, PERCENT).max(100, PERCENT);
 export const productCreateSchema = z.object({
   name: trimmed(200).min(1, 'Required'), sku: optText(60), categoryId: optId, description: optText(5000),
   unitPrice: moneySchema.default('0'), currency, unit: trimmed(20).default('pcs'),
-  taxRate: z.coerce.number().min(0).max(100).nullish(), taxIncluded: z.boolean().optional(), isActive: z.boolean().optional(),
+  taxRate: percent.nullish(), taxIncluded: z.boolean().optional(), isActive: z.boolean().optional(),
 });
 export const productUpdateSchema = updateSchemaOf(productCreateSchema);
 export const lineItemSchema = z.object({
@@ -198,7 +229,7 @@ export const lineItemSchema = z.object({
   unit: trimmed(20).default('pcs'),
   discountType: z.enum(['percent', 'amount']).nullish(),
   discountValue: z.coerce.number().min(0).nullish(),
-  taxRate: z.coerce.number().min(0).max(100).nullish(),
+  taxRate: percent.nullish(),
   taxIncluded: z.boolean().optional(),
 });
 export const lineItemsSchema = z.object({ items: z.array(lineItemSchema).max(200) });

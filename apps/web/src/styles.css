@@ -102,3 +102,11 @@
   *:not(.animate-spin), ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition: none !important; scroll-behavior: auto !important; }
 }
 @utility tabular { font-variant-numeric: tabular-nums; }
+
+/* Pop-up messages: the library's light colours stay just under the 4.5:1 that small text needs. */
+:root [data-sonner-toaster][data-sonner-theme='light'] {
+  --success-text: hsl(140 100% 22%);
+  --info-text: hsl(210 92% 38%);
+  --warning-text: hsl(31 92% 30%);
+  --error-text: hsl(360 100% 38%);
+}

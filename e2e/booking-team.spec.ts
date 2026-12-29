@@ -82,6 +82,7 @@ test('a booked meeting edited in Activities, dragged in the calendar and deleted
   await form.getByLabel('Due').fill('');
   await form.getByRole('button', { name: 'Save and email' }).click();
   await expect(form.getByText('Pick a time', { exact: true })).toBeVisible();
+  await expect(page.getByText('A booked meeting needs a time. To call it off, delete it.')).toBeVisible();
   await form.getByLabel('Due').fill(local(day(1), 'T10:15'));
   await looksRight('form');
   await form.getByRole('button', { name: 'Save and email' }).click();
