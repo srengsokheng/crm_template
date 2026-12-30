@@ -10,7 +10,8 @@ test('product rows: leaving asks first, Cancel can be undone, the deal can follo
   await card.getByRole('button', { name: 'Add' }).click();
   // Nothing typed yet: nothing to ask.
   await page.getByRole('link', { name: 'Contacts', exact: true }).click();
-  await expect(page).toHaveURL(/\/contacts$/);
+  // The address changes before the page does: going back too early would find the row still there.
+  await expect(page.getByRole('heading', { name: 'Contacts', level: 1 })).toBeVisible();
   await page.goBack();
 
   await card.getByRole('button', { name: 'Add' }).click();
