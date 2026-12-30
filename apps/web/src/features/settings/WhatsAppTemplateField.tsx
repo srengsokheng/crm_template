@@ -10,8 +10,8 @@ interface Template { name: string; language: string; category: string; header: s
  * "Also send on WhatsApp": a WhatsApp channel, one of its approved templates, and what fills each {{n}} blank, with a
  * preview. `value` null (or no channel) = off.
  */
-export function WhatsAppTemplateField({ id, value, onChange, fields, samples, error, label = 'Also on WhatsApp', hint = 'To the customer’s WhatsApp chat, or the phone number on their contact. WhatsApp only allows approved templates here.' }: {
-  id: string; value: WaTemplateSetting | null; onChange: (v: WaTemplateSetting | null) => void;
+export function WhatsAppTemplateField({ id, name, value, onChange, fields, samples, error, label = 'Also on WhatsApp', hint = 'To the customer’s WhatsApp chat, or the phone number on their contact. WhatsApp only allows approved templates here.' }: {
+  id: string; /** Where the setting is in the form. */ name?: string; value: WaTemplateSetting | null; onChange: (v: WaTemplateSetting | null) => void;
   fields: readonly string[]; samples: Record<string, string>; error?: string; label?: string; hint?: string;
 }) {
   const channels = useQuery({ queryKey: ['channels'], queryFn: () => api.get<{ data: Channel[] }>('/channels') });
@@ -38,7 +38,7 @@ export function WhatsAppTemplateField({ id, value, onChange, fields, samples, er
         : templates.isError ? <p className="text-xs text-rose-600" role="alert">{errorMessage(templates.error)}</p>
         : (
           <>
-            <Field label="Approved template" htmlFor={`${id}-tpl`} error={error}
+            <Field label="Approved template" htmlFor={`${id}-tpl`} name={name} error={error}
               hint={templates.data!.data.length ? 'Write and get templates approved in WhatsApp Manager.' : 'No approved templates yet — create one in WhatsApp Manager.'}>
               <Select id={`${id}-tpl`} value={value?.name ? `${value.name}|${value.language}` : ''}
                 onChange={(e) => {
