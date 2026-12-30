@@ -20,7 +20,7 @@ test('working hours in workspace settings and a "field changes" rule that runs',
   const drawer = page.getByRole('dialog');
   await drawer.getByLabel('Field', { exact: true }).selectOption('amount');
   await drawer.getByLabel('Then').selectOption('add_note');
-  await drawer.getByLabel('Note', { exact: true }).fill('Amount changed to {{amount}}');
+  await drawer.getByLabel(/^Note/).fill('Amount changed to {{amount}}');
   await drawer.getByRole('button', { name: 'Save rule' }).click();
   await expect(page.getByText('Rule saved')).toBeVisible();
   await expect(card.getByText(/Amount changes: immediately/i)).toBeVisible();
@@ -45,7 +45,7 @@ test('a rule is made by choosing values, reads back in words, runs, and asks bef
   await drawer.getByLabel('Condition field').selectOption('Segment');
   await expect(drawer.getByLabel('Operator').locator('option')).toHaveText(['is', 'is not', 'is empty', 'is set']); // no "more than" for a choice
   await drawer.getByLabel('Then').selectOption('Update a field');
-  await drawer.getByLabel('Field', { exact: true }).selectOption('Visibility');
+  await drawer.getByLabel(/^Field/).selectOption('Visibility');
   await drawer.getByLabel('New value').selectOption('Private');
   await drawer.getByRole('button', { name: 'Save rule' }).click();
   await expect(page.getByText('Enter the value the condition compares with')).toBeVisible();

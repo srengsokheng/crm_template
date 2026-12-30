@@ -30,7 +30,7 @@ test('someone who has an account joins another workspace with their own password
 
   await guest.getByLabel('Password').fill('not-the-password');
   await guest.getByRole('button', { name: 'Join workspace' }).click();
-  await expect(guest.getByText('Not the password of your account')).toBeVisible();
+  await expect(guest.getByText('This is not the password of your account')).toBeVisible();
   await guest.getByLabel('Password').fill('password123');
   await guest.getByRole('button', { name: 'Join workspace' }).click();
   await expect(guest.getByRole('heading', { name: /, Nita/ })).toBeVisible(); // the name stays theirs
