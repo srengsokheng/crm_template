@@ -51,7 +51,10 @@ test('what is required or wrong is never out of sight', async ({ page }) => {
   await more.click();
   await form.getByLabel('Description').fill('x'.repeat(5001));
   await more.click();
-  await expect(form.getByLabel('Description')).toBeHidden();
+  // Closing the section doesn't hide the mistake in it: it says what is wrong and stays open.
+  await expect(form.getByLabel('Description')).toHaveAccessibleDescription('At most 5000 characters');
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  await expect(form.getByLabel('Description')).toBeVisible();
   await form.getByLabel('Deal name').fill('Robots');
   await form.getByRole('button', { name: 'Create deal' }).click();
   await expect(form.getByLabel('Description')).toBeFocused();
