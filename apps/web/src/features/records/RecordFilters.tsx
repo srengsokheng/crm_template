@@ -5,6 +5,7 @@ import { date, number } from '../../lib/format.ts';
 import { useMeta } from '../../lib/hooks.ts';
 import { Button, Checkbox, Field, Input, Select } from '../../components/ui/primitives.tsx';
 import { Dialog } from '../../components/ui/overlays.tsx';
+import { useForm } from './form.tsx';
 
 interface Choice { value: string; label: string; /** Known, but no longer offered (turned off, another pipeline). */ old?: boolean }
 interface FilterField { key: string; label: string; kind: FilterKind; ops: FilterOp[]; choices: Choice[]; custom: boolean }
@@ -91,27 +92,30 @@ function FilterDialog({ fields, filter, onClose, onSave }: { fields: FilterField
   const [key, setKey] = useState(filter?.key ?? fields[0].key);
   const field = fields.find((f) => f.key === key) ?? fields[0];
   const [op, setOp] = useState<FilterOp>(filter && field.ops.includes(filter.op) ? filter.op : field.ops[0]);
-  const [values, setValues] = useState<string[]>(filter?.values ?? []);
-  const [error, setError] = useState('');
-  const change = (v: string[]) => { setValues(v); setError(''); };
-  const pickOp = (next: FilterOp) => { setOp(next); change(next === 'period' ? ['this_month'] : []); };
+  const numeric = op === 'min' || op === 'max';
+  const cleaned = (list: string[]) => list.map((v) => (numeric ? v.replace(/[,\s]/g, '') : v.trim()));
+  const f = useForm({ values: filter?.values ?? [] }, (v): Record<string, string> => {
+    const [first] = cleaned(v.values);
+    if (BARE_OPS.includes(op)) return {};
+    if (!first) return { values: op === 'any' ? 'Choose at least one' : op === 'from' || op === 'until' ? 'Choose a date' : numeric ? 'Enter a number' : 'Type some text' };
+    return numeric && !/^-?\d{1,15}(\.\d{1,6})?$/.test(first) ? { values: 'Use a number like 1500' } : {};
+  });
+  const { values } = f.values, error = f.errors.values;
+  const change = (v: string[]) => f.set('values', v);
+  const pickOp = (next: FilterOp) => { setOp(next); f.reset({ values: next === 'period' ? ['this_month'] : [] }); };
   const pickField = (k: string) => { setKey(k); pickOp(fields.find((f) => f.key === k)!.ops[0]); };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (BARE_OPS.includes(op)) return onSave({ key, op, values: [] });
-    const numeric = op === 'min' || op === 'max';
-    const clean = numeric ? values.map((v) => v.replace(/[,\s]/g, '')) : values.map((v) => v.trim());
-    if (!clean.length || !clean[0]) return setError(op === 'any' ? 'Choose at least one' : op === 'from' || op === 'until' ? 'Choose a date' : numeric ? 'Enter a number' : 'Type some text');
-    if (numeric && !/^-?\d{1,15}(\.\d{1,6})?$/.test(clean[0])) return setError('Use a number like 1500');
-    onSave({ key, op, values: clean });
+    const wrong = f.check();
+    if (wrong.values) f.refuse(wrong); else onSave({ key, op, values: BARE_OPS.includes(op) ? [] : cleaned(values) });
   };
   const options = field.choices.filter((c) => !c.old || values.includes(c.value));
   const one = values[0] ?? '';
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }} title={filter ? 'Change filter' : 'Add a filter'} size="sm"
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" type="submit" form={`${id}-form`}>{filter ? 'Save filter' : 'Add filter'}</Button></>}>
-      <form id={`${id}-form`} onSubmit={submit} className="space-y-3" noValidate>
+      <form id={`${id}-form`} {...f.bind} onSubmit={submit} className="space-y-3" noValidate>
         <Field label="Field" htmlFor={`${id}-field`}>
           <Select id={`${id}-field`} value={key} onChange={(e) => pickField(e.target.value)}>
             {fields.filter((f) => !f.custom).map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
@@ -122,7 +126,7 @@ function FilterDialog({ fields, filter, onClose, onSave }: { fields: FilterField
           <Select id={`${id}-op`} value={op} onChange={(e) => pickOp(e.target.value as FilterOp)}>{field.ops.map((o) => <option key={o} value={o}>{OPERATORS[o]}</option>)}</Select>
         </Field>
         {op === 'any' ? (
-          <fieldset aria-describedby={error ? `${id}-error` : undefined}>
+          <fieldset data-field="values" aria-describedby={error ? `${id}-error` : undefined}>
             <legend className="mb-1.5 text-[13px] font-medium">Options</legend>
             {options.length ? (
               <div className="max-h-56 space-y-2 overflow-y-auto rounded-lg border border-base p-3">
@@ -132,10 +136,10 @@ function FilterDialog({ fields, filter, onClose, onSave }: { fields: FilterField
             {error && <p id={`${id}-error`} className="mt-1.5 text-xs text-rose-600" role="alert">{error}</p>}
           </fieldset>
         ) : !BARE_OPS.includes(op) && (
-          <Field label={op === 'period' ? 'Period' : op === 'from' || op === 'until' ? 'Date' : 'Value'} htmlFor={`${id}-value`} error={error}>
+          <Field label={op === 'period' ? 'Period' : op === 'from' || op === 'until' ? 'Date' : 'Value'} htmlFor={`${id}-value`} name="values" error={error}>
             {op === 'period' ? <Select id={`${id}-value`} value={one} onChange={(e) => change([e.target.value])}>{Object.entries(FILTER_PERIODS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</Select>
-              : op === 'from' || op === 'until' ? <Input id={`${id}-value`} type="date" invalid={!!error} value={one} onChange={(e) => change([e.target.value])} />
-                : <Input id={`${id}-value`} inputMode={op === 'has' ? undefined : 'decimal'} maxLength={100} invalid={!!error} value={one} onChange={(e) => change([e.target.value])} />}
+              : op === 'from' || op === 'until' ? <Input id={`${id}-value`} type="date" value={one} onChange={(e) => change([e.target.value])} />
+                : <Input id={`${id}-value`} inputMode={op === 'has' ? undefined : 'decimal'} maxLength={100} value={one} onChange={(e) => change([e.target.value])} />}
           </Field>
         )}
       </form>

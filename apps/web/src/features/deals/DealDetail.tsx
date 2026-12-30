@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { dealUpdateSchema } from '@crm/shared';
 import { Building2, CheckCircle2, MoreHorizontal, RotateCcw, Trash2, XCircle } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api.ts';
 import { date, money, personName } from '../../lib/format.ts';
@@ -11,7 +12,7 @@ import { Avatar, Badge, Button, Card, IconButton, Input, Select, Textarea } from
 import { Menu } from '../../components/ui/overlays.tsx';
 import { StageBar } from '../../components/ui/StageBar.tsx';
 import { EntityPicker, MultiEntityPicker, type PickerItem } from '../../components/ui/EntityPicker.tsx';
-import { DictSelect, UserSelect } from '../records/form.tsx';
+import { DictSelect, UserSelect, check } from '../records/form.tsx';
 import { CustomFieldsRows, EditButton, EditRow, RecordError, RecordShell, RecordSkeleton, useDeleteWithUndo } from '../records/record.tsx';
 import { MethodsView } from '../records/MethodsView.tsx';
 import { Timeline } from '../records/Timeline.tsx';
@@ -85,14 +86,14 @@ export function DealDetail() {
       left={<>
         <Card title="Details">
           <div className="divide-y divide-[var(--border)]">
-            <EditRow label="Deal name" required value={d.title} canEdit={edit} locked={locked('deal', 'title')} display={d.title} renderEditor={(v, s) => <Input autoFocus value={v} onChange={(e) => s(e.target.value)} />} onSave={(v) => patch({ title: v, version: d.version })} />
-            <EditRow label="Amount" value={d.amount} canEdit={edit} locked={locked('deal', 'amount')} display={<span className="tabular">{money(d.amount, d.currency)}<span className="ml-1.5 text-xs text-muted">{d.amountMode === 'auto' ? '(from products)' : '(manual)'}</span></span>}
+            <EditRow name="title" rules={(v) => check(dealUpdateSchema, { title: v })} label="Deal name" required value={d.title} canEdit={edit} locked={locked('deal', 'title')} display={d.title} renderEditor={(v, s) => <Input autoFocus value={v} onChange={(e) => s(e.target.value)} />} onSave={(v) => patch({ title: v, version: d.version })} />
+            <EditRow name="amount" rules={(v) => check(dealUpdateSchema, { amount: v || null })} label="Amount" value={d.amount} canEdit={edit} locked={locked('deal', 'amount')} display={<span className="tabular">{money(d.amount, d.currency)}<span className="ml-1.5 text-xs text-muted">{d.amountMode === 'auto' ? '(from products)' : '(manual)'}</span></span>}
               renderEditor={(v, s) => <div className="space-y-1.5"><Input autoFocus inputMode="decimal" value={v} onChange={(e) => s(e.target.value)} />{d.amountMode === 'manual' && d.lineItems.length > 0 && <button type="button" className="text-xs font-medium text-brand-600" onClick={() => patch({ amountMode: 'auto' })}>Calculate from products instead</button>}</div>}
               onSave={(v) => patch({ amount: v || '0' })} />
-            <EditRow label="Expected close" value={d.expectedCloseDate ?? ''} canEdit={edit} locked={locked('deal', 'expectedCloseDate')}
+            <EditRow name="expectedCloseDate" rules={(v) => check(dealUpdateSchema, { expectedCloseDate: v || null })} label="Expected close" value={d.expectedCloseDate ?? ''} canEdit={edit} locked={locked('deal', 'expectedCloseDate')}
               display={<span className={d.status === 'open' && d.expectedCloseDate && d.expectedCloseDate < new Date().toISOString().slice(0, 10) ? 'text-rose-600' : ''}>{date(d.expectedCloseDate)}</span>}
               renderEditor={(v, s) => <Input type="date" autoFocus value={v} onChange={(e) => s(e.target.value)} />} onSave={(v) => patch({ expectedCloseDate: v || null })} />
-            <EditRow label="Probability" value={d.probability ?? ''} canEdit={edit} locked={locked('deal', 'probability')} display={d.probability != null ? `${d.probability}%` : '—'}
+            <EditRow name="probability" rules={(v) => check(dealUpdateSchema, { probability: v === '' ? null : v })} label="Probability" value={d.probability ?? ''} canEdit={edit} locked={locked('deal', 'probability')} display={d.probability != null ? `${d.probability}%` : '—'}
               renderEditor={(v, s) => <Input type="number" min={0} max={100} value={v} onChange={(e) => s(e.target.value === '' ? '' : Number(e.target.value))} />} onSave={(v) => patch({ probability: v === '' ? null : v })} />
             {pipelines.length > 1 && (
               <EditRow label="Pipeline" value={d.pipelineId} canEdit={edit && d.status === 'open'} display={pipeline?.name ?? '—'}
@@ -103,7 +104,7 @@ export function DealDetail() {
             <EditRow label="Deal type" value={d.dealTypeId} canEdit={edit} locked={locked('deal', 'dealTypeId')} display={label(d.dealTypeId)} renderEditor={(v, s) => <DictSelect kind="deal_type" value={v} onChange={s} />} onSave={(v) => patch({ dealTypeId: v })} />
             <EditRow label="Source" value={d.sourceId} canEdit={edit} locked={locked('deal', 'sourceId')} display={label(d.sourceId)} renderEditor={(v, s) => <DictSelect kind="lead_source" value={v} onChange={s} />} onSave={(v) => patch({ sourceId: v })} />
             <EditRow label="Visibility" value={d.visibility} canEdit={edit} locked={locked('deal', 'visibility')} display={d.visibility === 'private' ? 'Private (owner & admins)' : 'Shared'} renderEditor={(v, s) => <Select value={v} onChange={(e) => s(e.target.value)}><option value="shared">Shared</option><option value="private">Private</option></Select>} onSave={(v) => patch({ visibility: v })} />
-            <EditRow label="Description" value={d.description ?? ''} canEdit={edit} locked={locked('deal', 'description')} display={d.description ? <span className="whitespace-pre-wrap">{d.description}</span> : <span className="text-muted">—</span>} renderEditor={(v, s) => <Textarea autoFocus value={v} onChange={(e) => s(e.target.value)} />} onSave={(v) => patch({ description: v || null })} />
+            <EditRow name="description" rules={(v) => check(dealUpdateSchema, { description: v })} label="Description" value={d.description ?? ''} canEdit={edit} locked={locked('deal', 'description')} display={d.description ? <span className="whitespace-pre-wrap">{d.description}</span> : <span className="text-muted">—</span>} renderEditor={(v, s) => <Textarea autoFocus value={v} onChange={(e) => s(e.target.value)} />} onSave={(v) => patch({ description: v || null })} />
             <CustomFieldsRows entity="deal" custom={d.custom} stageId={d.stageId} canEdit={edit} onSave={(p) => patch({ custom: p })} />
             {d.lead && <div className="py-2 text-[13px] text-muted">Created from lead <Link className="text-brand-600 hover:underline" to={`/leads/${d.lead.id}`}>{d.lead.title}</Link></div>}
             {d.lostNote && <div className="py-2 text-[13px] text-muted">Lost note: {d.lostNote}</div>}

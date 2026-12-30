@@ -87,6 +87,9 @@
 :root:not([data-theme='dark']) .text-teal-600 { color: var(--color-teal-700); }
 :root:not([data-theme='dark']) .text-cyan-600 { color: var(--color-cyan-700); }
 :root:not([data-theme='dark']) .text-sky-600 { color: var(--color-sky-700); }
+/* Red passes on white cards, but not on the grey of the page. */
+:root:not([data-theme='dark']) .text-red-600 { color: var(--color-red-700); }
+:root:not([data-theme='dark']) .text-rose-600 { color: var(--color-rose-700); }
 [data-theme='dark'] .text-red-600 { color: var(--color-red-400); }
 [data-theme='dark'] .text-rose-600 { color: var(--color-rose-400); }
 [data-theme='dark'] .text-blue-600 { color: var(--color-blue-400); }

@@ -28,8 +28,13 @@ const wabaId = z.string().trim().regex(/^(\d{5,25})?$/, 'Use the WhatsApp Busine
 const id = z.coerce.number().int().positive();
 const text = (max: number) => z.string().trim().max(max);
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a colour like #4f46e5');
-/** Origins like https://example.com (scheme + host + optional port, no path). */
-const origin = z.string().trim().regex(/^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/i, 'Use an origin like https://www.example.com');
+/** A website as browsers name it: https://www.example.com. People paste "www.example.com" or the address of a page, which is just as clear. */
+export function toOrigin(site: string): string {
+  const s = site.trim();
+  return /^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?(\/.*)?$/i.test(s) ? toOrigin(`https://${s}`) : s.replace(/^(https?:\/\/[^/?#]+)[/?#].*$/i, '$1');
+}
+const origin = z.string().transform(toOrigin).pipe(z.string().max(200).regex(/^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/i,
+  { error: (i) => `Not a website: ${String(i.input).slice(0, 60)}. Use an address like https://www.example.com` }));
 
 export const webchatConfigSchema = z.object({
   greeting: text(300).default('Hi! How can we help?'),

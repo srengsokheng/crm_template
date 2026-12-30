@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { emailChangeSchema, passwordChangeSchema, profileSchema } from '@crm/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { api, ApiError, errorMessage } from '../../lib/api.ts';
+import { api, errorMessage } from '../../lib/api.ts';
 import { useMe } from '../../lib/hooks.ts';
 import { Button, Card, Field, Input, Select, Skeleton } from '../../components/ui/primitives.tsx';
 import { relative } from '../../lib/format.ts';
+import { check, useForm } from '../records/form.tsx';
 import { CalendarLinkCard } from './CalendarLinkCard.tsx';
 import { OutsideCalendarsCard } from './OutsideCalendarsCard.tsx';
 import { TelegramAlertsCard } from './TelegramAlertsCard.tsx';
@@ -33,29 +35,28 @@ export function AccountSettings() {
   );
 }
 
-function ProfileCard({ name: initial }: { name: string }) {
+function ProfileCard({ name: saved }: { name: string }) {
   const qc = useQueryClient();
-  const [name, setName] = useState(initial);
-  const [error, setError] = useState<string | undefined>();
+  const f = useForm({ name: saved }, (v) => check(profileSchema, v));
   const [saving, setSaving] = useState(false);
-  useEffect(() => setName(initial), [initial]);
+  useEffect(() => f.reset({ name: saved }), [saved]); // eslint-disable-line react-hooks/exhaustive-deps -- only when another name was saved
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    setSaving(true); setError(undefined);
+    setSaving(true);
     try {
-      await api.patch('/auth/profile', { name });
+      await api.patch('/auth/profile', f.values);
       await qc.invalidateQueries({ queryKey: ['me'] });
       qc.invalidateQueries({ queryKey: ['meta'] });
       toast.success('Name saved');
-    } catch (err) { setError(err instanceof ApiError ? err.fields?.name ?? err.message : errorMessage(err)); } finally { setSaving(false); }
+    } catch (err) { if (!f.fromError(err)) toast.error(errorMessage(err)); } finally { setSaving(false); }
   };
   return (
     <Card title="Profile">
-      <form onSubmit={save} className="max-w-md space-y-3">
-        <Field label="Name" htmlFor="acc-name" required error={error} hint="Shown to your team, on activities and on replies to customers.">
-          <Input id="acc-name" maxLength={100} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} invalid={!!error} />
+      <form {...f.bind} onSubmit={save} className="max-w-md space-y-3" noValidate>
+        <Field label="Name" htmlFor="acc-name" name="name" required error={f.errors.name} hint="Shown to your team, on activities and on replies to customers.">
+          <Input id="acc-name" maxLength={100} autoComplete="name" value={f.values.name} onChange={(e) => f.set('name', e.target.value)} />
         </Field>
-        <Button type="submit" variant="primary" disabled={saving || !name.trim() || name.trim() === initial}>{saving ? 'Saving…' : 'Save name'}</Button>
+        <Button type="submit" variant="primary" disabled={saving || f.values.name.trim() === saved}>{saving ? 'Saving…' : 'Save name'}</Button>
       </form>
     </Card>
   );
@@ -131,78 +132,68 @@ function SessionsCard() {
 }
 
 function EmailCard({ email }: { email: string }) {
-  const [next, setNext] = useState('');
-  const [password, setPassword] = useState('');
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const f = useForm({ newEmail: '', currentPassword: '' }, (v) => check(emailChangeSchema, { ...v, newEmail: v.newEmail.trim() }));
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    setSaving(true); setErrors({});
+    setSaving(true);
     try {
-      const r = await api.post<{ sentTo: string }>('/auth/email', { newEmail: next.trim(), currentPassword: password });
-      setSentTo(r.sentTo); setNext(''); setPassword('');
-    } catch (err) {
-      if (err instanceof ApiError && err.fields) setErrors(err.fields as Record<string, string>);
-      else toast.error(errorMessage(err));
-    } finally { setSaving(false); }
+      const r = await api.post<{ sentTo: string }>('/auth/email', { ...f.values, newEmail: f.values.newEmail.trim() });
+      setSentTo(r.sentTo); f.reset();
+    } catch (err) { if (!f.fromError(err)) toast.error(errorMessage(err)); } finally { setSaving(false); }
   };
   return (
     <Card title="Sign-in email">
-      <form onSubmit={save} className="max-w-md space-y-3">
+      <form {...f.bind} onSubmit={save} className="max-w-md space-y-3" noValidate>
         <p className="text-sm text-muted">Currently <span className="font-medium text-[var(--text)]">{email}</span>. We’ll send a confirmation link to the new address; your email changes when you open it.</p>
         {sentTo && <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200" role="status">Check {sentTo} for a confirmation link (valid for 1 hour). Until you open it, you keep signing in with {email}.</p>}
         {/* Password managers fill a saved login into "email + password" forms; give them the current
             address here so they don't put it into "New email". */}
         <input type="text" name="username" autoComplete="username" value={email} readOnly hidden />
-        <Field label="New email" htmlFor="acc-new-email" required error={errors.newEmail}>
-          <Input id="acc-new-email" type="email" name="new-email" autoComplete="off" maxLength={200} value={next} onChange={(e) => setNext(e.target.value)} invalid={!!errors.newEmail} />
+        <Field label="New email" htmlFor="acc-new-email" name="newEmail" required error={f.errors.newEmail}>
+          <Input id="acc-new-email" type="email" name="new-email" autoComplete="off" maxLength={200} value={f.values.newEmail} onChange={(e) => f.set('newEmail', e.target.value)} />
         </Field>
-        <Field label="Current password" htmlFor="acc-email-password" required error={errors.currentPassword} hint="To make sure it’s you.">
-          <Input id="acc-email-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} invalid={!!errors.currentPassword} />
+        <Field label="Current password" htmlFor="acc-email-password" name="currentPassword" required error={f.errors.currentPassword} hint="To make sure it’s you.">
+          <Input id="acc-email-password" type="password" autoComplete="current-password" value={f.values.currentPassword} onChange={(e) => f.set('currentPassword', e.target.value)} />
         </Field>
-        <Button type="submit" variant="primary" disabled={saving || !next.trim() || !password}>{saving ? 'Sending…' : 'Send confirmation link'}</Button>
+        <Button type="submit" variant="primary" disabled={saving}>{saving ? 'Sending…' : 'Send confirmation link'}</Button>
       </form>
     </Card>
   );
 }
 
 function PasswordCard() {
-  const [current, setCurrent] = useState('');
-  const [next, setNext] = useState('');
-  const [confirm, setConfirm] = useState('');
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const f = useForm({ currentPassword: '', newPassword: '', confirm: '' }, (v) => ({
+    ...check(passwordChangeSchema, v), ...(v.confirm !== v.newPassword && { confirm: 'The passwords don’t match' }) }));
   const [saving, setSaving] = useState(false);
-  const mismatch = confirm.length > 0 && confirm !== next;
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    if (mismatch) return;
-    setSaving(true); setErrors({});
+    const { confirm, ...body } = f.values;
+    if (confirm !== body.newPassword) { f.refuse({ ...check(passwordChangeSchema, body), confirm: 'The passwords don’t match' }); return; } // the server sees only one of the two
+    setSaving(true);
     try {
-      const r = await api.post<{ signedOutSessions: number }>('/auth/password', { currentPassword: current, newPassword: next });
-      setCurrent(''); setNext(''); setConfirm('');
+      const r = await api.post<{ signedOutSessions: number }>('/auth/password', body);
+      f.reset();
       toast.success(r.signedOutSessions ? `Password changed. You were signed out on ${r.signedOutSessions} other device${r.signedOutSessions === 1 ? '' : 's'}.` : 'Password changed');
-    } catch (err) {
-      if (err instanceof ApiError && err.fields) setErrors(err.fields as Record<string, string>);
-      toast.error(errorMessage(err));
-    } finally { setSaving(false); }
+    } catch (err) { if (!f.fromError(err)) toast.error(errorMessage(err)); } finally { setSaving(false); }
   };
   return (
     <Card title="Password">
-      <form onSubmit={save} className="max-w-md space-y-3">
+      <form {...f.bind} onSubmit={save} className="max-w-md space-y-3" noValidate>
         {/* Lets password managers attach the change to the right account. */}
         <input type="text" name="username" autoComplete="username" value="" readOnly hidden />
-        <Field label="Current password" htmlFor="acc-current" required error={errors.currentPassword}>
-          <Input id="acc-current" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} invalid={!!errors.currentPassword} />
+        <Field label="Current password" htmlFor="acc-current" name="currentPassword" required error={f.errors.currentPassword}>
+          <Input id="acc-current" type="password" autoComplete="current-password" value={f.values.currentPassword} onChange={(e) => f.set('currentPassword', e.target.value)} />
         </Field>
-        <Field label="New password" htmlFor="acc-new" required error={errors.newPassword} hint="At least 8 characters.">
-          <Input id="acc-new" type="password" autoComplete="new-password" minLength={8} maxLength={200} value={next} onChange={(e) => setNext(e.target.value)} invalid={!!errors.newPassword} />
+        <Field label="New password" htmlFor="acc-new" name="newPassword" required error={f.errors.newPassword} hint="At least 8 characters.">
+          <Input id="acc-new" type="password" autoComplete="new-password" maxLength={200} value={f.values.newPassword} onChange={(e) => f.set('newPassword', e.target.value)} />
         </Field>
-        <Field label="Repeat new password" htmlFor="acc-confirm" required error={mismatch ? 'The passwords don’t match' : undefined}>
-          <Input id="acc-confirm" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} invalid={mismatch} />
+        <Field label="Repeat new password" htmlFor="acc-confirm" name="confirm" required error={f.errors.confirm}>
+          <Input id="acc-confirm" type="password" autoComplete="new-password" value={f.values.confirm} onChange={(e) => f.set('confirm', e.target.value)} />
         </Field>
         <p className="text-xs text-muted">Changing your password signs you out on your other devices.</p>
-        <Button type="submit" variant="primary" disabled={saving || !current || next.length < 8 || confirm !== next}>{saving ? 'Changing…' : 'Change password'}</Button>
+        <Button type="submit" variant="primary" disabled={saving}>{saving ? 'Changing…' : 'Change password'}</Button>
       </form>
     </Card>
   );

@@ -15,6 +15,7 @@ import { lookup } from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import { isIP, type LookupFunction } from 'node:net';
+import { isHostPattern } from '@crm/shared';
 
 export const policy = {
   allowHttp: process.env.WEBHOOK_ALLOW_HTTP === 'true' && process.env.NODE_ENV !== 'production',
@@ -30,8 +31,7 @@ export const newWebhookSecret = () => `whsec_${randomBytes(24).toString('base64u
 export function normaliseHost(entry: string): string | null {
   const s = entry.trim().toLowerCase();
   if (s === 'localhost' && policy.allowPrivate) return s; // local development only
-  const m = /^(\*\.)?([a-z0-9-]+(\.[a-z0-9-]+)+)$/.exec(s);
-  return m ? s : null;
+  return isHostPattern(s) ? s : null;
 }
 
 export function hostAllowed(host: string, allowed: string[]): boolean {

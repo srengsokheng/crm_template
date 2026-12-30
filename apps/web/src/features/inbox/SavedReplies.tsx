@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { MessageSquareText, Pencil, Plus, Trash2 } from 'lucide-react';
-import { fillPlaceholders } from '@crm/shared';
+import { fillPlaceholders, savedReplySchema } from '@crm/shared';
 import { api, errorMessage } from '../../lib/api.ts';
 import { useMe } from '../../lib/hooks.ts';
 import { Badge, Button, Checkbox, ErrorState, Field, IconButton, Input, Skeleton, Textarea } from '../../components/ui/primitives.tsx';
 import { ConfirmDialog, Dialog, Popover } from '../../components/ui/overlays.tsx';
+import { check, useForm } from '../records/form.tsx';
 
 interface SavedReply { id: number; title: string; body: string; shared: boolean; ownerName: string; canEdit: boolean }
 
@@ -50,7 +51,7 @@ export function SavedRepliesMenu({ name, onInsert }: { name: string; onInsert: (
         </div>
         <div className="border-t border-base p-2"><Button size="sm" variant="ghost" icon={<Plus className="size-3.5" />} onClick={() => { setEditing('new'); setOpen(false); }}>New saved reply</Button></div>
       </Popover>
-      <SavedReplyDialog value={editing} onClose={() => setEditing(null)} canShare={!!me?.role.isAdmin} onSaved={() => qc.invalidateQueries({ queryKey: ['saved-replies'] })} />
+      {editing && <SavedReplyDialog value={editing} onClose={() => setEditing(null)} canShare={!!me?.role.isAdmin} onSaved={() => qc.invalidateQueries({ queryKey: ['saved-replies'] })} />}
       <ConfirmDialog open={!!deleting} onOpenChange={(v) => !v && setDeleting(null)} danger confirmLabel="Delete" title={`Delete “${deleting?.title ?? ''}”?`}
         description={deleting?.shared ? 'It is removed for the whole team.' : undefined}
         onConfirm={async () => {
@@ -61,33 +62,30 @@ export function SavedRepliesMenu({ name, onInsert }: { name: string; onInsert: (
   );
 }
 
-function SavedReplyDialog({ value, onClose, canShare, onSaved }: { value: SavedReply | 'new' | null; onClose: () => void; canShare: boolean; onSaved: () => void }) {
-  const [title, setTitle] = useState('');
-  const [body, setBody] = useState('');
-  const [shared, setShared] = useState(false);
+function SavedReplyDialog({ value, onClose, canShare, onSaved }: { value: SavedReply | 'new'; onClose: () => void; canShare: boolean; onSaved: () => void }) {
+  const isNew = value === 'new';
+  const f = useForm(isNew ? { title: '', body: '', shared: false } : { title: value.title, body: value.body, shared: value.shared }, (v) => check(savedReplySchema, v));
   const [saving, setSaving] = useState(false);
-  useEffect(() => {
-    if (value === 'new') { setTitle(''); setBody(''); setShared(false); }
-    else if (value) { setTitle(value.title); setBody(value.body); setShared(value.shared); }
-  }, [value]);
-  const save = async () => {
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
     setSaving(true);
+    const { shared, ...text } = f.values;
     try {
-      if (value === 'new') await api.post('/inbox/saved-replies', { title, body, shared });
-      else if (value) await api.patch(`/inbox/saved-replies/${value.id}`, { title, body, ...(canShare ? { shared } : {}) });
+      if (isNew) await api.post('/inbox/saved-replies', f.values);
+      else await api.patch(`/inbox/saved-replies/${value.id}`, { ...text, ...(canShare && { shared }) });
       onSaved(); onClose(); toast.success('Saved reply saved');
-    } catch (e) { toast.error(errorMessage(e)); } finally { setSaving(false); }
+    } catch (err) { if (!f.fromError(err)) toast.error(errorMessage(err)); setSaving(false); }
   };
   return (
-    <Dialog open={!!value} onOpenChange={(v) => !v && onClose()} title={value === 'new' ? 'New saved reply' : 'Edit saved reply'}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!title.trim() || !body.trim() || saving} onClick={save}>Save</Button></>}>
-      <div className="space-y-3">
-        <Field label="Title" htmlFor="sr-title" required><Input id="sr-title" maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Opening hours" /></Field>
-        <Field label="Text" htmlFor="sr-body" required hint="{{first_name}} and {{name}} become the customer’s name, {{agent}} your name.">
-          <Textarea id="sr-body" rows={5} maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} />
+    <Dialog open onOpenChange={(v) => !v && onClose()} title={isNew ? 'New saved reply' : 'Edit saved reply'}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button type="submit" form="sr-form" variant="primary" loading={saving}>Save</Button></>}>
+      <form id="sr-form" {...f.bind} onSubmit={save} className="space-y-3" noValidate>
+        <Field label="Title" htmlFor="sr-title" name="title" required error={f.errors.title}><Input id="sr-title" maxLength={80} value={f.values.title} onChange={(e) => f.set('title', e.target.value)} placeholder="Opening hours" /></Field>
+        <Field label="Text" htmlFor="sr-body" name="body" required error={f.errors.body} hint="{{first_name}} and {{name}} become the customer’s name, {{agent}} your name.">
+          <Textarea id="sr-body" rows={5} maxLength={4000} value={f.values.body} onChange={(e) => f.set('body', e.target.value)} />
         </Field>
-        {canShare && <Checkbox checked={shared} onChange={setShared} label="Share with the whole team" />}
-      </div>
+        {canShare && <Checkbox checked={f.values.shared} onChange={(v) => f.set('shared', v)} label="Share with the whole team" />}
+      </form>
     </Dialog>
   );
 }

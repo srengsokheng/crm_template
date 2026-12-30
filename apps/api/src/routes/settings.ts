@@ -40,6 +40,14 @@ export async function settingsRoutes(app: FastifyInstance) {
     return camel(row);
   });
 
+  /** Two entries with the same name in one list can't be told apart in menus, filters and reports. */
+  const assertNewName = async (taken: Promise<unknown>, what: string, field = 'name') => {
+    if (!(await taken)) return;
+    const message = `There is already a ${what} with this name`;
+    throw badRequest(message, { [field]: message });
+  };
+  const stageNamed = (pipelineId: number, name: string, but = 0) => q1(sql`SELECT 1 FROM stages WHERE pipeline_id = ${pipelineId} AND lower(name) = lower(${name}) AND id <> ${but}`);
+
   // ─────────────── Pipelines & stages ───────────────
   app.post('/pipelines', async (req, reply) => {
     const ctx = ctxOf(req);
@@ -96,6 +104,7 @@ export async function settingsRoutes(app: FastifyInstance) {
     const p = await q1(sql`SELECT 1 FROM pipelines WHERE id = ${id} AND workspace_id = ${ctx.workspaceId}`);
     if (!p) throw notFound('Pipeline');
     if (body.kind === 'won' && (await q1(sql`SELECT 1 FROM stages WHERE pipeline_id = ${id} AND kind = 'won'`))) throw badRequest('A pipeline can have only one won stage', { kind: 'Already has a won stage' });
+    await assertNewName(stageNamed(id, body.name), 'stage');
     // New open stages go before the closed stages.
     const sort = body.kind === 'open'
       ? (await q1<{ s: number }>(sql`SELECT coalesce(max(sort) FILTER (WHERE kind = 'open'), -1) + 1 AS s FROM stages WHERE pipeline_id = ${id}`))!.s
@@ -118,6 +127,7 @@ export async function settingsRoutes(app: FastifyInstance) {
       if (n!.n > 0) throw badRequest('You can’t change the type of a stage that has records in it');
       if (body.kind === 'won' && (await q1(sql`SELECT 1 FROM stages WHERE pipeline_id = ${s.pipeline_id} AND kind = 'won'`))) throw badRequest('A pipeline can have only one won stage');
     }
+    if (body.name) await assertNewName(stageNamed(s.pipeline_id, body.name, id), 'stage');
     const row = await q1(sql`UPDATE stages SET name = coalesce(${body.name ?? null}, name), color = coalesce(${body.color ?? null}, color),
       kind = coalesce(${body.kind ?? null}, kind),
       probability = CASE WHEN ${body.probability !== undefined} THEN ${body.probability ?? null}::smallint ELSE probability END,
@@ -220,6 +230,7 @@ export async function settingsRoutes(app: FastifyInstance) {
     const ctx = ctxOf(req);
     requireAdmin(ctx);
     const body = parse(dictionaryItemSchema, req.body);
+    await assertNewName(q1(sql`SELECT 1 FROM dictionary_items WHERE workspace_id = ${ctx.workspaceId} AND kind = ${body.kind} AND lower(label) = lower(${body.label})`), 'choice', 'label');
     const row = await q1(sql`INSERT INTO dictionary_items (workspace_id, kind, label, sort)
       VALUES (${ctx.workspaceId}, ${body.kind}, ${body.label}, (SELECT coalesce(max(sort),0)+1 FROM dictionary_items WHERE workspace_id = ${ctx.workspaceId} AND kind = ${body.kind}))
       RETURNING *`);
@@ -229,6 +240,10 @@ export async function settingsRoutes(app: FastifyInstance) {
     const ctx = ctxOf(req);
     requireAdmin(ctx);
     const body = parse(dictionaryUpdateSchema, req.body);
+    if (body.label) {
+      await assertNewName(q1(sql`SELECT 1 FROM dictionary_items o JOIN dictionary_items d ON d.workspace_id = o.workspace_id AND d.kind = o.kind AND d.id <> o.id
+        WHERE o.id = ${Number(req.params.id)} AND o.workspace_id = ${ctx.workspaceId} AND lower(d.label) = lower(${body.label})`), 'choice', 'label');
+    }
     const row = await q1(sql`UPDATE dictionary_items SET label = coalesce(${body.label ?? null}, label), is_active = coalesce(${body.isActive ?? null}, is_active)
       WHERE id = ${Number(req.params.id)} AND workspace_id = ${ctx.workspaceId} RETURNING *`);
     if (!row) throw notFound('Item');

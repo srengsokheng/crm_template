@@ -1,13 +1,13 @@
 import { Switch } from '../../components/ui/controls.tsx';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { AlertTriangle, Copy, Plus } from 'lucide-react';
-import { CHANNEL_LABELS, isMetaKind, META_ACCOUNT_LABELS, type ChannelKind, type MetaKind } from '@crm/shared';
+import { CHANNEL_LABELS, channelCreateSchema, channelUpdateSchema, isMetaKind, META_ACCOUNT_LABELS, telegramLoginSchema, type ChannelKind, type MetaKind } from '@crm/shared';
 import { ChannelIcon } from '../inbox/InboxPage.tsx';
 import { api, errorMessage } from '../../lib/api.ts';
 import { Badge, Button, Card, Checkbox, EmptyState, ErrorState, Field, Input, Skeleton, Textarea } from '../../components/ui/primitives.tsx';
-import { UserSelect } from '../records/form.tsx';
+import { check, UserSelect, useForm } from '../records/form.tsx';
 import { ConfirmDialog, Dialog } from '../../components/ui/overlays.tsx';
 import { AdminOnly } from './SettingsLayout.tsx';
 
@@ -42,13 +42,28 @@ export function ChannelsSettings() {
           <Card><EmptyState icon={<Plus className="size-5" />} title="No channels yet" description="Add a chat to your website, or connect Telegram, Facebook Messenger, Instagram or WhatsApp, to start receiving messages." /></Card>
         ) : channels.map((c) => <ChannelCard key={c.id} c={c} onChange={refresh} />)}
       </div>
-      <AddWebchat open={adding === 'webchat'} onOpenChange={(v) => setAdding(v ? 'webchat' : null)} onAdded={refresh} />
-      <AddTelegram open={adding === 'telegram_bot'} onOpenChange={(v) => setAdding(v ? 'telegram_bot' : null)} onAdded={refresh} />
-      <AddTelegramUser open={adding === 'telegram_user'} onOpenChange={(v) => setAdding(v ? 'telegram_user' : null)} onAdded={refresh} />
-      {adding && isMetaKind(adding) && <AddMeta kind={adding} open onOpenChange={(v) => { if (!v) setAdding(null); }} onAdded={refresh} />}
+      {adding === 'webchat' && <AddWebchat onClose={() => setAdding(null)} onAdded={refresh} />}
+      {adding === 'telegram_bot' && <AddTelegram onClose={() => setAdding(null)} onAdded={refresh} />}
+      {adding === 'telegram_user' && <AddTelegramUser onClose={() => setAdding(null)} onAdded={refresh} />}
+      {adding && isMetaKind(adding) && <AddMeta kind={adding} onClose={() => setAdding(null)} onAdded={refresh} />}
     </AdminOnly>
   );
 }
+
+/** Sends a channel form: what is wrong goes next to its field, the rest into a toast. */
+function useChannelForm<T extends Record<string, unknown>>(initial: T, toBody: (v: T) => object, onDone: () => void) {
+  const f = useForm<T>(initial, (v) => check('kind' in toBody(v) ? channelCreateSchema : channelUpdateSchema, toBody(v) as Record<string, unknown>));
+  const [saving, setSaving] = useState(false);
+  /** `only`: the one field the server's answer is about, whatever it says ("This bot is already connected"). */
+  const send = async (request: (body: object) => Promise<unknown>, done: string, only?: string) => {
+    setSaving(true);
+    try { await request(toBody(f.values)); onDone(); toast.success(done); }
+    catch (e) { if (!f.fromError(e)) { if (only) f.refuse({ [only]: errorMessage(e) }); else toast.error(errorMessage(e)); } } finally { setSaving(false); }
+  };
+  return { ...f, saving, send };
+}
+const add = (body: object) => api.post('/channels', body);
+const submit = (go: () => Promise<void>) => (e: FormEvent) => { e.preventDefault(); void go(); };
 
 function ChannelCard({ c, onChange }: { c: Channel; onChange: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -69,7 +84,7 @@ function ChannelCard({ c, onChange }: { c: Channel; onChange: () => void }) {
       </div>}>
       {c.lastError && <p className="mb-3 rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:bg-rose-500/10 dark:text-rose-300" role="alert">{c.lastError}</p>}
       <p className="mb-3 text-xs text-muted">{CHANNEL_LABELS[c.kind]} · {c.conversationCount} conversation{c.conversationCount === 1 ? '' : 's'}</p>
-      {c.kind === 'webchat' ? <WebchatDetails c={c} save={(b) => patch(b, 'Chat settings saved')} busy={busy} />
+      {c.kind === 'webchat' ? <WebchatDetails c={c} onChange={onChange} />
         : isMetaKind(c.kind) ? <MetaDetails c={c} kind={c.kind} onChange={onChange} />
         : c.kind === 'telegram_user' ? <TelegramUserDetails c={c} onChange={onChange} save={(b, ok) => patch(b, ok)} busy={busy} /> : <TelegramDetails c={c} />}
       <ConfirmDialog open={confirm} onOpenChange={setConfirm} danger confirmLabel="Delete channel" title={`Delete “${c.name}”?`}
@@ -79,15 +94,15 @@ function ChannelCard({ c, onChange }: { c: Channel; onChange: () => void }) {
   );
 }
 
-function WebchatDetails({ c, save, busy }: { c: Channel; save: (b: Record<string, unknown>) => void; busy: boolean }) {
+const chatSettings = (c: Channel) => ({ greeting: c.config.greeting ?? '', color: c.config.color ?? '#4f46e5', allowedOrigins: (c.config.allowedOrigins ?? []).join('\n') });
+
+function WebchatDetails({ c, onChange }: { c: Channel; onChange: () => void }) {
   const snippet = `<script src="${window.location.origin}/widget.js" data-key="${c.publicKey}" async></script>`;
-  const [greeting, setGreeting] = useState(c.config.greeting ?? '');
-  const [color, setColor] = useState(c.config.color ?? '#4f46e5');
-  const [origins, setOrigins] = useState((c.config.allowedOrigins ?? []).join('\n'));
-  useEffect(() => { setGreeting(c.config.greeting ?? ''); setColor(c.config.color ?? '#4f46e5'); setOrigins((c.config.allowedOrigins ?? []).join('\n')); }, [c.config.greeting, c.config.color, c.config.allowedOrigins]);
+  const f = useChannelForm(chatSettings(c), (v) => ({ ...v, allowedOrigins: v.allowedOrigins.split(/\s+/).filter(Boolean) }), onChange);
+  useEffect(() => f.reset(chatSettings(c)), [c.config.greeting, c.config.color, c.config.allowedOrigins]); // eslint-disable-line react-hooks/exhaustive-deps -- only when something else was saved
   const copy = async () => { try { await navigator.clipboard.writeText(snippet); toast.success('Copied'); } catch { toast.error('Copy failed — select the code and copy it'); } };
   return (
-    <div className="space-y-4">
+    <form {...f.bind} onSubmit={submit(() => f.send((b) => api.patch(`/channels/${c.id}`, b), 'Chat settings saved'))} className="space-y-4" noValidate>
       <Field label="Add this to your website, just before </body>">
         <div className="flex items-start gap-2">
           <code tabIndex={0} className="block min-w-0 flex-1 overflow-x-auto whitespace-pre rounded-md bg-[var(--surface-2)] px-3 py-2 text-xs">{snippet}</code>
@@ -95,16 +110,16 @@ function WebchatDetails({ c, save, busy }: { c: Channel; save: (b: Record<string
         </div>
       </Field>
       <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_10rem]">
-        <Field label="Greeting" htmlFor={`g${c.id}`}><Input id={`g${c.id}`} maxLength={300} value={greeting} onChange={(e) => setGreeting(e.target.value)} /></Field>
-        <Field label="Colour" htmlFor={`c${c.id}`}><div className="flex items-center gap-2"><input type="color" aria-label="Pick colour" value={color} onChange={(e) => setColor(e.target.value)} className="h-9 w-10 cursor-pointer rounded border border-base bg-transparent" /><Input id={`c${c.id}`} value={color} onChange={(e) => setColor(e.target.value)} /></div></Field>
+        <Field label="Greeting" htmlFor={`g${c.id}`} name="greeting" error={f.errors.greeting}><Input id={`g${c.id}`} maxLength={300} value={f.values.greeting} onChange={(e) => f.set('greeting', e.target.value)} /></Field>
+        <Field label="Colour" htmlFor={`c${c.id}`} name="color" error={f.errors.color}><div className="flex items-center gap-2"><input type="color" aria-label="Pick colour" value={/^#[0-9a-f]{6}$/i.test(f.values.color) ? f.values.color : '#000000'} onChange={(e) => f.set('color', e.target.value)} className="h-9 w-10 cursor-pointer rounded border border-base bg-transparent" /><Input id={`c${c.id}`} maxLength={7} value={f.values.color} onChange={(e) => f.set('color', e.target.value.trim())} /></div></Field>
       </div>
-      <Field label="Allowed websites" htmlFor={`o${c.id}`} hint="One per line, like https://www.example.com. Leave empty to allow any website.">
-        <Textarea id={`o${c.id}`} rows={2} value={origins} onChange={(e) => setOrigins(e.target.value)} placeholder="https://www.example.com" />
+      <Field label="Allowed websites" htmlFor={`o${c.id}`} name="allowedOrigins" error={f.errorOf('allowedOrigins')} hint="One per line, like https://www.example.com. Leave empty to allow any website.">
+        <Textarea id={`o${c.id}`} rows={2} value={f.values.allowedOrigins} onChange={(e) => f.set('allowedOrigins', e.target.value)} placeholder="https://www.example.com" />
       </Field>
       <div className="flex justify-end">
-        <Button variant="primary" disabled={busy} onClick={() => save({ greeting, color, allowedOrigins: origins.split(/\s+/).map((s) => s.trim().replace(/\/$/, '')).filter(Boolean) })}>Save</Button>
+        <Button type="submit" variant="primary" loading={f.saving}>Save</Button>
       </div>
-    </div>
+    </form>
   );
 }
 
@@ -118,45 +133,34 @@ function TelegramDetails({ c }: { c: Channel }) {
   );
 }
 
-function AddWebchat({ open, onOpenChange, onAdded }: { open: boolean; onOpenChange: (v: boolean) => void; onAdded: () => void }) {
-  const [name, setName] = useState('Website chat');
-  const [greeting, setGreeting] = useState('Hi! How can we help?');
-  const [saving, setSaving] = useState(false);
-  const save = async () => {
-    setSaving(true);
-    try { await api.post('/channels', { kind: 'webchat', name, greeting }); onAdded(); onOpenChange(false); toast.success('Website chat added — copy the code onto your site'); }
-    catch (e) { toast.error(errorMessage(e)); } finally { setSaving(false); }
-  };
+interface AddProps { onClose: () => void; onAdded: () => void }
+function AddWebchat({ onClose, onAdded }: AddProps) {
+  const f = useChannelForm({ name: 'Website chat', greeting: 'Hi! How can we help?' }, (v) => ({ kind: 'webchat', ...v }), () => { onAdded(); onClose(); });
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Add website chat" description="A chat button for your website. You’ll get a line of code to paste into your site."
-      footer={<><Button onClick={() => onOpenChange(false)}>Cancel</Button><Button variant="primary" disabled={!name.trim() || saving} onClick={save}>Add</Button></>}>
-      <div className="space-y-3">
-        <Field label="Name shown to visitors" htmlFor="wc-name" required><Input id="wc-name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="Greeting" htmlFor="wc-greeting"><Input id="wc-greeting" maxLength={300} value={greeting} onChange={(e) => setGreeting(e.target.value)} /></Field>
-      </div>
+    <Dialog open onOpenChange={(v) => !v && onClose()} title="Add website chat" description="A chat button for your website. You’ll get a line of code to paste into your site."
+      footer={<><Button onClick={onClose}>Cancel</Button><Button type="submit" form="wc-form" variant="primary" loading={f.saving}>Add</Button></>}>
+      <form id="wc-form" {...f.bind} onSubmit={submit(() => f.send(add, 'Website chat added — copy the code onto your site'))} className="space-y-3" noValidate>
+        <Field label="Name shown to visitors" htmlFor="wc-name" name="name" required error={f.errors.name}><Input id="wc-name" maxLength={80} value={f.values.name} onChange={(e) => f.set('name', e.target.value)} /></Field>
+        <Field label="Greeting" htmlFor="wc-greeting" name="greeting" error={f.errors.greeting}><Input id="wc-greeting" maxLength={300} value={f.values.greeting} onChange={(e) => f.set('greeting', e.target.value)} /></Field>
+      </form>
     </Dialog>
   );
 }
 
-function AddTelegram({ open, onOpenChange, onAdded }: { open: boolean; onOpenChange: (v: boolean) => void; onAdded: () => void }) {
-  const [token, setToken] = useState('');
-  const [saving, setSaving] = useState(false);
-  useEffect(() => { if (open) setToken(''); }, [open]);
-  const save = async () => {
-    setSaving(true);
-    try { await api.post('/channels', { kind: 'telegram_bot', token: token.trim() }); onAdded(); onOpenChange(false); toast.success('Telegram bot connected'); }
-    catch (e) { toast.error(errorMessage(e)); } finally { setSaving(false); }
-  };
+function AddTelegram({ onClose, onAdded }: AddProps) {
+  const f = useChannelForm({ token: '' }, (v) => ({ kind: 'telegram_bot', token: v.token.trim() }), () => { onAdded(); onClose(); });
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Connect a Telegram bot"
-      footer={<><Button onClick={() => onOpenChange(false)}>Cancel</Button><Button variant="primary" disabled={!token.trim() || saving} onClick={save}>{saving ? 'Connecting…' : 'Connect'}</Button></>}>
+    <Dialog open onOpenChange={(v) => !v && onClose()} title="Connect a Telegram bot"
+      footer={<><Button onClick={onClose}>Cancel</Button><Button type="submit" form="tg-form" variant="primary" disabled={f.saving}>{f.saving ? 'Connecting…' : 'Connect'}</Button></>}>
       <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm text-muted">
         <li>In Telegram, open <a className="text-brand-600 underline underline-offset-2 dark:text-brand-200" href="https://t.me/BotFather" target="_blank" rel="noreferrer">@BotFather</a> and send /newbot (or pick an existing bot).</li>
         <li>Copy the token it gives you and paste it below.</li>
       </ol>
-      <Field label="Bot token" htmlFor="tg-token" hint="Stored encrypted. Anyone with the token can control the bot, so don’t share it elsewhere.">
-        <Input id="tg-token" autoComplete="off" spellCheck={false} placeholder="123456789:AA…" value={token} onChange={(e) => setToken(e.target.value)} />
-      </Field>
+      <form id="tg-form" {...f.bind} onSubmit={submit(() => f.send(add, 'Telegram bot connected', 'token'))} noValidate>
+        <Field label="Bot token" htmlFor="tg-token" name="token" required error={f.errors.token} hint="Stored encrypted. Anyone with the token can control the bot, so don’t share it elsewhere.">
+          <Input id="tg-token" autoComplete="off" spellCheck={false} placeholder="123456789:AA…" value={f.values.token} onChange={(e) => f.set('token', e.target.value)} />
+        </Field>
+      </form>
     </Dialog>
   );
 }
@@ -180,48 +184,38 @@ const META_STEPS: Record<MetaKind, string[]> = {
   ],
 };
 
-function MetaCredentialFields({ token, setToken, secret, setSecret, idPrefix }: { token: string; setToken: (v: string) => void; secret: string; setSecret: (v: string) => void; idPrefix: string }) {
+function MetaCredentialFields({ values, onChange, errors, idPrefix }: { values: { accessToken: string; appSecret: string }; onChange: (k: 'accessToken' | 'appSecret', v: string) => void; errors: Record<string, string>; idPrefix: string }) {
   return (
     <>
-      <Field label="Access token" htmlFor={`${idPrefix}-token`} required hint="Stored encrypted and never shown again.">
-        <Input id={`${idPrefix}-token`} type="password" autoComplete="off" spellCheck={false} value={token} onChange={(e) => setToken(e.target.value)} />
+      <Field label="Access token" htmlFor={`${idPrefix}-token`} name="accessToken" required error={errors.accessToken} hint="Stored encrypted and never shown again.">
+        <Input id={`${idPrefix}-token`} type="password" autoComplete="off" spellCheck={false} value={values.accessToken} onChange={(e) => onChange('accessToken', e.target.value)} />
       </Field>
-      <Field label="App secret" htmlFor={`${idPrefix}-secret`} required hint="App settings → Basic. Used to check that messages really come from Meta.">
-        <Input id={`${idPrefix}-secret`} type="password" autoComplete="off" spellCheck={false} value={secret} onChange={(e) => setSecret(e.target.value)} />
+      <Field label="App secret" htmlFor={`${idPrefix}-secret`} name="appSecret" required error={errors.appSecret} hint="App settings → Basic. Used to check that messages really come from Meta.">
+        <Input id={`${idPrefix}-secret`} type="password" autoComplete="off" spellCheck={false} value={values.appSecret} onChange={(e) => onChange('appSecret', e.target.value)} />
       </Field>
     </>
   );
 }
 
-function AddMeta({ kind, open, onOpenChange, onAdded }: { kind: MetaKind; open: boolean; onOpenChange: (v: boolean) => void; onAdded: () => void }) {
-  const [accountId, setAccountId] = useState('');
-  const [waba, setWaba] = useState('');
-  const [token, setToken] = useState('');
-  const [secret, setSecret] = useState('');
-  const [saving, setSaving] = useState(false);
-  const save = async () => {
-    setSaving(true);
-    try {
-      await api.post('/channels', { kind, accountId: accountId.trim(), accessToken: token.trim(), appSecret: secret.trim(), ...(kind === 'whatsapp' && waba.trim() ? { businessAccountId: waba.trim() } : {}) });
-      onAdded(); onOpenChange(false); toast.success(`${CHANNEL_LABELS[kind]} connected — finish the webhook setup on the channel`);
-    } catch (e) { toast.error(errorMessage(e)); } finally { setSaving(false); }
-  };
+function AddMeta({ kind, onClose, onAdded }: AddProps & { kind: MetaKind }) {
+  const f = useChannelForm({ accountId: '', accessToken: '', appSecret: '', businessAccountId: '' },
+    ({ businessAccountId, ...v }) => ({ kind, ...v, ...(kind === 'whatsapp' && businessAccountId.trim() ? { businessAccountId } : {}) }), () => { onAdded(); onClose(); });
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={`Connect ${CHANNEL_LABELS[kind]}`}
+    <Dialog open onOpenChange={(v) => !v && onClose()} title={`Connect ${CHANNEL_LABELS[kind]}`}
       description="Uses Meta’s official API for business accounts. Personal accounts can’t be connected."
-      footer={<><Button onClick={() => onOpenChange(false)}>Cancel</Button><Button variant="primary" disabled={!accountId.trim() || !token.trim() || !secret.trim() || saving} onClick={save}>{saving ? 'Checking…' : 'Connect'}</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button type="submit" form="meta-form" variant="primary" disabled={f.saving}>{f.saving ? 'Checking…' : 'Connect'}</Button></>}>
       <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm text-muted">{META_STEPS[kind].map((s) => <li key={s}>{s}</li>)}</ol>
-      <div className="space-y-3">
-        <Field label={META_ACCOUNT_LABELS[kind]} htmlFor="meta-account" required>
-          <Input id="meta-account" inputMode="numeric" autoComplete="off" value={accountId} onChange={(e) => setAccountId(e.target.value)} />
+      <form id="meta-form" {...f.bind} onSubmit={submit(() => f.send(add, `${CHANNEL_LABELS[kind]} connected — finish the webhook setup on the channel`))} className="space-y-3" noValidate>
+        <Field label={META_ACCOUNT_LABELS[kind]} htmlFor="meta-account" name="accountId" required error={f.errors.accountId}>
+          <Input id="meta-account" inputMode="numeric" autoComplete="off" value={f.values.accountId} onChange={(e) => f.set('accountId', e.target.value)} />
         </Field>
-        <MetaCredentialFields token={token} setToken={setToken} secret={secret} setSecret={setSecret} idPrefix="meta" />
+        <MetaCredentialFields values={f.values} onChange={f.set} errors={f.errors} idPrefix="meta" />
         {kind === 'whatsapp' && (
-          <Field label="WhatsApp Business Account ID (optional)" htmlFor="meta-waba" hint="Under WhatsApp → API setup. Needed to send approved templates after 24 hours.">
-            <Input id="meta-waba" inputMode="numeric" autoComplete="off" value={waba} onChange={(e) => setWaba(e.target.value)} />
+          <Field label="WhatsApp Business Account ID (optional)" htmlFor="meta-waba" name="businessAccountId" error={f.errors.businessAccountId} hint="Under WhatsApp → API setup. Needed to send approved templates after 24 hours.">
+            <Input id="meta-waba" inputMode="numeric" autoComplete="off" value={f.values.businessAccountId} onChange={(e) => f.set('businessAccountId', e.target.value)} />
           </Field>
         )}
-      </div>
+      </form>
     </Dialog>
   );
 }
@@ -240,15 +234,6 @@ function CopyField({ label, value, id }: { label: string; value: string; id: str
 
 function MetaDetails({ c, kind, onChange }: { c: Channel; kind: MetaKind; onChange: () => void }) {
   const [editing, setEditing] = useState(false);
-  const [token, setToken] = useState('');
-  const [secret, setSecret] = useState('');
-  const [saving, setSaving] = useState(false);
-  useEffect(() => { if (!editing) { setToken(''); setSecret(''); } }, [editing]);
-  const save = async () => {
-    setSaving(true);
-    try { await api.patch(`/channels/${c.id}`, { accessToken: token.trim(), appSecret: secret.trim() }); setEditing(false); onChange(); toast.success('Credentials updated'); }
-    catch (e) { toast.error(errorMessage(e)); } finally { setSaving(false); }
-  };
   return (
     <div className="space-y-4 text-sm">
       <p>{META_ACCOUNT_LABELS[kind]}: <span className="font-medium">{c.config.accountId}</span>{c.config.accountName && c.config.accountName !== c.name ? <> · {c.config.accountName}</> : null}</p>
@@ -270,93 +255,57 @@ function MetaDetails({ c, kind, onChange }: { c: Channel; kind: MetaKind; onChan
       </div>
       {kind === 'whatsapp' && <WabaField c={c} onChange={onChange} />}
       {editing ? (
-        <div className="space-y-3 rounded-md border border-base p-3">
-          <MetaCredentialFields token={token} setToken={setToken} secret={secret} setSecret={setSecret} idPrefix={`m${c.id}`} />
-          <div className="flex justify-end gap-2">
-            <Button onClick={() => setEditing(false)}>Cancel</Button>
-            <Button variant="primary" disabled={!token.trim() || !secret.trim() || saving} onClick={save}>{saving ? 'Checking…' : 'Save credentials'}</Button>
-          </div>
-        </div>
+        <NewCredentials id={c.id} onClose={() => setEditing(false)} onChange={onChange} />
       ) : <Button size="sm" onClick={() => setEditing(true)}>Update access token</Button>}
     </div>
   );
 }
 
-function AddTelegramUser({ open, onOpenChange, onAdded }: { open: boolean; onOpenChange: (v: boolean) => void; onAdded: () => void }) {
-  const [apiId, setApiId] = useState('');
-  const [apiHash, setApiHash] = useState('');
-  const [phone, setPhone] = useState('');
-  const [groups, setGroups] = useState(false);
-  const [ownReplies, setOwnReplies] = useState(true);
-  const [ownerId, setOwnerId] = useState<number | null>(null);
-  const [saving, setSaving] = useState(false);
-  useEffect(() => { if (open) { setApiId(''); setApiHash(''); setPhone(''); setGroups(false); setOwnReplies(true); setOwnerId(null); } }, [open]);
-  const save = async () => {
-    setSaving(true);
-    try {
-      await api.post('/channels', { kind: 'telegram_user', apiId: apiId.trim(), apiHash: apiHash.trim(), phone: phone.trim(), includeGroups: groups, ownReplies, ...(ownerId ? { ownerId } : {}) });
-      onAdded(); onOpenChange(false); toast.success('Telegram sent a code to the account — enter it on the channel');
-    } catch (e) { toast.error(errorMessage(e)); } finally { setSaving(false); }
-  };
+function NewCredentials({ id, onClose, onChange }: { id: number; onClose: () => void; onChange: () => void }) {
+  const f = useChannelForm({ accessToken: '', appSecret: '' }, (v) => v, () => { onClose(); onChange(); });
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Connect a Telegram account"
+    <form {...f.bind} onSubmit={submit(() => f.send((b) => api.patch(`/channels/${id}`, b), 'Credentials updated'))} className="space-y-3 rounded-md border border-base p-3" noValidate>
+      <MetaCredentialFields values={f.values} onChange={f.set} errors={f.errors} idPrefix={`m${id}`} />
+      <div className="flex justify-end gap-2">
+        <Button onClick={onClose}>Cancel</Button>
+        <Button type="submit" variant="primary" disabled={f.saving}>{f.saving ? 'Checking…' : 'Save credentials'}</Button>
+      </div>
+    </form>
+  );
+}
+
+function AddTelegramUser({ onClose, onAdded }: AddProps) {
+  const f = useChannelForm({ apiId: '', apiHash: '', phone: '', includeGroups: false, ownReplies: true, ownerId: null as number | null },
+    ({ ownerId, ...v }) => ({ kind: 'telegram_user', ...v, ...(ownerId ? { ownerId } : {}) }), () => { onAdded(); onClose(); });
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()} title="Connect a Telegram account"
       description="Messages people send to this account arrive in the Inbox, and replies are sent as the account. The account’s owner must agree: they’ll get a login code."
-      footer={<><Button onClick={() => onOpenChange(false)}>Cancel</Button><Button variant="primary" disabled={!apiId.trim() || !apiHash.trim() || !phone.trim() || saving} onClick={save}>{saving ? 'Sending code…' : 'Send login code'}</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button type="submit" form="tgu-form" variant="primary" disabled={f.saving}>{f.saving ? 'Sending code…' : 'Send login code'}</Button></>}>
       <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm text-muted">
         <li>Sign in at <a className="text-brand-600 underline underline-offset-2 dark:text-brand-200" href="https://my.telegram.org" target="_blank" rel="noreferrer">my.telegram.org</a> with the account’s phone number and open “API development tools”.</li>
         <li>Create an app (any name) and copy its api_id and api_hash.</li>
       </ol>
-      <div className="space-y-3">
+      <form id="tgu-form" {...f.bind} onSubmit={submit(() => f.send(add, 'Telegram sent a code to the account — enter it on the channel'))} className="space-y-3" noValidate>
         <div className="grid gap-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
-          <Field label="api_id" htmlFor="tgu-id" required><Input id="tgu-id" inputMode="numeric" autoComplete="off" value={apiId} onChange={(e) => setApiId(e.target.value)} /></Field>
-          <Field label="api_hash" htmlFor="tgu-hash" required><Input id="tgu-hash" type="password" autoComplete="off" spellCheck={false} value={apiHash} onChange={(e) => setApiHash(e.target.value)} /></Field>
+          <Field label="api_id" htmlFor="tgu-id" name="apiId" required error={f.errors.apiId}><Input id="tgu-id" inputMode="numeric" autoComplete="off" value={f.values.apiId} onChange={(e) => f.set('apiId', e.target.value.trim())} /></Field>
+          <Field label="api_hash" htmlFor="tgu-hash" name="apiHash" required error={f.errors.apiHash}><Input id="tgu-hash" type="password" autoComplete="off" spellCheck={false} value={f.values.apiHash} onChange={(e) => f.set('apiHash', e.target.value)} /></Field>
         </div>
-        <Field label="Phone number" htmlFor="tgu-phone" required hint="With the country code, like +855 12 345 678.">
-          <Input id="tgu-phone" type="tel" autoComplete="off" value={phone} onChange={(e) => setPhone(e.target.value)} />
+        <Field label="Phone number" htmlFor="tgu-phone" name="phone" required error={f.errors.phone} hint="With the country code, like +855 12 345 678.">
+          <Input id="tgu-phone" type="tel" autoComplete="off" value={f.values.phone} onChange={(e) => f.set('phone', e.target.value)} />
         </Field>
-        <Field label="Whose account is it?" htmlFor="tgu-owner" hint="New conversations are assigned to them, so only people who may see their conversations see these.">
-          <UserSelect id="tgu-owner" value={ownerId} onChange={setOwnerId} allowEmpty emptyLabel="Me" />
+        <Field label="Whose account is it?" htmlFor="tgu-owner" name="ownerId" error={f.errors.ownerId} hint="New conversations are assigned to them, so only people who may see their conversations see these.">
+          <UserSelect id="tgu-owner" value={f.values.ownerId} onChange={(v) => f.set('ownerId', v)} allowEmpty emptyLabel="Me" />
         </Field>
-        <Checkbox checked={ownReplies} onChange={setOwnReplies} label="Also show replies written in the Telegram app" />
-        <Checkbox checked={groups} onChange={setGroups} label="Also take in group chats (off: private chats only)" />
-      </div>
+        <Checkbox checked={f.values.ownReplies} onChange={(v) => f.set('ownReplies', v)} label="Also show replies written in the Telegram app" />
+        <Checkbox checked={f.values.includeGroups} onChange={(v) => f.set('includeGroups', v)} label="Also take in group chats (off: private chats only)" />
+      </form>
     </Dialog>
   );
 }
 
 function TelegramUserDetails({ c, onChange, save, busy }: { c: Channel; onChange: () => void; save: (b: Record<string, unknown>, ok: string) => void; busy: boolean }) {
-  const [code, setCode] = useState('');
-  const [password, setPassword] = useState('');
-  const [sending, setSending] = useState(false);
   const step = c.status === 'pending' ? c.config.loginStep : null;
-  useEffect(() => { setCode(''); setPassword(''); }, [step]);
-  const login = async (body: Record<string, unknown>, ok?: string) => {
-    setSending(true);
-    try {
-      const r = await api.post<Channel>(`/channels/${c.id}/login`, body);
-      onChange();
-      if (ok) toast.success(ok); else if (r.status === 'active') toast.success('Telegram account connected');
-    } catch (e) { toast.error(errorMessage(e)); } finally { setSending(false); }
-  };
-  if (step === 'code' || step === 'password') {
-    return (
-      <form className="max-w-sm space-y-3 text-sm" onSubmit={(e) => { e.preventDefault(); void login(step === 'code' ? { code: code.trim() } : { password }); }}>
-        {step === 'code' ? (
-          <Field label="Login code" htmlFor={`tc${c.id}`} hint={`Telegram sent it to ${c.config.phone ?? 'the account'} (in the Telegram app, from “Telegram”).`}>
-            <Input id={`tc${c.id}`} inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={code} onChange={(e) => setCode(e.target.value)} />
-          </Field>
-        ) : (
-          <Field label="Two-step verification password" htmlFor={`tp${c.id}`} hint="This account has a cloud password. It’s used once to sign in and never stored.">
-            <Input id={`tp${c.id}`} type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />
-          </Field>
-        )}
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" variant="primary" disabled={sending || (step === 'code' ? !code.trim() : !password)}>{sending ? 'Signing in…' : 'Sign in'}</Button>
-          {step === 'code' && <Button disabled={sending} onClick={() => login({ resend: true }, 'A new code was sent')}>Send a new code</Button>}
-        </div>
-      </form>
-    );
-  }
+  if (step === 'code' || step === 'password') return <TelegramLogin key={step} c={c} step={step} onChange={onChange} />;
   return (
     <div className="space-y-3 text-sm">
       <p>{c.config.username ? <>Signed in as <span className="font-medium">@{c.config.username}</span></> : <>Signed in as <span className="font-medium">{c.config.displayName ?? c.name}</span></>}{c.config.phone ? <span className="text-muted"> · {c.config.phone}</span> : null}</p>
@@ -370,23 +319,56 @@ function TelegramUserDetails({ c, onChange, save, busy }: { c: Channel; onChange
   );
 }
 
-/** WhatsApp: the business account whose approved templates the Inbox can send. */
-function WabaField({ c, onChange }: { c: Channel; onChange: () => void }) {
-  const [value, setValue] = useState(c.config.businessAccountId ?? '');
-  const [saving, setSaving] = useState(false);
-  useEffect(() => { setValue(c.config.businessAccountId ?? ''); }, [c.config.businessAccountId]);
-  const changed = value.trim() !== (c.config.businessAccountId ?? '');
-  const save = async () => {
-    setSaving(true);
-    try { await api.patch(`/channels/${c.id}`, { businessAccountId: value.trim() }); onChange(); toast.success(value.trim() ? 'Templates can be sent now' : 'Templates turned off'); }
-    catch (e) { toast.error(errorMessage(e)); } finally { setSaving(false); }
+/** Signing in: the code Telegram sent, then the account's own password when it has one. */
+function TelegramLogin({ c, step, onChange }: { c: Channel; step: 'code' | 'password'; onChange: () => void }) {
+  const f = useForm({ code: '', password: '' });
+  const value = step === 'code' ? f.values.code.trim() : f.values.password;
+  const [sending, setSending] = useState(false);
+  const login = async (body: Record<string, unknown>, ok?: string) => {
+    setSending(true);
+    try {
+      const r = await api.post<Channel>(`/channels/${c.id}/login`, body);
+      onChange();
+      if (ok) toast.success(ok); else if (r.status === 'active') toast.success('Telegram account connected');
+    } catch (e) { if (ok) toast.error(errorMessage(e)); else f.refuse({ [step]: errorMessage(e) }); } finally { setSending(false); }
+  };
+  const signIn = async () => {
+    const wrong = telegramLoginSchema.safeParse({ [step]: value }).success ? '' : step === 'code' ? 'Enter the code from Telegram (digits only)' : 'Enter the password';
+    if (wrong) f.refuse({ [step]: wrong }); else await login({ [step]: value });
   };
   return (
-    <Field label="WhatsApp Business Account ID" htmlFor={`waba${c.id}`} hint="For sending approved templates after 24 hours. Under WhatsApp → API setup.">
-      <div className="flex max-w-md items-center gap-2">
-        <Input id={`waba${c.id}`} inputMode="numeric" autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} className="min-w-0 flex-1" />
-        <Button size="sm" disabled={!changed || saving} onClick={save}>{saving ? 'Checking…' : 'Save'}</Button>
+    <form {...f.bind} className="max-w-sm space-y-3 text-sm" onSubmit={submit(signIn)} noValidate>
+      {step === 'code' ? (
+        <Field label="Login code" htmlFor={`tc${c.id}`} name="code" required error={f.errors.code} hint={`Telegram sent it to ${c.config.phone ?? 'the account'} (in the Telegram app, from “Telegram”).`}>
+          <Input id={`tc${c.id}`} inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={value} onChange={(e) => f.set(step, e.target.value)} />
+        </Field>
+      ) : (
+        <Field label="Two-step verification password" htmlFor={`tp${c.id}`} name="password" required error={f.errors.password} hint="This account has a cloud password. It’s used once to sign in and never stored.">
+          <Input id={`tp${c.id}`} type="password" autoComplete="off" value={value} onChange={(e) => f.set(step, e.target.value)} />
+        </Field>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" variant="primary" disabled={sending}>{sending ? 'Signing in…' : 'Sign in'}</Button>
+        {step === 'code' && <Button disabled={sending} onClick={() => void login({ resend: true }, 'A new code was sent')}>Send a new code</Button>}
       </div>
-    </Field>
+    </form>
+  );
+}
+
+/** WhatsApp: the business account whose approved templates the Inbox can send. */
+function WabaField({ c, onChange }: { c: Channel; onChange: () => void }) {
+  const saved = c.config.businessAccountId ?? '';
+  const f = useChannelForm({ businessAccountId: saved }, (v) => v, onChange);
+  useEffect(() => f.reset({ businessAccountId: saved }), [saved]); // eslint-disable-line react-hooks/exhaustive-deps -- only when another one was saved
+  const value = f.values.businessAccountId.trim();
+  return (
+    <form {...f.bind} onSubmit={submit(() => f.send((b) => api.patch(`/channels/${c.id}`, b), value ? 'Templates can be sent now' : 'Templates turned off', 'businessAccountId'))} noValidate>
+      <Field label="WhatsApp Business Account ID" htmlFor={`waba${c.id}`} name="businessAccountId" error={f.errors.businessAccountId} hint="For sending approved templates after 24 hours. Under WhatsApp → API setup.">
+        <div className="flex max-w-md items-center gap-2">
+          <Input id={`waba${c.id}`} inputMode="numeric" autoComplete="off" value={f.values.businessAccountId} onChange={(e) => f.set('businessAccountId', e.target.value)} className="min-w-0 flex-1" />
+          <Button type="submit" size="sm" disabled={value === saved || f.saving}>{f.saving ? 'Checking…' : 'Save'}</Button>
+        </div>
+      </Field>
+    </form>
   );
 }

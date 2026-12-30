@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { targetsUpdateSchema } from '@crm/shared';
 import { ChevronLeft, ChevronRight, Target } from 'lucide-react';
-import { api, ApiError, errorMessage } from '../../lib/api.ts';
+import { api, errorMessage } from '../../lib/api.ts';
 import { cn } from '../../lib/cn.ts';
 import { money } from '../../lib/format.ts';
-import { Button, Card, EmptyState, ErrorState, IconButton, Input, Skeleton } from '../../components/ui/primitives.tsx';
+import { Button, Card, EmptyState, ErrorState, Field, IconButton, Input, Skeleton } from '../../components/ui/primitives.tsx';
 import { AdminOnly } from '../settings/SettingsLayout.tsx';
+import { check, useForm } from '../records/form.tsx';
 
 interface Row { userId: number; name: string; target: string | null; won: string; wonCount: number; pct: number | null }
 interface Targets { month: string; baseCurrency: string; canEdit: boolean; team: { target: string | null; won: string; wonCount: number; pct: number | null }; people: Row[]; me: Row | null }
@@ -81,32 +83,42 @@ export function TargetsSettings() {
   const [month, setMonth] = useState(thisMonth());
   const q = useTargets(month);
   const prev = useTargets(shift(month, -1));
-  const [draft, setDraft] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const keyOf = (uid: number | null) => (uid === null ? 'team' : String(uid));
   const initial = useMemo(() => {
     const m: Record<string, string> = { team: q.data?.team.target ? String(Number(q.data.team.target)) : '' };
     for (const p of q.data?.people ?? []) m[keyOf(p.userId)] = p.target ? String(Number(p.target)) : '';
     return m;
   }, [q.data]);
-  useEffect(() => { setDraft(initial); setError(null); }, [initial]);
-  const dirty = Object.keys(initial).some((k) => (draft[k] ?? '') !== initial[k]);
-  const save = async () => {
-    setSaving(true); setError(null);
+  const changed = (v: Record<string, string>) => Object.keys(initial).filter((k) => (v[k] ?? '') !== initial[k]);
+  const toBody = (v: Record<string, string>) => ({ month, targets: changed(v).map((k) => ({ userId: k === 'team' ? null : Number(k), amount: v[k]?.trim() || null })) });
+  /** The rows are sent as a list: "targets.0.amount" is the first box that was changed. */
+  const byRow = (found: Record<string, string>, v: Record<string, string>) => Object.fromEntries(Object.entries(found).map(([k, m]) => [changed(v)[Number(/^targets\.(\d+)/.exec(k)?.[1])] ?? k, m]));
+  const f = useForm<Record<string, string>>({}, (v) => byRow(check(targetsUpdateSchema, toBody(v)), v));
+  const draft = f.values;
+  useEffect(() => f.reset(initial), [initial]); // eslint-disable-line react-hooks/exhaustive-deps -- only when other targets were saved or another month is shown
+  const dirty = changed(draft).length > 0;
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    const wrong = byRow(check(targetsUpdateSchema, toBody(draft)), draft);
+    if (Object.keys(wrong).length) { f.refuse(wrong); return; }
+    setSaving(true);
     try {
-      const targets = Object.keys(initial).filter((k) => (draft[k] ?? '') !== initial[k])
-        .map((k) => ({ userId: k === 'team' ? null : Number(k), amount: draft[k]?.trim() ? draft[k].trim() : null }));
-      await api.put('/targets', { month, targets });
+      await api.put('/targets', toBody(draft));
       await qc.invalidateQueries({ queryKey: ['targets'] });
       toast.success('Targets saved');
-    } catch (e) { setError(e instanceof ApiError ? e.message : errorMessage(e)); } finally { setSaving(false); }
+    } catch (err) { toast.error(errorMessage(err)); } finally { setSaving(false); }
   };
+  const box = (key: string, label: string) => (
+    <Field label={label} hideLabel htmlFor={`target-${key}`} name={key} error={f.errors[key]} className="w-28 sm:w-40">
+      <Input id={`target-${key}`} inputMode="decimal" value={draft[key] ?? ''} onChange={(e) => f.set(key, e.target.value)} />
+    </Field>
+  );
   const copyPrevious = () => {
     if (!prev.data) return;
     const m: Record<string, string> = { ...draft, team: prev.data.team.target ? String(Number(prev.data.team.target)) : draft.team ?? '' };
     for (const p of prev.data.people) if (p.target && keyOf(p.userId) in initial) m[keyOf(p.userId)] = String(Number(p.target));
-    setDraft(m);
+    f.setValues(m); f.setErrors({});
   };
   const prevHasTargets = !!prev.data && (!!prev.data.team.target || prev.data.people.some((p) => p.target));
   const cur = q.data?.baseCurrency ?? '';
@@ -123,32 +135,31 @@ export function TargetsSettings() {
           : q.isError ? <ErrorState message={errorMessage(q.error)} onRetry={() => q.refetch()} />
           : q.data!.people.length === 0 ? <EmptyState title="No active users" />
           : (
-            <div className="space-y-4">
+            <form {...f.bind} onSubmit={save} className="space-y-4" noValidate>
               <div className="overflow-x-auto rounded-md border border-base">
                 <table className="w-full text-sm">
                   <thead className="bg-[var(--surface-2)]/60 text-left text-xs text-muted"><tr><th className="px-3 py-2 font-medium">Person</th><th className="px-3 py-2 font-medium">Target ({cur})</th><th className="px-3 py-2 text-right font-medium">Won</th></tr></thead>
                   <tbody className="divide-y divide-[var(--border)]">
                     <tr className="bg-[var(--surface-2)]/30">
                       <td className="px-3 py-2 font-medium">Whole team</td>
-                      <td className="px-3 py-2"><Input aria-label="Target for the whole team" inputMode="decimal" className="w-24 sm:w-40" value={draft.team ?? ''} onChange={(e) => setDraft({ ...draft, team: e.target.value })} /></td>
+                      <td className="px-3 py-2">{box('team', 'Target for the whole team')}</td>
                       <td className="whitespace-nowrap px-3 py-2 text-right tabular">{money(q.data!.team.won, cur)}</td>
                     </tr>
                     {q.data!.people.map((p) => (
                       <tr key={p.userId}>
                         <td className="max-w-[8rem] truncate px-3 py-2 sm:max-w-[14rem]">{p.name}</td>
-                        <td className="px-3 py-2"><Input aria-label={`Target for ${p.name}`} inputMode="decimal" className="w-24 sm:w-40" value={draft[keyOf(p.userId)] ?? ''} onChange={(e) => setDraft({ ...draft, [keyOf(p.userId)]: e.target.value })} /></td>
+                        <td className="px-3 py-2">{box(keyOf(p.userId), `Target for ${p.name}`)}</td>
                         <td className="whitespace-nowrap px-3 py-2 text-right tabular">{money(p.won, cur)}{p.wonCount ? <span className="text-muted max-sm:hidden"> · {p.wonCount} deal{p.wonCount === 1 ? '' : 's'}</span> : null}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              {error && <p className="text-sm text-rose-600" role="alert">{error}</p>}
               <div className="flex flex-wrap justify-end gap-2">
                 <Button disabled={!prevHasTargets} onClick={copyPrevious}>Copy {monthName(shift(month, -1)).split(' ')[0]}’s targets</Button>
-                <Button variant="primary" disabled={!dirty} loading={saving} onClick={save}>Save</Button>
+                <Button type="submit" variant="primary" disabled={!dirty} loading={saving}>Save</Button>
               </div>
-            </div>
+            </form>
           )}
       </Card>
     </AdminOnly>

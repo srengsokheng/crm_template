@@ -1,14 +1,15 @@
 import { useId, useState, type ReactNode } from 'react';
+import { checkCustomValue } from '@crm/shared';
 import { plural } from '../../lib/format.ts';
 import { useFieldLock, useFields } from '../../lib/hooks.ts';
 import type { FieldDef } from '../../lib/types.ts';
 import { Button, Field, Input, Select } from '../../components/ui/primitives.tsx';
 import { Dialog } from '../../components/ui/overlays.tsx';
-import { CustomFieldInput, DictSelect, LanguageSelect } from './form.tsx';
+import { CustomFieldInput, DictSelect, LanguageSelect, useForm } from './form.tsx';
 
 export type BulkEntity = 'contact' | 'company' | 'lead' | 'deal';
 type Editor = (p: { id: string; value: unknown; onChange: (v: unknown) => void }) => ReactNode;
-interface BulkField { key: string; label: string; required?: boolean; input: Editor }
+interface BulkField { key: string; label: string; required?: boolean; def?: FieldDef; input: Editor }
 
 const dict = (key: string, label: string, kind: string): BulkField => ({
   key, label, input: ({ id, value, onChange }) => <DictSelect id={id} kind={kind} value={value as number | null} onChange={onChange} />,
@@ -36,7 +37,7 @@ const FIELDS: Record<BulkEntity, BulkField[]> = {
 };
 
 const customField = (def: FieldDef): BulkField => ({
-  key: `custom.${def.key}`, label: def.label, required: def.required === 'always',
+  key: `custom.${def.key}`, label: def.label, def, required: def.required === 'always',
   input: ({ id, value, onChange }) => {
     // A tick box can't say "nothing chosen yet", so yes/no fields get a list here.
     if (def.type === 'boolean') {
@@ -61,15 +62,20 @@ export function BulkEditDialog({ entity, count, busy, onClose, onApply }: {
   const custom = useFields(entity);
   const id = useId();
   const [key, setKey] = useState('');
-  const [value, setValue] = useState<unknown>(null);
   const open = (f: BulkField) => !locked(entity, f.key);
   const own = FIELDS[entity].filter(open);
   const extra = custom.map(customField).filter(open);
   const field = [...own, ...extra].find((f) => f.key === key);
-  const empty = isEmpty(value);
+  const f = useForm({ value: null as unknown }, ({ value: v }): Record<string, string> => {
+    const r = field?.def && !isEmpty(v) ? checkCustomValue(field.def, v) : null;
+    return r && !r.ok ? { value: r.message } : {};
+  });
+  const { value } = f.values, empty = isEmpty(value);
   const records = plural(count, 'record');
   const apply = () => {
     if (!field || (empty && field.required)) return;
+    const wrong = f.check();
+    if (wrong.value) { f.refuse(wrong); return; }
     const v = empty ? null : value;
     onApply(key.startsWith('custom.') ? { custom: { [key.slice(7)]: v } } : { [key]: v }, field.label);
   };
@@ -82,18 +88,18 @@ export function BulkEditDialog({ entity, count, busy, onClose, onApply }: {
           {field && empty && !field.required ? `Empty it on ${records}` : `Change ${records}`}
         </Button>
       </>}>
-      <div className="space-y-4">
+      <div {...f.bind} className="space-y-4">
         <Field label="Field" htmlFor={`${id}-field`}>
-          <Select id={`${id}-field`} value={key} onChange={(e) => { setKey(e.target.value); setValue(null); }}>
+          <Select id={`${id}-field`} value={key} onChange={(e) => { setKey(e.target.value); f.reset(); }}>
             <option value="">Choose a field</option>
             {own.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
             {extra.length > 0 && <optgroup label="Custom fields">{extra.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}</optgroup>}
           </Select>
         </Field>
         {field && (
-          <Field label="New value" htmlFor={`${id}-value`} required={field.required}
+          <Field label="New value" htmlFor={`${id}-value`} name="value" required={field.required} error={f.errors.value}
             hint={empty && !field.required ? `Nothing chosen: this empties “${field.label}” on all of them.` : undefined}>
-            <div key={field.key}>{field.input({ id: `${id}-value`, value, onChange: setValue })}</div>
+            <div key={field.key}>{field.input({ id: `${id}-value`, value, onChange: (v) => f.set('value', v) })}</div>
           </Field>
         )}
       </div>

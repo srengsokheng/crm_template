@@ -2,12 +2,14 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, Download, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
+import { twoStepChangeSchema } from '@crm/shared';
 import { api, ApiError, errorMessage } from '../../lib/api.ts';
 import { date } from '../../lib/format.ts';
 import { Button, Card, ErrorState, Field, Input, Skeleton } from '../../components/ui/primitives.tsx';
 import { Dialog } from '../../components/ui/overlays.tsx';
 import { QrSvg } from '../documents/Khqr.tsx';
 import { downloadText } from '../imports/importUi.tsx';
+import { check, useForm } from '../records/form.tsx';
 
 interface State { on: boolean; required: boolean; since: string | null; codesLeft: number }
 type Doing = 'on' | 'codes' | 'off';
@@ -44,39 +46,45 @@ export function TwoStepCard({ email }: { email: string }) {
   );
 }
 
-/** Sends a form, puts the server's answer next to the right field and refreshes the card. */
-function useSend() {
+/** The form of these dialogs: sends it, puts the server's answer next to the right field and refreshes the card. */
+function useCodeForm() {
   const qc = useQueryClient();
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const f = useForm({ currentPassword: '', code: '' }, (v) => check(twoStepChangeSchema, v));
+  const [problem, setProblem] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
-  const send = async <T,>(path: string, body: object, then: (r: T) => void) => {
-    setBusy(true); setErrors({});
+  const send = async <T,>(path: string, body: Record<string, string>, then: (r: T) => void) => {
+    const empty = Object.keys(body).filter((k) => !body[k].trim());
+    setProblem(undefined);
+    if (empty.length) { f.refuse(Object.fromEntries(empty.map((k) => [k, 'Required']))); return; }
+    setBusy(true); f.setErrors({});
     try {
       const r = await api.post<T>(path, body);
       qc.invalidateQueries({ queryKey: ['two-step'] }); qc.invalidateQueries({ queryKey: ['sessions'] });
       then(r);
     } catch (e) {
-      const fields = e instanceof ApiError ? e.fields : undefined;
       // "This code isn't right. Use the newest one…" says more than the field's own words.
-      setErrors(fields ? Object.fromEntries(Object.keys(fields).map((k) => [k, errorMessage(e)])) : { form: errorMessage(e) });
+      if (e instanceof ApiError && e.fields) f.refuse(Object.fromEntries(Object.keys(e.fields).map((k) => [k, errorMessage(e)])));
+      else setProblem(errorMessage(e));
     } finally { setBusy(false); }
   };
-  return { send, errors, busy };
+  return { send, busy, problem, bind: f.bind, values: f.values,
+    password: { value: f.values.currentPassword, onChange: (v: string) => f.set('currentPassword', v), error: f.errors.currentPassword },
+    code: { value: f.values.code, onChange: (v: string) => f.set('code', v), error: f.errors.code } };
 }
 
 const PasswordField = ({ email, value, onChange, error }: { email: string; value: string; onChange: (v: string) => void; error?: string }) => (
   <>
     {/* Lets password managers fill in the right account's password. */}
     <input type="text" name="username" autoComplete="username" value={email} readOnly hidden />
-    <Field label="Your password" htmlFor="ts-password" required error={error}>
-      <Input id="ts-password" type="password" autoComplete="current-password" autoFocus value={value} onChange={(e) => onChange(e.target.value)} invalid={!!error} />
+    <Field label="Your password" htmlFor="ts-password" name="currentPassword" required error={error}>
+      <Input id="ts-password" type="password" autoComplete="current-password" autoFocus value={value} onChange={(e) => onChange(e.target.value)} />
     </Field>
   </>
 );
 
 const CodeField = ({ value, onChange, error, label, hint, autoFocus, numeric }: { value: string; onChange: (v: string) => void; error?: string; label: string; hint?: ReactNode; autoFocus?: boolean; numeric?: boolean }) => (
-  <Field label={label} htmlFor="ts-code" required error={error} hint={hint}>
-    <Input id="ts-code" autoComplete="one-time-code" inputMode={numeric ? 'numeric' : undefined} autoCapitalize="none" spellCheck={false} maxLength={40} autoFocus={autoFocus} value={value} onChange={(e) => onChange(e.target.value)} invalid={!!error} className="max-w-52 tabular" />
+  <Field label={label} htmlFor="ts-code" name="code" required error={error} hint={hint}>
+    <Input id="ts-code" autoComplete="one-time-code" inputMode={numeric ? 'numeric' : undefined} autoCapitalize="none" spellCheck={false} maxLength={40} autoFocus={autoFocus} value={value} onChange={(e) => onChange(e.target.value)} className="max-w-52 tabular" />
   </Field>
 );
 
@@ -84,23 +92,21 @@ const FormError = ({ message }: { message?: string }) => (message ? <p className
 
 /** The steps to turn it on: password, QR code, recovery codes. */
 export function SetUp({ email, onClose }: { email: string; onClose: () => void }) {
-  const { send, errors, busy } = useSend();
-  const [password, setPassword] = useState('');
-  const [code, setCode] = useState('');
+  const { send, busy, problem, bind, values, password, code } = useCodeForm();
   const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
   if (codes) return <RecoveryCodes codes={codes} email={email} title="Two-step sign-in is on" onClose={onClose} />;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (setup) void send<{ recoveryCodes: string[] }>('/auth/two-step/on', { code }, (r) => setCodes(r.recoveryCodes));
-    else void send<{ secret: string; uri: string }>('/auth/two-step/start', { currentPassword: password }, setSetup);
+    if (setup) void send<{ recoveryCodes: string[] }>('/auth/two-step/on', { code: values.code }, (r) => setCodes(r.recoveryCodes));
+    else void send<{ secret: string; uri: string }>('/auth/two-step/start', { currentPassword: values.currentPassword }, setSetup);
   };
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()} title="Set up two-step sign-in"
       description={setup ? 'Connect your app, then enter the code it shows.' : 'You need an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator or 2FAS.'}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button type="submit" form="ts-form" variant="primary" loading={busy} disabled={setup ? !code.trim() : !password}>{setup ? 'Turn on' : 'Continue'}</Button></>}>
-      <form id="ts-form" onSubmit={submit} className="space-y-4">
-        {!setup ? <PasswordField email={email} value={password} onChange={setPassword} error={errors.currentPassword} /> : (
+      footer={<><Button onClick={onClose}>Cancel</Button><Button type="submit" form="ts-form" variant="primary" loading={busy}>{setup ? 'Turn on' : 'Continue'}</Button></>}>
+      <form id="ts-form" {...bind} onSubmit={submit} className="space-y-4" noValidate>
+        {!setup ? <PasswordField email={email} {...password} /> : (
           <>
             <div className="flex flex-wrap items-center gap-4 text-sm">
               <QrSvg text={setup.uri} label="QR code for your authenticator app" className="size-44 shrink-0 rounded-md border border-base" />
@@ -110,36 +116,33 @@ export function SetUp({ email, onClose }: { email: string; onClose: () => void }
                 <p className="font-mono text-[13px] wrap-anywhere">{setup.secret.match(/.{1,4}/g)!.join(' ')}</p>
               </div>
             </div>
-            <CodeField label="Code from the app" hint="6 digits. A new one appears every 30 seconds." numeric autoFocus value={code} onChange={setCode} error={errors.code} />
+            <CodeField label="Code from the app" hint="6 digits. A new one appears every 30 seconds." numeric autoFocus {...code} />
             <p className="text-xs text-muted">Turning it on signs you out on your other devices.</p>
           </>
         )}
-        <FormError message={errors.form} />
+        <FormError message={problem} />
       </form>
     </Dialog>
   );
 }
 
 function Change({ what, email, onClose }: { what: 'codes' | 'off'; email: string; onClose: () => void }) {
-  const { send, errors, busy } = useSend();
-  const [password, setPassword] = useState('');
-  const [code, setCode] = useState('');
+  const { send, busy, problem, bind, values, password, code } = useCodeForm();
   const [codes, setCodes] = useState<string[] | null>(null);
   if (codes) return <RecoveryCodes codes={codes} email={email} title="Your new recovery codes" onClose={onClose} />;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const body = { currentPassword: password, code };
-    if (what === 'codes') void send<{ recoveryCodes: string[] }>('/auth/two-step/recovery-codes', body, (r) => setCodes(r.recoveryCodes));
-    else void send('/auth/two-step/off', body, () => { toast.success('Two-step sign-in is off'); onClose(); });
+    if (what === 'codes') void send<{ recoveryCodes: string[] }>('/auth/two-step/recovery-codes', values, (r) => setCodes(r.recoveryCodes));
+    else void send('/auth/two-step/off', values, () => { toast.success('Two-step sign-in is off'); onClose(); });
   };
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()} title={what === 'codes' ? 'New recovery codes' : 'Turn off two-step sign-in?'}
       description={what === 'codes' ? 'The old ones stop working.' : 'Your password alone will be enough to sign in.'}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button type="submit" form="ts-form" variant={what === 'off' ? 'danger' : 'primary'} loading={busy} disabled={!password || !code.trim()}>{what === 'codes' ? 'Make new codes' : 'Turn off'}</Button></>}>
-      <form id="ts-form" onSubmit={submit} className="space-y-4">
-        <PasswordField email={email} value={password} onChange={setPassword} error={errors.currentPassword} />
-        <CodeField label="Code from the app" hint="Or one of your recovery codes." value={code} onChange={setCode} error={errors.code} />
-        <FormError message={errors.form} />
+      footer={<><Button onClick={onClose}>Cancel</Button><Button type="submit" form="ts-form" variant={what === 'off' ? 'danger' : 'primary'} loading={busy}>{what === 'codes' ? 'Make new codes' : 'Turn off'}</Button></>}>
+      <form id="ts-form" {...bind} onSubmit={submit} className="space-y-4" noValidate>
+        <PasswordField email={email} {...password} />
+        <CodeField label="Code from the app" hint="Or one of your recovery codes." {...code} />
+        <FormError message={problem} />
       </form>
     </Dialog>
   );

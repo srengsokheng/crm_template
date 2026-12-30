@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { automationRuleSchema, automationRuleUpdateSchema, webhookSettingsSchema } from '@crm/shared';
+import { automationRuleSchema, automationRuleUpdateSchema, ruleErrors, webhookSettingsSchema, wrongHost } from '@crm/shared';
 import { pool, q, q1, sql } from '../db/index.ts';
 import { feedCursorColumn, feedQuery, feedResult, feedWhere } from '../lib/list.ts';
 import { loadRecordForView } from './activities.ts';
@@ -22,9 +22,12 @@ export const TRIGGER_FIELDS: Record<'deal' | 'lead', string[]> = {
   lead: ['amount', 'title', 'owner_id', 'source_id', 'company_name', 'first_name', 'last_name', 'visibility', 'description'],
 };
 
+/** Said next to the field; the message is the same, so the form doesn't repeat it in a toast. */
+const wrong = (field: string, message: string) => badRequest(message, { [field]: message });
+
 async function validateRule(ctx: Ctx, r: { entityType?: string; pipelineId?: number; stageId?: number | null; action?: string; config?: Record<string, unknown>; trigger?: string; triggerField?: string | null }) {
   if (r.trigger === 'field_changed') {
-    if (!r.triggerField) throw badRequest('Choose the field that triggers this rule', { triggerField: 'Required' });
+    if (!r.triggerField) throw wrong('triggerField', 'Choose the field that triggers this rule');
     if (r.triggerField.startsWith('custom.')) {
       const f = await q1(sql`SELECT 1 FROM field_definitions WHERE workspace_id = ${ctx.workspaceId} AND entity_type = ${r.entityType ?? ''} AND key = ${r.triggerField.slice(7)}`);
       if (!f) throw badRequest('Unknown custom field', { triggerField: 'Invalid' });
@@ -32,7 +35,7 @@ async function validateRule(ctx: Ctx, r: { entityType?: string; pipelineId?: num
     // A rule that changes the field it listens to would only trigger itself.
     const target = String(r.config?.field ?? '');
     const asColumn: Record<string, string> = { expectedCloseDate: 'expected_close_date', sourceId: 'source_id' };
-    if (r.action === 'update_field' && (asColumn[target] ?? target) === r.triggerField) throw badRequest('A rule can’t change the field that triggers it');
+    if (r.action === 'update_field' && (asColumn[target] ?? target) === r.triggerField) throw wrong('config.field', 'A rule can’t change the field that triggers it');
   }
   if (r.pipelineId) {
     const p = await q1<{ entity_type: string }>(sql`SELECT entity_type FROM pipelines WHERE id = ${r.pipelineId} AND workspace_id = ${ctx.workspaceId}`);
@@ -43,27 +46,19 @@ async function validateRule(ctx: Ctx, r: { entityType?: string; pipelineId?: num
     const s = await q1(sql`SELECT 1 FROM stages WHERE id = ${r.stageId} AND pipeline_id = ${r.pipelineId ?? 0}`);
     if (!s) throw badRequest('Stage is not in this pipeline', { stageId: 'Invalid' });
   }
-  if (r.trigger === 'stage_entered' && !r.stageId) throw badRequest('Choose the stage that triggers this rule', { stageId: 'Required' });
+  if (r.trigger === 'stage_entered' && !r.stageId) throw wrong('stageId', 'Choose the stage that triggers this rule');
   const c = r.config ?? {};
   switch (r.action) {
-    case 'create_activity': if (!c.subject) throw badRequest('Enter a subject for the activity', { 'config.subject': 'Required' }); break;
-    case 'add_note': if (!c.text) throw badRequest('Enter the note text', { 'config.text': 'Required' }); break;
-    case 'notify': if (!c.title && !c.message) throw badRequest('Enter a message', { 'config.message': 'Required' }); break;
-    case 'update_field': if (!c.field) throw badRequest('Choose a field', { 'config.field': 'Required' }); break;
-    case 'assign_owner':
-      if (c.mode === 'round_robin' ? !c.teamId : !c.userId) throw badRequest('Choose who to assign', { 'config.userId': 'Required' });
-      break;
     case 'webhook': {
       const ws = await q1<{ settings: { webhooks?: { allowedHosts?: string[] } } }>(sql`SELECT settings FROM workspaces WHERE id = ${ctx.workspaceId}`);
       try { checkWebhookUrl(String(c.url ?? ''), ws?.settings.webhooks?.allowedHosts ?? []); } catch (e) {
-        throw badRequest((e as Error).message, { 'config.url': 'Invalid' });
+        throw wrong('config.url', (e as Error).message);
       }
       break;
     }
     case 'move_stage': {
       const s = await q1(sql`SELECT 1 FROM stages WHERE id = ${Number(c.stageId ?? 0)} AND pipeline_id = ${r.pipelineId ?? 0}`);
-      if (!s) throw badRequest('Choose a target stage in this pipeline', { 'config.stageId': 'Required' });
-      if (Number(c.stageId) === r.stageId) throw badRequest('Target stage must differ from the trigger stage');
+      if (!s) throw wrong('config.stageId', 'Choose a stage in this pipeline');
       break;
     }
   }
@@ -77,16 +72,15 @@ async function validateRefs(ctx: Ctx, r: { entityType?: 'lead' | 'deal'; action?
   if (r.action === 'update_field') await validateNewValue(ctx, r.entityType, String(c.field), c.value);
 }
 
-/** "Is more than" needs something to compare with. */
-function assertConditions(conditions: { op: string; value?: unknown }[] | undefined) {
-  if (conditions?.some((c) => !['empty', 'not_empty'].includes(c.op) && (c.value === undefined || c.value === null || c.value === ''))) {
-    throw badRequest('Enter the value the condition compares with', { conditions: 'Required' });
-  }
+/** Everything the form can check too. Not when a rule is only switched on or off: an older one may have been saved with less care. */
+function assertComplete(rule: Parameters<typeof ruleErrors>[0]) {
+  const fields = ruleErrors(rule), [first] = Object.values(fields);
+  if (first) throw badRequest(first, fields);
 }
 
 /** The value a rule writes into a field must be one the field accepts; otherwise every run of the rule would fail. */
 async function validateNewValue(ctx: Ctx, entityType: 'lead' | 'deal' | undefined, field: string, value: unknown) {
-  const bad = (message: string) => badRequest(message, { 'config.value': 'Invalid' });
+  const bad = (message: string) => wrong('config.value', message);
   if (field.startsWith('custom.')) {
     const defs = await loadDefs(ctx.workspaceId, entityType ?? 'deal');
     mergeCustom(defs, { [field.slice(7)]: value });
@@ -124,7 +118,7 @@ export async function automationRoutes(app: FastifyInstance) {
     const hosts: string[] = [];
     for (const raw of body.allowedHosts.filter((x) => x.trim())) {
       const h = normaliseHost(raw);
-      if (!h) throw badRequest(`"${raw}" is not a host name (use e.g. hooks.example.com or *.example.com)`, { allowedHosts: 'Invalid host' });
+      if (!h) throw wrong('allowedHosts', wrongHost(raw));
       if (!hosts.includes(h)) hosts.push(h);
     }
     const cur = await loadHooks(ctx.workspaceId);
@@ -155,7 +149,7 @@ export async function automationRoutes(app: FastifyInstance) {
     const ctx = ctxOf(req);
     requireAdmin(ctx);
     const body = parse(automationRuleSchema, req.body);
-    assertConditions(body.conditions);
+    assertComplete(body);
     await validateRule(ctx, body);
     await validateRefs(ctx, body);
     const row = await q1(sql`INSERT INTO automation_rules (workspace_id, entity_type, pipeline_id, stage_id, trigger, trigger_field, business_hours, delay_minutes, conditions, action, config, is_enabled, created_by, sort)
@@ -171,11 +165,11 @@ export async function automationRoutes(app: FastifyInstance) {
     const ctx = ctxOf(req);
     requireAdmin(ctx);
     const body = parse(automationRuleUpdateSchema, req.body);
-    assertConditions(body.conditions);
     const id = Number(req.params.id);
     const existing = await q1<Record<string, unknown>>(sql`SELECT * FROM automation_rules WHERE id = ${id} AND workspace_id = ${ctx.workspaceId}`);
     if (!existing) throw notFound('Rule');
     const merged = { ...camel<Record<string, unknown>>(existing), ...body } as never;
+    if (body.config || body.action || body.conditions) assertComplete(merged);
     await validateRule(ctx, merged);
     if (body.config || body.action) await validateRefs(ctx, merged); // a rule can be turned off after someone it names left
     const m = merged as Record<string, unknown>;

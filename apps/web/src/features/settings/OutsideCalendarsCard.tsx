@@ -2,10 +2,12 @@ import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
-import { api, ApiError, errorMessage } from '../../lib/api.ts';
+import { outsideCalendarSchema } from '@crm/shared';
+import { api, errorMessage } from '../../lib/api.ts';
 import { relative } from '../../lib/format.ts';
 import { Button, Card, ErrorState, Field, Input, Skeleton } from '../../components/ui/primitives.tsx';
 import { DeleteButton } from '../../components/ui/overlays.tsx';
+import { check, useForm } from '../records/form.tsx';
 
 interface Calendar { id: number; name: string; host: string; readAt: string | null; checkedAt: string | null; error: string | null; skipped: number; busyWeek: number }
 interface State { most: number; data: Calendar[] }
@@ -15,20 +17,19 @@ export function OutsideCalendarsCard() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['outside-calendars'], queryFn: () => api.get<State>('/account/outside-calendars') });
   const [adding, setAdding] = useState(false);
-  const [url, setUrl] = useState('');
-  const [error, setError] = useState('');
+  const f = useForm({ url: '' }, (v) => check(outsideCalendarSchema, v));
   const [busy, setBusy] = useState<'add' | number | null>(null);
   const list = q.data?.data ?? [], open = adding || !list.length;
 
   const add = async (e: FormEvent) => {
     e.preventDefault();
-    setBusy('add'); setError('');
+    setBusy('add');
     try {
-      qc.setQueryData(['outside-calendars'], await api.post<State>('/account/outside-calendars', { url }));
-      setUrl(''); setAdding(false); toast.success('Calendar added');
-    } catch (err) { setError(err instanceof ApiError ? err.fields?.url ?? err.message : errorMessage(err)); } finally { setBusy(null); }
+      qc.setQueryData(['outside-calendars'], await api.post<State>('/account/outside-calendars', f.values));
+      f.reset(); setAdding(false); toast.success('Calendar added');
+    } catch (err) { if (!f.fromError(err)) f.refuse({ url: errorMessage(err) }); } finally { setBusy(null); }
   };
-  const check = async (c: Calendar) => {
+  const readNow = async (c: Calendar) => {
     setBusy(c.id);
     try {
       const now = await api.post<State>(`/account/outside-calendars/${c.id}/check`);
@@ -60,7 +61,7 @@ export function OutsideCalendarsCard() {
                     {!!c.skipped && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{c.skipped === 1 ? 'One event repeats in a way we can’t read: only its first date blocks bookings.' : `${c.skipped} events repeat in a way we can’t read: only their first date blocks bookings.`}</p>}
                   </div>
                   <div className="flex items-center gap-1">
-                    <Button size="sm" loading={busy === c.id} icon={<RefreshCw className="size-3.5" />} onClick={() => void check(c)}>Check now</Button>
+                    <Button size="sm" loading={busy === c.id} icon={<RefreshCw className="size-3.5" />} onClick={() => void readNow(c)}>Check now</Button>
                     <DeleteButton label={`Remove ${c.name}`} title={`Remove “${c.name}”?`} confirmLabel="Remove" description="Customers can then book you at times you are busy there." onDelete={() => remove(c)} />
                   </div>
                 </li>
@@ -68,9 +69,9 @@ export function OutsideCalendarsCard() {
             </ul>
           )}
           {open ? (
-            <form onSubmit={(e) => void add(e)} className="space-y-3" noValidate>
-              <Field label="Secret address of your calendar" htmlFor="oc-url" error={error} hint="It is stored encrypted and not shown again.">
-                <Input id="oc-url" type="url" invalid={!!error} inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://… or webcal://…" value={url} onChange={(e) => { setUrl(e.target.value); setError(''); }} />
+            <form {...f.bind} onSubmit={(e) => void add(e)} className="space-y-3" noValidate>
+              <Field label="Secret address of your calendar" htmlFor="oc-url" name="url" required error={f.errors.url} hint="It is stored encrypted and not shown again.">
+                <Input id="oc-url" type="url" inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://… or webcal://…" value={f.values.url} onChange={(e) => f.set('url', e.target.value)} />
               </Field>
               <ul className="list-disc space-y-1.5 pl-5 text-muted">
                 <li><span className="font-medium text-[var(--text)]">Google Calendar,</span> on a computer: Settings, choose your calendar on the left, then copy “Secret address in iCal format”.</li>
@@ -78,8 +79,8 @@ export function OutsideCalendarsCard() {
                 <li><span className="font-medium text-[var(--text)]">Apple:</span> on iCloud.com or in the Calendar app, share the calendar as a “Public Calendar” and copy the link.</li>
               </ul>
               <div className="flex flex-wrap gap-2">
-                <Button type="submit" variant="primary" loading={busy === 'add'} disabled={!url.trim()}>Add calendar</Button>
-                {!!list.length && <Button onClick={() => { setAdding(false); setUrl(''); setError(''); }}>Cancel</Button>}
+                <Button type="submit" variant="primary" loading={busy === 'add'}>Add calendar</Button>
+                {!!list.length && <Button onClick={() => { setAdding(false); f.reset(); }}>Cancel</Button>}
               </div>
             </form>
           ) : (

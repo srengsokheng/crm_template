@@ -13,3 +13,4 @@ export * from './signature.ts';
 export * from './period.ts';
 export * from './leadScore.ts';
 export * from './filters.ts';
+export * from './ruleChecks.ts';
