@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ArrowLeft, Combine, Pencil, Lock } from 'lucide-react';
+import { discardUnsaved } from '../../lib/unsaved.ts';
 import { api, ApiError, errorMessage } from '../../lib/api.ts';
 import { useFields, useUserName, useFieldLock } from '../../lib/hooks.ts';
 import { cn } from '../../lib/cn.ts';
@@ -229,6 +230,7 @@ export function useDeleteWithUndo(entityPath: string, label: string, afterDelete
     try {
       await api.del(`/${entityPath}/${id}`);
       qc.invalidateQueries();
+      discardUnsaved();
       afterDelete?.();
       toast(`${label} moved to the recycle bin`, {
         action: { label: 'Undo', onClick: async () => { try { await api.post(`/${entityPath}/${id}/restore`); qc.invalidateQueries(); toast.success(`${label} restored`); } catch (e) { toast.error(errorMessage(e)); } } },

@@ -59,8 +59,8 @@ const NEXT: Record<Kind, Record<string, string[]>> = {
 
 export async function loadDeal(db: Db, ctx: Ctx, dealId: number, action: 'view' | 'edit') {
   if (!Number.isInteger(dealId)) throw notFound('Deal');
-  const deal = await q1<{ id: number; owner_id: number; visibility: string; pipeline_id: number; title: string; currency: string; company_id: number | null }>(sql`
-    SELECT id, owner_id, visibility, pipeline_id, title, currency, company_id FROM deals
+  const deal = await q1<{ id: number; owner_id: number; visibility: string; pipeline_id: number; title: string; currency: string; company_id: number | null; amount: string; status: string; stage_id: number }>(sql`
+    SELECT id, owner_id, visibility, pipeline_id, title, currency, company_id, amount, status, stage_id FROM deals
     WHERE id = ${dealId} AND workspace_id = ${ctx.workspaceId} AND deleted_at IS NULL`, db);
   if (!deal) throw notFound('Deal');
   assertOnRecord(ctx, 'deal', action, deal);
@@ -290,6 +290,8 @@ export async function documentRoutes(app: FastifyInstance) {
         currency = quote.currency;
       } else {
         items = asItems(await q(sql`SELECT * FROM line_items WHERE parent_type = 'deal' AND parent_id = ${deal.id} ORDER BY sort, id`, db));
+        // A deal with an amount but no products: one line to start from, not an empty document.
+        if (!items.length && Number(deal.amount) > 0) items = [parse(lineItemSchema, { name: deal.title.trim().slice(0, 200), unitPrice: deal.amount, quantity: 1 })];
       }
       const ins = await q1<Doc>(sql`INSERT INTO documents (workspace_id, deal_id, kind, currency, bill_to_name, bill_to_details, notes, source_quote_id, created_by)
         VALUES (${ctx.workspaceId}, ${deal.id}, ${body.kind}, ${currency}, ${bill.name}, ${bill.details}, ${notes}, ${body.fromQuoteId ?? null}, ${ctx.userId}) RETURNING *`, db);
@@ -307,7 +309,7 @@ export async function documentRoutes(app: FastifyInstance) {
     // Sent before customer links existed: give it one now (only people who may edit the deal).
     let doc = loaded;
     if (doc.status !== 'draft' && !doc.public_token_sealed && canEdit) { await ensureLink(pool, doc); doc = (await q1<Doc>(sql`SELECT * FROM documents WHERE id = ${doc.id}`))!; }
-    return { ...(await present(doc)), dealTitle: deal.title, canEdit, suggestedRecipients: canEdit ? await suggestedRecipients(pool, deal.id) : [] };
+    return { ...(await present(doc)), dealTitle: deal.title, dealStatus: deal.status, dealStageId: deal.stage_id, canEdit, suggestedRecipients: canEdit ? await suggestedRecipients(pool, deal.id) : [] };
   });
 
   // ── All quotes and invoices the user can see (through their deals) ──

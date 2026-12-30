@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router';
+import { LeaveGuard } from './unsaved.tsx';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BarChart3, Bell, BellOff, BellRing, Building2, CheckSquare, Handshake, Home, LogOut, Menu as MenuIcon, Moon, Package, Plus, Search, Settings, Sun, Users, Zap, Monitor, X, Mail, FileText, MessageCircle, UserCog, Video, Megaphone, CalendarDays } from 'lucide-react';
 import { toast } from 'sonner';
@@ -291,6 +292,7 @@ function Shell({ searchOpen, setSearchOpen }: { searchOpen: boolean; setSearchOp
       </div>
       <MobileNav items={items} />
       <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} pages={items} />
+      <LeaveGuard />
     </div>
   );
 }

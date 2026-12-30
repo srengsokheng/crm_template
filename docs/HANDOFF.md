@@ -175,6 +175,11 @@ The research behind every decision is in this folder:
   SKU when some products have no SKU, or those are added a second time). Formula-like values are neutralised; every export
   is in the audit log ("Exported 18 contacts to CSV", with the filters used).
 
+- **Unsaved changes**: leaving a page (a link, "back", closing the tab) with changed product rows, document details or role
+  rights asks first (`useUnsaved` in `lib/unsaved.ts`, `LeaveGuard` in `app/unsaved.tsx`); choosing another role does too
+  (`leaveSafely`). Cancel in the product rows can be undone from the message.
+- **Automatic activities aren't doubled**: while the same one (kind, words, record) is still open, a card that comes back to its
+  stage gets no second one; the automation card says so.
 - **Automation upgrades** (migration 0009): a **"When a field changes"** trigger for deals and leads (built-in fields
   such as amount, owner, close date, probability, description, or any custom field; optionally only while in a given
   stage). Every audited update of a deal/lead emits `deal|lead.field_changed` with the changed fields, so edits from the
@@ -218,7 +223,9 @@ The research behind every decision is in this folder:
   ignored when `NODE_ENV=production`. The connection is pinned to the checked addresses (see "Webhook hardening").
 
 - **Quotes and invoices with PDF** (migration 0014, `routes/documents.ts`, `lib/pdf.ts`, `lib/documentPdf.ts`): a
-  "Quotes & invoices" card on each deal creates a draft from the deal's products (or an invoice from an accepted quote).
+  "Quotes & invoices" card on each deal creates a draft from the deal's products (or an invoice from an accepted quote); a deal with an amount
+  and no products gives one line with its name and amount. An accepted quote or a paid invoice whose deal is still open offers
+  "Mark deal as won". Rows still being changed have to be saved before the document can be sent.
   Drafts are editable (bill-to, valid-until/due date, notes, items; totals computed on the server with `calcTotals`).
   Statuses: quote draft → sent → accepted/declined (declined → sent again); invoice draft → sent → paid/void. The number
   (`Q-0001`, `INV-0001`, prefixes in Settings → Quotes & invoices) is taken from `document_counters` when a document is

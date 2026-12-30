@@ -29,7 +29,7 @@ export function DocumentsCard({ dealId, canEdit }: { dealId: number; canEdit: bo
       </div>}>
       {q.isLoading ? <div className="space-y-2 p-4"><Skeleton className="h-8" /><Skeleton className="h-8" /></div>
         : q.error ? <ErrorState message={errorMessage(q.error)} onRetry={() => q.refetch()} />
-        : !docs.length ? <p className="px-4 py-4 text-sm text-muted">{canEdit ? 'No quotes or invoices yet. A new one starts with the deal’s products.' : 'No quotes or invoices.'}</p>
+        : !docs.length ? <p className="px-4 py-4 text-sm text-muted">{canEdit ? 'No quotes or invoices yet. A new one starts with the deal’s products, or its amount.' : 'No quotes or invoices.'}</p>
         : (
           <ul className="divide-y divide-[var(--border)]">
             {docs.map((d) => (

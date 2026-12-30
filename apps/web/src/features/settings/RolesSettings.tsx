@@ -12,6 +12,7 @@ import { DeleteButton } from '../../components/ui/overlays.tsx';
 import { roleUpdateSchema, type FieldRules } from '@crm/shared';
 import { AdminOnly } from './SettingsLayout.tsx';
 import { FieldAccessEditor } from './FieldAccessEditor.tsx';
+import { leaveSafely, useUnsaved } from '../../lib/unsaved.ts';
 import { check, useForm } from '../records/form.tsx';
 
 interface Role { id: number; name: string; isAdmin: boolean; isSystem: boolean; memberCount: number; grants: Record<string, Record<string, Scope>>; fieldRules: FieldRules }
@@ -61,14 +62,14 @@ export function RolesSettings() {
       <div className="grid gap-4 md:grid-cols-[220px_minmax(0,1fr)]">
         <div className="space-y-1">
           {list.map((r) => (
-            <button key={r.id} type="button" onClick={() => setActiveId(r.id)} className={cn('flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-[13px] font-medium', r.id === active?.id ? 'bg-[var(--surface-2)]' : 'text-muted hover:text-[var(--text)]')}>
+            <button key={r.id} type="button" onClick={() => { if (r.id !== active?.id) leaveSafely(() => setActiveId(r.id)); }} className={cn('flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-[13px] font-medium', r.id === active?.id ? 'bg-[var(--surface-2)]' : 'text-muted hover:text-[var(--text)]')}>
               {r.name}<span className="text-xs text-muted">{r.memberCount}</span>
             </button>
           ))}
-          <Button size="sm" variant="ghost" icon={<Plus className="size-3.5" />} onClick={createRole}>New role</Button>
+          <Button size="sm" variant="ghost" icon={<Plus className="size-3.5" />} onClick={() => leaveSafely(createRole)}>New role</Button>
         </div>
         {/* A new form when another role is chosen, or this one was changed somewhere else. */}
-        {active && <RoleCard key={JSON.stringify([active.id, active.name, active.grants, active.fieldRules])} role={active} onSaved={refresh} onCopy={() => copyRole(active)} onDelete={() => remove(active)} />}
+        {active && <RoleCard key={JSON.stringify([active.id, active.name, active.grants, active.fieldRules])} role={active} onSaved={refresh} onCopy={() => leaveSafely(() => copyRole(active))} onDelete={() => remove(active)} />}
       </div>
     </AdminOnly>
   );
@@ -77,6 +78,7 @@ export function RolesSettings() {
 function RoleCard({ role, onSaved, onCopy, onDelete }: { role: Role; onSaved: () => void; onCopy: () => void; onDelete: () => Promise<void> }) {
   const f = useForm({ name: role.name, grants: role.grants, fieldRules: role.fieldRules ?? {} }, (v) => check(roleUpdateSchema, { name: v.name }));
   const { name, grants, fieldRules } = f.values;
+  useUnsaved(Object.keys(f.values).some(f.isChanged));
   const [saving, setSaving] = useState(false);
   const save = async (e: FormEvent) => {
     e.preventDefault();

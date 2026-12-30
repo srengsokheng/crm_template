@@ -5,7 +5,7 @@ import type { LineItem } from '../../lib/types.ts';
 export type DocKind = 'quote' | 'invoice';
 export interface DocSummary { id: number; kind: DocKind; number: string | null; status: string; currency: string; total: string; issueDate: string | null; dueDate: string | null; createdAt: string; sourceQuoteId: number | null; paidAmount?: string; overdue?: boolean }
 export interface DocFull extends DocSummary {
-  dealId: number; dealTitle: string; canEdit: boolean; billToName: string; billToDetails: string; notes: string;
+  dealId: number; dealTitle: string; dealStatus: string; dealStageId: number; canEdit: boolean; billToName: string; billToDetails: string; notes: string;
   listTotal: string; discount: string; tax: string; items: (LineItem & { id: number })[];
   paidAmount: string; balance: string; customerUrl: string | null; viewedAt: string | null; respondedByName: string | null; customerNote: string | null; signature: number[][] | null; signedIp: string | null; lastEmailedAt: string | null; suggestedRecipients: string[];
   /** The customer's language: what the PDF, the email and their page are in. */
