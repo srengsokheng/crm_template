@@ -7,7 +7,7 @@ import { useDebounced } from '../../lib/hooks.ts';
 import { useListKeys } from './controls.tsx';
 import { personName } from '../../lib/format.ts';
 import { Popover } from './overlays.tsx';
-import { IconButton, Spinner } from './primitives.tsx';
+import { IconButton, Spinner, useNote } from './primitives.tsx';
 
 export type PickerEntity = 'contacts' | 'companies' | 'products' | 'deals' | 'leads';
 export interface PickerItem { id: number; label: string; sub?: string; raw?: Record<string, unknown> }
@@ -38,12 +38,13 @@ export function EntityPicker({ entity, value, onChange, placeholder = 'Search…
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const { data, isFetching } = useEntitySearch(entity, q, open);
+  const { wrong, aria } = useNote(invalid);
   return (
     <div className="relative">
       <Popover label={placeholder} open={open} onOpenChange={setOpen} className="w-[min(22rem,calc(100vw-2rem))] p-0"
         trigger={
-          <button id={id} type="button" disabled={disabled}
-            className={cn('flex h-9 w-full items-center justify-between gap-2 rounded-[var(--radius-control)] border border-base surface px-3 text-left text-sm disabled:opacity-60', value && 'pr-9', invalid && 'border-rose-500')}>
+          <button id={id} type="button" disabled={disabled} aria-describedby={aria['aria-describedby']}
+            className={cn('flex h-9 w-full items-center justify-between gap-2 rounded-[var(--radius-control)] border border-base surface px-3 text-left text-sm disabled:opacity-60', value && 'pr-9', wrong && 'border-rose-500')}>
             <span className={cn('truncate', !value && 'text-muted')}>{value?.label ?? placeholder}</span>
             {!value && <Search className="size-3.5 text-muted" />}
           </button>

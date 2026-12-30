@@ -20,17 +20,30 @@ function inRows(fields: Errors, rows: unknown): Errors {
   return Object.fromEntries(Object.entries(fields).map(([k, x]) => [k.replace(/^methods\.(\d+)/, (_m, n: string) => `methods.${sent[Number(n)] ?? n}`), x]));
 }
 
-/** The paths that change when field `k` goes from `a` to `b`: one custom field or one row, not the whole list of them. */
-function changedPaths(k: string, a: unknown, b: unknown): string[] {
-  if (k === 'custom') { const x = (a ?? {}) as Record<string, unknown>, y = (b ?? {}) as Record<string, unknown>; return Object.keys(y).filter((c) => !same(x[c], y[c])).map((c) => `custom.${c}`); }
-  if (k === 'methods') return (b as Method[]).flatMap((m, i) => ((a as Method[]).includes(m) ? [] : [`methods.${i}`]));
-  return [k];
+const RELEASED = ['pointerup', 'pointercancel'] as const;
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** The deepest paths that differ ("custom.size", "methods.0.value"). A list that got longer or shorter differs as a whole. */
+function changedPaths(path: string, a: unknown, b: unknown): string[] {
+  if (same(a, b)) return [];
+  if (Array.isArray(a) && Array.isArray(b) && a.length === b.length && b.every(isObject)) return b.flatMap((x, i) => changedPaths(`${path}.${i}`, a[i], x));
+  if (isObject(a) && isObject(b)) return [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap((k) => changedPaths(`${path}.${k}`, a[k], b[k]));
+  return [path];
+}
+/** Where "items.2.name" is after rows were added or taken away: with its row, or null when that is gone. */
+function movedPath(list: string, a: unknown, b: unknown): (path: string) => string | null {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length === b.length || ![...a, ...b].every(isObject)) return (path) => path;
+  return (path) => {
+    const row = path.startsWith(`${list}.`) ? /^(\d+)(.*)$/.exec(path.slice(list.length + 1)) : null;
+    if (!row) return path;
+    const at = b.indexOf(a[Number(row[1])]);
+    return at < 0 ? null : `${list}.${at}${row[2]}`;
+  };
 }
 
 /**
  * Form state with an error per field. Errors come from the server when it refuses the form, and from `rules` (see
  * `check`) when somebody leaves a field they changed. Rules only inform: the server decides what can be saved.
- * Put `{...f.bind}` on the form and give every Field its `name`.
+ * Put `{...f.bind}` on the form and give every Field its `name`: its path in the values, like "title" or "items.0.name".
  */
 export function useForm<T extends Record<string, unknown>>(initial: T, rules?: (v: T) => Errors) {
   const [start] = useState<T>(initial);
@@ -46,17 +59,18 @@ export function useForm<T extends Record<string, unknown>>(initial: T, rules?: (
 
   const set = <K extends keyof T>(k: K, v: T[K]) => {
     setValues((s) => ({ ...s, [k]: v }));
-    const paths = changedPaths(k as string, values[k], v);
-    for (const p of paths) edited.current.add(p);
+    const moved = movedPath(k as string, values[k], v), paths = changedPaths(k as string, values[k], v), rows = Array.isArray(v) && v.some(isObject);
+    edited.current = new Set([...[...edited.current].flatMap((p) => moved(p) ?? []), ...paths]);
     setErrors((shown) => {
       if (!Object.keys(shown).length) return shown;
       // Typing takes a field's error away; so does solving it elsewhere (a last name, where a first or last name is needed).
       const before = broken(values), after = broken({ ...values, [k]: v });
-      const old = k === 'methods' ? (values[k] as Method[]) : [], rows = k === 'methods' ? (v as Method[]) : [];
       return Object.fromEntries(Object.entries(shown).flatMap(([key, message]) => {
-        const row = k === 'methods' ? /^methods\.(\d+)(.*)$/.exec(key) : null;
-        if (row) { const at = rows.indexOf(old[Number(row[1])]); return at < 0 ? [] : [[`methods.${at}${row[2]}`, message]]; }
-        return paths.some((p) => isUnder(key, p)) || (before[key] === message && after[key] !== message) ? [] : [[key, message]];
+        const now = moved(key);
+        if (now === null) return [];
+        if (now !== key) return [[now, message]];
+        const typed = paths.some((p) => isUnder(p, key) || (isUnder(key, p) && !rows));
+        return typed || (before[key] === message && after[key] !== message) ? [] : [[key, message]];
       }));
     });
   };
@@ -64,43 +78,54 @@ export function useForm<T extends Record<string, unknown>>(initial: T, rules?: (
   const leave = (box: HTMLElement) => {
     const path = box.dataset.field!, { values: v, broken: wrong } = now.current;
     // Still in it (they only switched windows), or never touched: an empty field nobody has filled in yet is no mistake.
-    if (box.contains(document.activeElement) || !edited.current.has(path)) return;
+    if (box.contains(document.activeElement) || ![...edited.current].some((p) => isUnder(p, path))) return;
     const found = Object.entries(wrong(v)).filter(([key]) => isUnder(key, path));
     if (found.length) setErrors((e) => ({ ...e, ...Object.fromEntries(found) }));
   };
+  // The whole window: Save is often in the footer, outside the form.
+  useEffect(() => {
+    const down = () => { pressed.current = true; }, up = () => { pressed.current = false; };
+    window.addEventListener('pointerdown', down, true); for (const e of RELEASED) window.addEventListener(e, up);
+    return () => { window.removeEventListener('pointerdown', down, true); for (const e of RELEASED) window.removeEventListener(e, up); };
+  }, []);
   const bind = {
     ref: (el: HTMLElement | null) => { root.current = el; },
-    onPointerDownCapture: () => { pressed.current = true; window.addEventListener('pointerup', () => { pressed.current = false; }, { once: true }); },
     onBlur: (e: FocusEvent<HTMLElement>) => {
       const box = e.target.closest<HTMLElement>('[data-field]');
       if (!rules || !box || box.contains(e.relatedTarget)) return;
       // A message moves what is below it: wait for the end of a click, or the button that was clicked is no longer there.
-      const check = () => window.setTimeout(() => leave(box));
-      if (pressed.current) window.addEventListener('pointerup', check, { once: true }); else check();
+      const check = () => { for (const e of RELEASED) window.removeEventListener(e, check); window.setTimeout(() => leave(box)); };
+      if (pressed.current) for (const e of RELEASED) window.addEventListener(e, check); else check();
     },
   };
 
+  /** Shows these errors and goes to the first field that is wrong. True when each of them is next to a field. */
+  const refuse = (found: Errors): boolean => {
+    const fields = inRows(found, now.current.values.methods);
+    setErrors(fields);
+    setRefused((n) => n + 1);
+    const boxes = [...(root.current?.querySelectorAll<HTMLElement>('[data-field]') ?? [])];
+    return Object.keys(fields).every((k) => boxes.some((b) => isUnder(k, b.dataset.field!)));
+  };
   /**
    * Shows what the server refused. True when the fields say all of it, so no toast has to cover the buttons: every one
    * of them is on the form, and the message is only their own words ("Title: Required") and no further advice.
    */
   const fromError = (e: unknown): boolean => {
     if (!(e instanceof ApiError) || !e.fields) return false;
-    const fields = inRows(e.fields, now.current.values.methods);
-    setErrors(fields);
-    setRefused((n) => n + 1);
-    const boxes = [...(root.current?.querySelectorAll<HTMLElement>('[data-field]') ?? [])];
-    const repeats = e.code === 'REQUIRED_FIELDS' || Object.values(fields).some((m) => e.message === m || e.message.endsWith(`: ${m}`));
-    return repeats && Object.keys(fields).every((k) => boxes.some((b) => isUnder(k, b.dataset.field!)));
+    const repeats = e.code === 'REQUIRED_FIELDS' || Object.values(e.fields).some((m) => e.message === m || e.message.endsWith(`: ${m}`));
+    return refuse(e.fields) && repeats;
   };
-  // Refused: go to the first field that is wrong.
   useEffect(() => {
     if (!refused || !root.current) return;
     const box = [...root.current.querySelectorAll<HTMLElement>('[data-field]')].find((b) => Object.keys(errors).some((k) => isUnder(k, b.dataset.field!)));
-    (root.current.querySelector<HTMLElement>('[aria-invalid="true"]') ?? box?.querySelector<HTMLElement>('input, select, textarea, button'))?.focus();
+    const wrong = '[aria-invalid="true"]';
+    (box?.querySelector<HTMLElement>(wrong) ?? box?.querySelector<HTMLElement>('input, select, textarea, button') ?? root.current.querySelector<HTMLElement>(wrong))?.focus();
   }, [refused]); // eslint-disable-line react-hooks/exhaustive-deps -- only when refused, not while the errors go away
+  /** The error of a field that stands for several paths ("emailTo" for "emailTo.1"). */
+  const errorOf = (path: string): string | undefined => errors[path] ?? Object.entries(errors).find(([k]) => isUnder(k, path))?.[1];
   const isChanged = (k: string) => !same(start[k], values[k]);
-  return { values, set, setValues, errors, setErrors, fromError, bind, isChanged };
+  return { values, set, setValues, errors, setErrors, errorOf, refuse, fromError, bind, isChanged };
 }
 
 /**
