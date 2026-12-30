@@ -82,6 +82,11 @@ one-off in the feature.
 - Pages for customers (booking, quote) say what is wrong in the customer's language, from `customerText.ts`, never with
   the browser's own bubbles (`noValidate` on the form). A main button is never grey without a reason: it can be pressed
   and says what is missing.
+- Rows and groups use the server's path as the field name (`items.1.unitPrice`, `khqr.accountId`); `errorOf('items')` gives
+  the first mistake inside. The message moves with its row, and a row nobody filled in is left out instead of refused.
+- What somebody typed stays in the box until it is right, also a number with a comma or an address that is none. Live
+  totals count half a number as 0; money functions throw on it (`calcLine`, `moneyCompare`), so never hand them typed text.
+- A button that works with the saved record (Send, Repeat) saves what was typed first, or shows what is wrong with it.
 - A form for a new record asks for what is needed most of the time; seldom-used built-in fields go into `MoreFields`, which
   names them, remembers being open, and opens for a mistake. Required fields and the workspace's own fields stay outside;
   editing shows everything.
@@ -121,7 +126,9 @@ one-off in the feature.
   (`@media (pointer: coarse)`), and checkboxes/radios 24px — don't override `::after` on controls. New controls must be
   real `<button>`s (or carry one of those roles) to get it; `e2e/touch-targets.spec.ts` checks the main pages at 390px.
 - Content max width comes from the layout (`max-w-[1600px]`); forms in dialogs, not full-width pages.
-- Record pages (`RecordShell`) show details or history with a switch below 1024px, so neither is under a long scroll.
+- Record pages (`RecordShell`) show details or history with a switch below 1024px, so neither is under a long scroll. A page
+  without a history (`oneColumn`: quotes and invoices) shows both columns under each other instead.
+- A form that can sit in a narrow column or a wide page lays itself out by its own width (`@container`, `@xl:`), not the window's.
 
 ## 8. Accessibility (WCAG 2.1 AA)
 

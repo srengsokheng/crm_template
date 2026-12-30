@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { ChevronDown, Download, ExternalLink, Mail, Plus, Trash2 } from 'lucide-react';
-import { ct, customerDate, moneyCompare } from '@crm/shared';
-import { api, ApiError, errorMessage } from '../../lib/api.ts';
+import { ct, customerDate, paymentSchema } from '@crm/shared';
+import { api, errorMessage } from '../../lib/api.ts';
 import { money } from '../../lib/format.ts';
 import { useMe } from '../../lib/hooks.ts';
 import { Button, Card, Checkbox, Field, IconButton, Input } from '../../components/ui/primitives.tsx';
 import { ConfirmDialog, Dialog, Menu } from '../../components/ui/overlays.tsx';
+import { check, useForm } from '../records/form.tsx';
 import { dateOnly, docTitle, kindLabel, type DocFull, type Payment } from './common.tsx';
 import { MailDialog } from './MailDialog.tsx';
 
@@ -64,35 +65,38 @@ function ReceiptMenu({ doc, payment, onEmail }: { doc: DocFull; payment: Payment
 }
 
 export function PaymentDialog({ doc, open, onOpenChange, onSaved, onEmailReceipt }: { doc: DocFull; open: boolean; onOpenChange: (v: boolean) => void; onSaved: () => Promise<void>; onEmailReceipt: (p: Payment) => void }) {
-  const [f, setF] = useState({ amount: doc.balance, paidOn: today(), method: '', note: '' });
+  const f = useForm({ amount: doc.balance, paidOn: today(), method: '', note: '' }, (x) => {
+    const wrong = check(paymentSchema, x);
+    return wrong.amount || Number(x.amount) <= Number(doc.balance) ? wrong : { ...wrong, amount: `More than the balance due (${money(doc.balance, doc.currency)})` };
+  });
+  const v = f.values;
   const [thenEmail, setThenEmail] = useState(false);
-  const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const tooMuch = !!f.amount && moneyCompare(f.amount, doc.balance) > 0;
   const save = async () => {
-    setBusy(true); setErrors({});
+    setBusy(true); f.setErrors({});
     try {
-      const r = await api.post<DocFull>(`/documents/${doc.id}/payments`, f);
+      const r = await api.post<DocFull>(`/documents/${doc.id}/payments`, v);
       await onSaved();
       toast.success(r.status === 'paid' ? `Invoice ${doc.number} is paid in full` : `Payment recorded — ${money(r.balance, doc.currency)} still due`);
       // The new payment is the one recorded last, whatever day it was paid on.
       if (thenEmail) onEmailReceipt(r.payments.reduce((a, b) => (b.id > a.id ? b : a)));
       else onOpenChange(false);
-    } catch (e) { if (e instanceof ApiError && e.fields) setErrors(e.fields); toast.error(errorMessage(e)); } finally { setBusy(false); }
+    } catch (e) { if (!f.fromError(e)) toast.error(errorMessage(e)); } finally { setBusy(false); }
   };
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={`Record a payment on ${docTitle(doc)}`} description={`Balance due: ${money(doc.balance, doc.currency)}`}
-      footer={<><Button onClick={() => onOpenChange(false)}>Cancel</Button><Button variant="primary" loading={busy} disabled={tooMuch || !f.amount} onClick={save}>Record payment</Button></>}>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label={`Amount (${doc.currency})`} htmlFor="pay-amount" error={errors.amount ?? (tooMuch ? 'More than the balance due' : undefined)}>
-          <Input id="pay-amount" inputMode="decimal" autoFocus value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} />
+      footer={<><Button onClick={() => onOpenChange(false)}>Cancel</Button><Button variant="primary" loading={busy} onClick={save}>Record payment</Button></>}>
+      <form {...f.bind} className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); if (!busy) void save(); }}>
+        <Field label={`Amount (${doc.currency})`} htmlFor="pay-amount" required name="amount" error={f.errors.amount}>
+          <Input id="pay-amount" inputMode="decimal" autoFocus onFocus={(e) => e.target.select()} value={v.amount} onChange={(e) => f.set('amount', e.target.value)} />
         </Field>
-        <Field label="Paid on" htmlFor="pay-date" error={errors.paidOn}><Input id="pay-date" type="date" value={f.paidOn} onChange={(e) => setF({ ...f, paidOn: e.target.value })} /></Field>
-        <Field label="Method" htmlFor="pay-method" hint="Pick one or type your own"><Input id="pay-method" list="pay-methods" value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })} />
+        <Field label="Paid on" htmlFor="pay-date" required name="paidOn" error={f.errors.paidOn}><Input id="pay-date" type="date" value={v.paidOn} onChange={(e) => f.set('paidOn', e.target.value)} /></Field>
+        <Field label="Method" htmlFor="pay-method" name="method" error={f.errors.method} hint="Pick one or type your own"><Input id="pay-method" list="pay-methods" value={v.method} onChange={(e) => f.set('method', e.target.value)} />
           <datalist id="pay-methods">{['KHQR', 'ABA', 'ACLEDA', 'Wing', 'Bank transfer', 'Cash', 'Card', 'Cheque'].map((m) => <option key={m} value={m} />)}</datalist></Field>
-        <Field label="Note" htmlFor="pay-note"><Input id="pay-note" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="Reference number…" /></Field>
+        <Field label="Note" htmlFor="pay-note" name="note" error={f.errors.note}><Input id="pay-note" value={v.note} onChange={(e) => f.set('note', e.target.value)} placeholder="Reference number…" /></Field>
         <div className="sm:col-span-2"><Checkbox checked={thenEmail} onChange={setThenEmail} label="Then email the receipt to the customer" /></div>
-      </div>
+        <button type="submit" className="hidden" />
+      </form>
     </Dialog>
   );
 }

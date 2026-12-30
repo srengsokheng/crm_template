@@ -80,6 +80,36 @@ describe('quotes and invoices', () => {
     for (const s of ['(INVOICE)', '(INV-0001)', '(Globex)', '(Robot arm)', '($2,230.50)', '(Thank you!)', '(Acme Robotics Ltd)', '(Page 1 of 1)']) expect(text).toContain(s);
   });
 
+  it('refuses a discount above 100%, a quantity that is no number and a quote that ended already', async () => {
+    const { c } = await signup();
+    const deal = (await c.post('/deals', { title: 'Arms' })).body;
+    const over = await c.put(`/deals/${deal.id}/line-items`, { items: [items[1], { ...items[0], discountValue: 150 }] });
+    expect(over.status).toBe(400);
+    expect(over.body.error.fields).toEqual({ 'items.1.discountValue': 'Enter a number from 0 to 100' });
+    const several = await c.put(`/deals/${deal.id}/line-items`, { items: [{ ...items[0], quantity: '', discountValue: 150 }] });
+    expect(several.status).toBe(400);
+    expect(several.body.error.fields).toEqual({ 'items.0.quantity': 'Must be more than 0', 'items.0.discountValue': 'Enter a number from 0 to 100' });
+    // An amount may be more than 100.
+    expect((await c.put(`/deals/${deal.id}/line-items`, { items: [{ ...items[0], discountType: 'amount', discountValue: 150 }] })).status).toBe(200);
+
+    const q = (await c.post(`/deals/${deal.id}/documents`, { kind: 'quote' })).body;
+    const day = (n: number) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+    const past = await c.patch(`/documents/${q.id}`, { dueDate: day(-3) });
+    expect(past.status).toBe(400);
+    expect(past.body.error.fields).toEqual({ dueDate: 'Choose today or later' });
+    expect((await c.patch(`/documents/${q.id}`, { dueDate: day(3) })).status).toBe(200);
+    // A draft that lay around until its date passed is not sent as an offer nobody can accept.
+    await pool.query('UPDATE documents SET due_date = $1 WHERE id = $2', [day(-3), q.id]);
+    const late = await c.post(`/documents/${q.id}/status`, { status: 'sent' });
+    expect(late.status).toBe(400);
+    expect(late.body.error.fields).toEqual({ dueDate: 'Choose today or later' });
+    expect((await c.get(`/documents/${q.id}`)).body).toMatchObject({ status: 'draft', number: null });
+    // Other texts of such a draft can still be saved, and an invoice may be due in the past.
+    expect((await c.patch(`/documents/${q.id}`, { notes: 'Hello' })).status).toBe(200);
+    const inv = (await c.post(`/deals/${deal.id}/documents`, { kind: 'invoice' })).body;
+    expect((await c.patch(`/documents/${inv.id}`, { dueDate: day(-3) })).status).toBe(200);
+  });
+
   it('numbers only sent documents, without gaps, per workspace', async () => {
     const { c } = await signup();
     const deal = (await c.post('/deals', { title: 'N' })).body;

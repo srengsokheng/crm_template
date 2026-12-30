@@ -174,6 +174,13 @@ async function syncPayments(db: Db, docId: number): Promise<Doc> {
     WHERE d.id = ${docId} RETURNING *`, db))!;
 }
 
+/** A quote that is no longer valid can't be saved or sent: once sent, its date can't be changed. */
+async function assertStillValid(db: Db, ctx: Ctx, kind: string, validUntil: string | null | undefined) {
+  if (kind !== 'quote' || !validUntil) return;
+  const { today } = (await q1<{ today: string }>(sql`SELECT to_char(now() AT TIME ZONE timezone, 'YYYY-MM-DD') AS today FROM workspaces WHERE id = ${ctx.workspaceId}`, db))!;
+  if (validUntil < today) throw badRequest('Valid until: Choose today or later', { dueDate: 'Choose today or later' });
+}
+
 /** Status change (also used when a draft is emailed: it is sent first). Numbers are taken when first sent. */
 export async function changeStatus(db: Db, ctx: Ctx, doc: Doc, status: string): Promise<Doc> {
   if (!NEXT[doc.kind][doc.status]?.includes(status)) throw conflict(`A ${doc.status} ${doc.kind} can’t be marked as ${status}`);
@@ -181,6 +188,7 @@ export async function changeStatus(db: Db, ctx: Ctx, doc: Doc, status: string): 
   if (status === 'sent' && !doc.number) {
     const count = await q1<{ n: number }>(sql`SELECT count(*)::int AS n FROM document_items WHERE document_id = ${doc.id}`, db);
     if (!count?.n) throw badRequest(`Add at least one item before sending the ${doc.kind}`);
+    await assertStillValid(db, ctx, doc.kind, doc.due_date);
     const s = await documentSettings(ctx.workspaceId, db);
     const number = await takeNumber(db, ctx.workspaceId, doc.kind, doc.kind === 'quote' ? s.quotePrefix : s.invoicePrefix);
     const days = doc.kind === 'quote' ? s.quoteValidDays : s.paymentTermsDays;
@@ -440,6 +448,7 @@ export async function documentRoutes(app: FastifyInstance) {
     const doc = await tx(async (db) => {
       const { doc } = await loadDoc(db, ctx, Number(req.params.id), 'edit', true);
       if (doc.status !== 'draft') throw conflict(`This ${doc.kind} has been sent and can no longer be changed`);
+      await assertStillValid(db, ctx, doc.kind, body.dueDate);
       await q(sql`UPDATE documents SET
           bill_to_name = coalesce(${body.billToName ?? null}, bill_to_name),
           bill_to_details = coalesce(${body.billToDetails ?? null}, bill_to_details),

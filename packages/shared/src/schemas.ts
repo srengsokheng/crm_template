@@ -58,7 +58,7 @@ export const moneySchema = z
   .transform((v) => String(v).trim())
   .refine((v) => /^\d{1,16}(\.\d{1,2})?$/.test(v), 'Enter an amount like 1500 or 1500.50');
 const optMoney = z.union([moneySchema, z.null(), z.literal('').transform(() => null)]).optional();
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { error: (i) => (i.input === '' ? 'Choose a date' : 'Use YYYY-MM-DD') });
 const optDate = z.union([dateSchema, z.null(), z.literal('').transform(() => null)]).optional();
 const currency = z.string().regex(/^[A-Z]{3}$/).optional();
 const visibility = z.enum(['shared', 'private']).optional();
@@ -229,13 +229,13 @@ export const lineItemSchema = z.object({
   productId: optId,
   name: trimmed(200).min(1, 'Required'),
   unitPrice: moneySchema,
-  quantity: z.coerce.number().positive('Must be > 0').max(1e9),
+  quantity: z.coerce.number().positive('Must be more than 0').max(1e9),
   unit: trimmed(20).default('pcs'),
   discountType: z.enum(['percent', 'amount']).nullish(),
   discountValue: z.coerce.number().min(0).nullish(),
   taxRate: percent.nullish(),
   taxIncluded: z.boolean().optional(),
-});
+}).refine((r) => r.discountType !== 'percent' || !(Number(r.discountValue) > 100), { message: PERCENT, path: ['discountValue'], when: () => true });
 export const lineItemsSchema = z.object({ items: z.array(lineItemSchema).max(200) });
 
 // ───────── Activities & notes ─────────
@@ -503,7 +503,8 @@ export const khqrSettingsSchema = z.object({
   acquiringBank: khqrText(32).default(''),
   /** Days a QR on an invoice stays valid (banks refuse expired ones; a new one is made each time it's shown). */
   validDays: z.coerce.number().int().min(1).max(90).default(14),
-}).refine((k) => !k.enabled || (k.accountId && k.merchantName), { message: 'Enter the Bakong account ID and the name banks show', path: ['accountId'] });
+}).refine((k) => !k.enabled || k.accountId, { message: 'Enter the Bakong account ID', path: ['accountId'] })
+  .refine((k) => !k.enabled || k.merchantName, { message: 'Enter the name banks show', path: ['merchantName'] });
 export type KhqrSettings = z.infer<typeof khqrSettingsSchema>;
 
 /**
