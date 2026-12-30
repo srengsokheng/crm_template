@@ -7,7 +7,7 @@ import { pool, q, q1, raw, sql, tx, type Db, type Fragment } from '../db/index.t
 import type { Ctx } from '../lib/context.ts';
 import { AppError, badRequest } from '../lib/errors.ts';
 import { audit, diff } from '../lib/audit.ts';
-import { findDuplicates, loadMethods, replaceMethods } from '../lib/contactMethods.ts';
+import { findDuplicates, loadMethods, methodsChange, replaceMethods } from '../lib/contactMethods.ts';
 import { loadDefs, mergeCustom, assertRequired } from '../lib/customFields.ts';
 import { ctxOf } from '../lib/http.ts';
 import { likeTerm, qs, runList, type ListSpec } from '../lib/list.ts';
@@ -108,9 +108,9 @@ export async function updateContact(db: Db, ctx: Ctx, id: number, body: ContactU
   if (!merged.first_name && !merged.last_name) throw badRequest('Enter a first or last name', { firstName: 'Required' });
   const changes: Record<string, unknown> = diff(before, values);
   const row = await updateRow(db, 'contacts', id, ctx.workspaceId, { ...values, updated_by: ctx.userId }, { version: body.version }) as PartyRow;
+  Object.assign(changes, await methodsChange(db, 'contact', id, body.methods));
   await replaceMethods(db, ctx.workspaceId, 'contact', id, body.methods);
   await setContactCompanies(db, id, body.companyIds, body.primaryCompanyId);
-  if (body.methods) changes.methods = [null, body.methods.map((m) => m.value)];
   if (Object.keys(changes).length) await audit(db, ctx, 'contact', id, 'updated', { ...changes, ...extra });
   return row;
 }
@@ -151,8 +151,8 @@ export async function updateCompany(db: Db, ctx: Ctx, id: number, body: CompanyU
   if (values.custom) lockedCo.push(...changedCustomKeys(before.custom, values.custom as Record<string, unknown>));
   assertCanChange(ctx, 'company', lockedCo);
   const row = await updateRow(db, 'companies', id, ctx.workspaceId, { ...values, updated_by: ctx.userId }, { version: body.version }) as PartyRow;
+  Object.assign(changes, await methodsChange(db, 'company', id, body.methods));
   await replaceMethods(db, ctx.workspaceId, 'company', id, body.methods);
-  if (body.methods) changes.methods = [null, body.methods.map((m) => m.value)];
   if (Object.keys(changes).length) await audit(db, ctx, 'company', id, 'updated', { ...changes, ...extra });
   return row;
 }

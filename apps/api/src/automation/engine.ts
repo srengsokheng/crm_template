@@ -178,6 +178,9 @@ function render(template: string, rec: Record<string, unknown>, ownerName: strin
     .replace(/\{\{\s*owner\s*\}\}/g, ownerName);
 }
 
+/** For the messages people read on the record: a name, never a number. */
+const nameOf = async (query: ReturnType<typeof sql>, db: Db) => (await q1<{ name: string }>(query, db))?.name ?? '?';
+
 async function finishRun(runId: number, status: 'success' | 'skipped' | 'failed', message: string) {
   await q(sql`UPDATE automation_runs SET status = ${status}, finished_at = now(), message = ${message} WHERE id = ${runId}`);
 }
@@ -226,7 +229,7 @@ export async function runAutomation(p: { runId: number; ruleId: number; entityTy
       record: { type: p.entityType, id: p.entityId, title: rec.title, amount: rec.amount ?? null, currency: rec.currency ?? null,
         status: rec.status ?? null, stage: stage?.name ?? null, owner: ownerName || null, url: `${config.appUrl}/${path}/${p.entityId}` },
     }, String(p.runId), (d) => logDelivery({ workspaceId: rec.workspace_id, ruleId: rule.id, runId: p.runId, url: String(cfg.url ?? ''), event: `${p.entityType}.automation`, ...d }));
-    await audit(pool, ctx, p.entityType, p.entityId, 'webhook_sent', { url: String(cfg.url), status }, 'automation');
+    await audit(pool, ctx, p.entityType, p.entityId, 'webhook_sent', { host: new URL(String(cfg.url)).host, status }, 'automation');
     return finishRun(p.runId, 'success', `Webhook answered HTTP ${status}`);
   }
 
@@ -236,12 +239,13 @@ export async function runAutomation(p: { runId: number; ruleId: number; entityTy
       case 'create_activity': {
         const minutes = Number(cfg.dueInMinutes ?? 0) + Number(cfg.dueInDays ?? 0) * 1440;
         const due = new Date(Date.now() + minutes * 60_000);
+        const subject = render(String(cfg.subject ?? 'Follow up on {{title}}'), rec, ownerName).slice(0, 200);
         await createActivity(db, ctx, {
-          kind: (cfg.kind as 'task') ?? 'task', subject: render(String(cfg.subject ?? 'Follow up on {{title}}'), rec, ownerName).slice(0, 200),
+          kind: (cfg.kind as 'task') ?? 'task', subject,
           description: cfg.description ? render(String(cfg.description), rec, ownerName) : null, dueAt: due.toISOString(),
           priority: (cfg.priority as 'normal') ?? 'normal', assigneeId: target(cfg.assignTo), links: [{ entityType: p.entityType, entityId: p.entityId }],
         } as never, 'automation');
-        message = `Created ${cfg.kind ?? 'task'} "${cfg.subject ?? ''}"`;
+        message = `Created the ${cfg.kind ?? 'task'} “${subject}”`;
         break;
       }
       case 'notify': {
@@ -249,7 +253,7 @@ export async function runAutomation(p: { runId: number; ruleId: number; entityTy
         await q(sql`INSERT INTO notifications (workspace_id, user_id, kind, title, body, entity_type, entity_id)
           VALUES (${rec.workspace_id}, ${userId}, 'automation', ${render(String(cfg.title ?? 'Automation: {{title}}'), rec, ownerName).slice(0, 200)},
                   ${render(String(cfg.message ?? ''), rec, ownerName).slice(0, 2000)}, ${p.entityType}, ${p.entityId})`, db);
-        message = 'Notification sent';
+        message = `Notified ${await nameOf(sql`SELECT name FROM users WHERE id = ${userId}`, db)}`;
         break;
       }
       case 'add_note': {
@@ -269,7 +273,7 @@ export async function runAutomation(p: { runId: number; ruleId: number; entityTy
           await q(sql`UPDATE ${raw(table)} SET ${raw(allowed[field])} = ${cfg.value === '' ? null : cfg.value ?? null}, updated_at = now() WHERE id = ${p.entityId}`, db);
         } else throw new Error(`Field "${field}" cannot be changed by automation`);
         await audit(db, ctx, p.entityType, p.entityId, 'updated', { [field]: [fieldValue(rec, field) ?? null, cfg.value ?? null] }, 'automation');
-        message = `Set ${field}`;
+        message = `Changed ${field.startsWith('custom.') ? `“${await nameOf(sql`SELECT label AS name FROM field_definitions WHERE workspace_id = ${rec.workspace_id} AND entity_type = ${p.entityType} AND key = ${field.slice(7)}`, db)}”` : `the ${field.replace(/Id$/, '').replace(/[A-Z]/g, (c) => ` ${c.toLowerCase()}`)}`}`;
         break;
       }
       case 'assign_owner': {
@@ -287,14 +291,14 @@ export async function runAutomation(p: { runId: number; ruleId: number; entityTy
         await audit(db, ctx, p.entityType, p.entityId, 'owner_changed', { owner: [rec.owner_id, userId] }, 'automation');
         await q(sql`INSERT INTO notifications (workspace_id, user_id, kind, title, body, entity_type, entity_id)
           VALUES (${rec.workspace_id}, ${userId}, 'assigned', ${`You are now the owner of "${rec.title}"`}, NULL, ${p.entityType}, ${p.entityId})`, db);
-        message = `Assigned to user #${userId}`;
+        message = `Assigned to ${await nameOf(sql`SELECT name FROM users WHERE id = ${userId}`, db)}`;
         break;
       }
       case 'move_stage': {
         const stageId = Number(cfg.stageId);
         if (p.entityType === 'deal') await moveDeal(db, ctx, p.entityId, { stageId }, { checkPermission: false });
         else await moveLead(db, ctx, p.entityId, { stageId }, { checkPermission: false });
-        message = `Moved to stage #${stageId}`;
+        message = `Moved to ${await nameOf(sql`SELECT name FROM stages WHERE id = ${stageId}`, db)}`;
         break;
       }
       default: throw new Error(`Unknown action ${rule.action}`);

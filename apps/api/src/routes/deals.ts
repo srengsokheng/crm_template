@@ -175,7 +175,9 @@ export async function updateDeal(db: Db, ctx: Ctx, id: number, body: z.output<ty
   const changes = diff(before, values);
   let row = await updateRow(db, 'deals', id, ctx.workspaceId, { ...values, updated_by: ctx.userId }, { version: body.version });
   await setDealContacts(db, id, body.contactIds);
-  if (body.contactIds) changes.contacts = [null, body.contactIds];
+  const people = contacts.map((c) => Number(c.contact_id));
+  if (body.contactIds && JSON.stringify([...people].sort()) !== JSON.stringify([...new Set(body.contactIds)].sort())) changes.contacts = [people, body.contactIds];
+  if (changes.amount) changes._currency = row.currency as never;
   if (values.amount_mode === 'auto' && before.amount_mode !== 'auto') { await recalcDealAmount(db, ctx, id); row = (await q1(sql`SELECT * FROM deals WHERE id = ${id}`, db))!; }
   if (Object.keys(changes).length) await audit(db, ctx, 'deal', id, 'updated', { ...changes, ...opts.extra });
   if (body.stageId && body.stageId !== before.stage_id) row = await moveDeal(db, ctx, id, { stageId: body.stageId }, { events: opts.events, extra: opts.extra });

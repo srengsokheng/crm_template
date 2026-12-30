@@ -9,6 +9,7 @@ import { ctxOf } from '../lib/http.ts';
 import { conversationScopeWhere, pipelineAllowed, scopeWhere } from '../lib/permissions.ts';
 import { camelAll } from '../lib/records.ts';
 import { notifiedNames } from './chatComments.ts';
+import { withNames } from '../lib/changeNames.ts';
 import { activitySelect, activityViewWhere, loadRecordForView, redactEvents, TABLE } from './activities.ts';
 
 type Row = Record<string, unknown> & { id: number; feed_us: number };
@@ -174,6 +175,7 @@ export async function timelineRoutes(app: FastifyInstance) {
       if (t === 'call') return [{ type: t, at: data.startedAt, data: { ...data, minutes: callMinutes(r as unknown as Parameters<typeof callMinutes>[0]) } }];
       return [{ type: t, at: t === 'note' || t === 'comment' ? data.createdAt : data.completedAt ?? data.updatedAt, data }];
     });
-    return { ...(cursor ? {} : { upcoming: camelAll(upcoming as Record<string, unknown>[]) }), items, nextCursor };
+    const named = await withNames(ctx, items.map((i) => (i.type === 'event' ? i.data : {})));
+    return { ...(cursor ? {} : { upcoming: camelAll(upcoming as Record<string, unknown>[]) }), items: items.map((i, n) => (i.type === 'event' ? { ...i, data: named[n] } : i)), nextCursor };
   });
 }

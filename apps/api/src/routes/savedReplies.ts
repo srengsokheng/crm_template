@@ -11,6 +11,7 @@ import { forbidden, notFound } from '../lib/errors.ts';
 import { ctxOf, noContent } from '../lib/http.ts';
 import { requireAny } from '../lib/permissions.ts';
 import { camel, camelAll } from '../lib/records.ts';
+import { recorded } from '../lib/settingsLog.ts';
 import { parse } from '../lib/validate.ts';
 
 interface Row { id: number; owner_id: number; shared: boolean; title: string; body: string }
@@ -41,8 +42,8 @@ export async function savedReplyRoutes(app: FastifyInstance) {
     requireAny(ctx, 'conversation', 'edit');
     const b = parse(savedReplySchema, req.body);
     if (b.shared && !ctx.isAdmin) throw forbidden('Only admins can share saved replies with the team');
-    const r = await q1(sql`INSERT INTO saved_replies (workspace_id, owner_id, shared, title, body)
-      VALUES (${ctx.workspaceId}, ${ctx.userId}, ${b.shared}, ${b.title}, ${b.body}) RETURNING id, owner_id, shared, title, body`);
+    const r = await recorded(ctx, 'saved_reply', (made: { id: number } | undefined) => made!.id, (db) => q1<{ id: number }>(sql`INSERT INTO saved_replies (workspace_id, owner_id, shared, title, body)
+      VALUES (${ctx.workspaceId}, ${ctx.userId}, ${b.shared}, ${b.title}, ${b.body}) RETURNING id, owner_id, shared, title, body`, db));
     return reply.code(201).send(camel(r!));
   });
 
@@ -52,8 +53,8 @@ export async function savedReplyRoutes(app: FastifyInstance) {
     const b = parse(savedReplyUpdateSchema, req.body);
     const r = await load(ctx, Number(req.params.id) || 0);
     if (b.shared === true && !r.shared && !ctx.isAdmin) throw forbidden('Only admins can share saved replies with the team');
-    const out = await q1(sql`UPDATE saved_replies SET title = ${b.title ?? r.title}, body = ${b.body ?? r.body}, shared = ${b.shared ?? r.shared},
-      updated_at = now() WHERE id = ${r.id} RETURNING id, owner_id, shared, title, body`);
+    const out = await recorded(ctx, 'saved_reply', r.id, (db) => q1(sql`UPDATE saved_replies SET title = ${b.title ?? r.title}, body = ${b.body ?? r.body}, shared = ${b.shared ?? r.shared},
+      updated_at = now() WHERE id = ${r.id} RETURNING id, owner_id, shared, title, body`, db));
     return camel(out!);
   });
 
@@ -61,7 +62,7 @@ export async function savedReplyRoutes(app: FastifyInstance) {
     const ctx = ctxOf(req);
     requireAny(ctx, 'conversation', 'edit');
     const r = await load(ctx, Number(req.params.id) || 0);
-    await q(sql`DELETE FROM saved_replies WHERE id = ${r.id}`);
+    await recorded(ctx, 'saved_reply', r.id, (db) => q(sql`DELETE FROM saved_replies WHERE id = ${r.id}`, db));
     return noContent(reply);
   });
 }

@@ -9,12 +9,13 @@ import { stepLabel } from '../documents/Reminders.tsx';
 import { cn } from '../../lib/cn.ts';
 import { Tabs } from '../../components/ui/controls.tsx';
 import { dateTime, dueLabel, fromLocalInput, money, relative, toLocalInput } from '../../lib/format.ts';
-import { useCan, useMe, useMeta } from '../../lib/hooks.ts';
+import { useCan, useMe } from '../../lib/hooks.ts';
 import type { Activity, RecordType } from '../../lib/types.ts';
 import { Avatar, Button, Card, ErrorState, IconButton, Input, Segmented, Select, Skeleton, Textarea } from '../../components/ui/primitives.tsx';
 import { DeleteButton } from '../../components/ui/overlays.tsx';
 import { ChatDay, type ChatDayData } from '../inbox/ChatDay.tsx';
-import { languageLabel, UserSelect } from './form.tsx';
+import { changesInWords, describeThing, FIELD_LABELS, isRecord, readChanges, useNames, type Names } from './changes.ts';
+import { UserSelect } from './form.tsx';
 
 export const ACTIVITY_ICON = { task: CheckSquare, call: Phone, meeting: Users, email: Mail, deadline: Flag } as const;
 const KINDS = ['task', 'call', 'meeting', 'email', 'deadline'] as const;
@@ -205,16 +206,9 @@ export function UpcomingRow({ a, onChange, showLinks }: { a: Activity; onChange:
 }
 
 const CHAT_CHANNEL: Record<string, string> = { telegram_bot: 'Telegram', whatsapp: 'WhatsApp' };
-const FIELD_LABELS: Record<string, string> = {
-  first_name: 'First name', last_name: 'Last name', job_title: 'Job title', owner_id: 'Owner', amount: 'Amount', title: 'Title', name: 'Name',
-  expected_close_date: 'Expected close', probability: 'Probability', company_id: 'Company', company_name: 'Company name', source_id: 'Source',
-  type_id: 'Type', industry_id: 'Industry', size_id: 'Size', description: 'Description', visibility: 'Visibility', custom: 'Custom fields',
-  methods: 'Contact details', contacts: 'Contacts', amount_mode: 'Amount mode', lineItems: 'Products', primary_company_id: 'Company',
-  deal_type_id: 'Deal type', address: 'Address', annual_revenue: 'Annual revenue', birthday: 'Birthday', currency: 'Currency', source_details: 'Source details', language: 'Language',
-};
 
 /** What the team did with an Inbox conversation: taken, assigned, closed, reopened, linked. */
-function describeChatEvent(d: Record<string, any>, userName: (id: number) => string): { icon: typeof History; text: string } {
+function describeChatEvent(d: Record<string, any>, userName: Names['user']): { icon: typeof History; text: string } {
   const ch = d.changes ?? {};
   const chat = d.channelKind ? `the ${CHANNEL_LABELS[d.channelKind as ChannelKind] ?? ''} conversation` : 'the conversation';
   // One change can do several things: "Reopened and assigned the WhatsApp conversation to Rita".
@@ -232,17 +226,28 @@ function describeChatEvent(d: Record<string, any>, userName: (id: number) => str
   return { icon: MessageSquare, text: text[0].toUpperCase() + text.slice(1) };
 }
 
-export function describeEvent(d: Record<string, any>, userName: (id: number) => string): { icon: typeof History; text: string; tone?: string } {
-  const ch = d.changes ?? {};
+/** `full` is the same with nothing cut, when something was. */
+export function describeEvent(d: Record<string, any>, names: Names): { icon: typeof History; text: string; full?: string; tone?: string } {
+  const ch = d.changes ?? {}, userName = names.user;
+  /** What else changed with it, for example the answers to what a stage asks. */
+  const also = (max?: number) => { const t = changesInWords(readChanges({ ...d, changes: { custom: ch.custom } }, names), max); return t && `\n${t}`; };
+  const cut = (say: (max?: number) => string) => {
+    const lines = say(80).split('\n'), full = say(), text = (lines.length > 5 ? lines.slice(0, 4) : lines).join('\n');
+    return full === text ? { text } : { text, full };
+  };
   const stage = Array.isArray(ch.stage) ? ch.stage : null;
   const imp = ch._import as { id: number; file: string; undo?: boolean } | undefined;
   const viaImport = imp ? ` by import of ${imp.file}` : '';
   if (d.entityType === 'conversation') return describeChatEvent(d, userName);
+  if (!isRecord(d.entityType) && ['created', 'updated', 'deleted', 'scheduled', 'sent', 'canceled'].includes(d.action)) return { icon: History, ...cut((max) => describeThing(d, names, max)) };
   switch (d.action) {
     case 'created': return { icon: Flag, text: `${d.entityType[0].toUpperCase()}${d.entityType.slice(1)} created${ch.fromLead ? ' from a lead' : ''}${viaImport}${stage?.[1] ? ` in ${stage[1]}` : ''}` };
-    case 'stage_changed': return { icon: ArrowRightLeft, text: `Stage: ${stage?.[0]} → ${stage?.[1]}` };
-    case 'won': return { icon: CheckCircle2, text: `Deal won${stage?.[1] ? ` (${stage[1]})` : ''}`, tone: 'text-emerald-600' };
-    case 'lost': return { icon: Flag, text: `Deal lost${ch.lostReason?.[1] ? ` — ${ch.lostReason[1]}` : ''}`, tone: 'text-rose-600' };
+    case 'stage_changed': {
+      const to = ch.pipeline && names.pipeline(Number(ch.pipeline[1]));
+      return { icon: ArrowRightLeft, ...cut((max) => `Stage: ${stage?.[0]} → ${stage?.[1]}${to ? ` in ${to}` : ''}${also(max)}`) };
+    }
+    case 'won': return { icon: CheckCircle2, ...cut((max) => `Deal won${stage?.[1] ? ` (${stage[1]})` : ''}${also(max)}`), tone: 'text-emerald-600' };
+    case 'lost': return { icon: Flag, ...cut((max) => `Deal lost${ch.lostReason?.[1] ? ` — ${ch.lostReason[1]}` : ''}${also(max)}`), tone: 'text-rose-600' };
     case 'converted': return { icon: CheckCircle2, text: 'Lead converted', tone: 'text-emerald-600' };
     case 'disqualified': return { icon: Flag, text: 'Lead disqualified', tone: 'text-rose-600' };
     case 'reopened': return { icon: ArrowRightLeft, text: `Reopened in ${stage?.[1]}` };
@@ -267,7 +272,7 @@ export function describeEvent(d: Record<string, any>, userName: (id: number) => 
     case 'quote_emailed': case 'invoice_emailed':
       return { icon: Mail, text: `Emailed ${d.action === 'quote_emailed' ? 'quote' : 'invoice'} ${ch.document?.number ?? ''}${ch.to ? ` to ${[ch.to].flat().join(', ')}` : ''}` };
     case 'invoice_recurring': return { icon: History, text: `${ch.sent ? 'Sent' : 'Prepared'} recurring invoice ${ch.document?.number ?? ''}` };
-    case 'webhook_sent': { let host = ''; try { host = new URL(String(ch.url)).host; } catch { /* keep empty */ } return { icon: History, text: `Automation called a webhook${host ? ` on ${host}` : ''} (HTTP ${ch.status ?? '?'})` }; }
+    case 'webhook_sent': return { icon: History, text: `Automation called a webhook${ch.host ? ` on ${ch.host}` : ''} (HTTP ${ch.status ?? '?'})` };
     case 'file_added': return { icon: History, text: `Added file ${ch.file?.name ?? ''}` };
     case 'file_removed': return { icon: Trash2, text: `Deleted file ${ch.file?.name ?? ''}` };
     case 'merged_into': return { icon: History, text: `Merged into ${ch.into?.name ?? 'another record'} (#${ch.into?.id})` };
@@ -300,33 +305,37 @@ export function describeEvent(d: Record<string, any>, userName: (id: number) => 
     case 'email_resubscribed': return { icon: History, text: ch.via === 'link' ? 'Subscribed to broadcast emails again (their link)' : 'Opted back in to broadcast emails' };
     case 'chat_opted_out': return { icon: Flag, text: `${ch.via === 'customer' ? 'Replied STOP: no more broadcasts' : 'Opted out of broadcasts'} on ${CHAT_CHANNEL[String(ch.channel)] ?? 'chat'}${ch.channelName ? ` (${ch.channelName})` : ''}` };
     case 'chat_opted_in': return { icon: History, text: `${ch.via === 'customer' ? 'Replied START: broadcasts again' : 'Opted back in to broadcasts'} on ${CHAT_CHANNEL[String(ch.channel)] ?? 'chat'}${ch.channelName ? ` (${ch.channelName})` : ''}` };
+    case 'joined': return { icon: History, text: 'Accepted the invitation' };
+    case 'password_changed': return { icon: History, text: 'Changed their password' };
+    case 'password_reset': return { icon: History, text: 'Set a new password with the link from the email' };
+    case 'email_changed': return { icon: History, text: `Sign-in email: ${ch.Email?.[0]} → ${ch.Email?.[1]}` };
+    case 'field_rules_changed': return { icon: History, text: 'Changed which fields the role can see and edit' };
+    case 'two_step_turned_on': return { icon: History, text: 'Turned on their two-step sign-in' };
     case 'two_step_turned_off': return { icon: History, text: 'Turned off their two-step sign-in' };
     case 'two_step_required': return { icon: History, text: 'Made two-step sign-in compulsory' };
     case 'two_step_optional': return { icon: History, text: 'Made two-step sign-in optional' };
-    case 'owner_changed': return { icon: Users, text: `Owner changed to ${userName(Number(ch.owner?.[1]))}` };
+    case 'owner_changed': return { icon: Users, text: `Owner: ${ch.owner?.[0] ? userName(Number(ch.owner[0])) : 'nobody'} → ${userName(Number(ch.owner?.[1]))}` };
     case 'calendar_link_made': return { icon: History, text: 'Made a calendar link for themselves' };
     case 'calendar_link_removed': return { icon: History, text: 'Turned off their calendar link' };
     case 'outside_calendar_added': return { icon: History, text: `Added a calendar that blocks bookings (${ch.host})` };
     case 'outside_calendar_removed': return { icon: History, text: `Removed a calendar that blocks bookings (${ch.host})` };
-    case 'updated': {
-      const parts = Object.entries(ch).filter(([k]) => !k.startsWith('_')).map(([k, v]) => {
-        const label = FIELD_LABELS[k] ?? k;
-        const [, to] = (v as [unknown, unknown]) ?? [];
-        if (k === 'owner_id') return `${label} → ${userName(Number(to))}`;
-        if (k === 'amount') return `${label} → ${money(String(to))}`;
-        if (k === 'language') return `${label} → ${languageLabel(to as string | null) ?? 'not set'}`;
-        if (typeof to === 'string' && to.length < 40 && !['custom', 'methods'].includes(k)) return `${label} → ${to}`;
-        return label;
-      });
-      return { icon: History, text: `Updated ${parts.join(', ')}${viaImport}` };
-    }
-    default: return { icon: History, text: d.action.replace(/_/g, ' ') };
+    case 'updated': return { icon: History, ...cut((max) => `${changesInWords(readChanges(d, names), max) || 'Updated'}${viaImport}`) };
+    default: return { icon: History, text: describeThing(d, names) };
   }
 }
 
+/** One line for each change. Long values and long lists are cut; one click shows all of it. */
+export function EventText({ text, full, className }: { text: string; full?: string; className?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span className={cn('whitespace-pre-line', className)}>{open ? full : text}
+      {full && <>{' '}<button type="button" aria-expanded={open} className="whitespace-nowrap text-xs font-medium text-brand-600 hover:underline dark:text-brand-200" onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show all'}</button></>}
+    </span>
+  );
+}
+
 function FeedItem({ it, recordType, recordId, onChange }: { it: TimelineItem; recordType: string; recordId: number; onChange: () => void }) {
-  const { data: meta } = useMeta();
-  const userName = (id: number) => meta?.users.find((u) => u.id === id)?.name ?? 'Unknown';
+  const names = useNames();
   const d = it.data;
   // Which deal or lead it belongs to, when not to this record itself (an activity: when it isn't linked to it).
   const links: { entityType: string; entityId: number; title: string }[] = d.links ?? [];
@@ -390,13 +399,13 @@ function FeedItem({ it, recordType, recordId, onChange }: { it: TimelineItem; re
       </li>
     );
   }
-  const ev = describeEvent(d, userName);
+  const ev = describeEvent(d, names);
   const Icon = ev.icon;
   return (
     <li className="flex gap-3 border-b border-base py-2.5 last:border-0">
       <span className="flex size-8 shrink-0 items-center justify-center"><Icon className={cn('size-4 text-muted', ev.tone)} /></span>
       <div className="min-w-0 flex-1 pt-1.5 text-[13px]">
-        <span className={cn(ev.tone)}>{ev.text}</span>
+        <EventText className={cn('break-words', ev.tone)} text={ev.text} full={ev.full} />
         {d.changes?._from && <span className="text-xs text-muted"> · from merged {d.changes._from.name} #{d.changes._from.id}</span>}
         <span className="text-xs text-muted"> · {d.actorType === 'automation' ? 'Automation' : d.actorName ?? 'System'} · {relative(d.createdAt)}</span>{via}
       </div>

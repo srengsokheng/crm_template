@@ -6,7 +6,7 @@ import {
 import { and, pool, q, q1, sql, tx, type Db } from '../db/index.ts';
 import { recordFilters } from '../lib/recordFilters.ts';
 import { audit, diff } from '../lib/audit.ts';
-import { copyMethods, findDuplicates, loadMethods, replaceMethods } from '../lib/contactMethods.ts';
+import { copyMethods, findDuplicates, loadMethods, methodsChange, replaceMethods } from '../lib/contactMethods.ts';
 import type { Ctx } from '../lib/context.ts';
 import { assertRequired, loadDefs, mergeCustom, missingRequired } from '../lib/customFields.ts';
 import { badRequest, AppError } from '../lib/errors.ts';
@@ -153,8 +153,9 @@ export async function updateLead(db: Db, ctx: Ctx, id: number, body: LeadUpdateI
   // An empty title is filled automatically; that isn't the user changing a locked title.
   assertCanChange(ctx, 'lead', 'title' in body && !body.title ? locked.filter((f) => f !== 'title') : locked);
   let row = (await updateRow(db, 'leads', id, ctx.workspaceId, { ...values, updated_by: ctx.userId }, { version: body.version })) as LeadRow;
+  Object.assign(changes, await methodsChange(db, 'lead', id, body.methods));
   await replaceMethods(db, ctx.workspaceId, 'lead', id, body.methods);
-  if (body.methods) changes.methods = [null, body.methods.map((m) => m.value)];
+  if (changes.amount) changes._currency = row.currency;
   if (Object.keys(changes).length) await audit(db, ctx, 'lead', id, 'updated', { ...changes, ...opts.extra });
   if (body.stageId && body.stageId !== before.stage_id) row = await moveLead(db, ctx, id, { stageId: body.stageId }, { events: opts.events, extra: opts.extra });
   return row;
@@ -257,8 +258,9 @@ export async function leadRoutes(app: FastifyInstance) {
       const lead = await getActive<LeadRow>(db, 'leads', id, ctx, 'Lead');
       assertOnRecord(ctx, 'lead', 'edit', lead);
       assertCanChange(ctx, 'lead', ['amount']);
+      const before = await loadLineItems('lead', id, db);
       await replaceLineItems(db, ctx, 'lead', id, body.items);
-      await audit(db, ctx, 'lead', id, 'updated', { lineItems: [null, body.items.length] });
+      await audit(db, ctx, 'lead', id, 'updated', { lineItems: [before.length, body.items.length] });
       return { lineItems: await loadLineItems('lead', id, db) };
     });
   });

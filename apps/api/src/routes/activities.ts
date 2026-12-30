@@ -11,6 +11,7 @@ import { feedCursorColumn, feedQuery, feedResult, feedWhere, likeTerm, qs, runLi
 import { assertOnRecord, pipelineAllowed, requireAny, scopeOf, scopeWhere } from '../lib/permissions.ts';
 import { recordFilters } from '../lib/recordFilters.ts';
 import { assertMembers, camel, camelAll } from '../lib/records.ts';
+import { withNames } from '../lib/changeNames.ts';
 import { redactChanges } from '../lib/fieldAccess.ts';
 import { parse } from '../lib/validate.ts';
 
@@ -100,7 +101,12 @@ export function activityViewWhere(ctx: Ctx, alias: string) {
 /** Hidden custom field values never appear in history; an update that only touched hidden fields is left out. */
 export function redactEvents<T extends Record<string, unknown>>(ctx: Ctx, events: T[]): T[] {
   return events.flatMap((e) => {
-    const before = e.changes;
+    let before = e.changes;
+    // Webhook addresses can work like a key. Entries from before keep them in full: only say where it went.
+    if (e.action === 'webhook_sent' && (before as { url?: string })?.url) {
+      const { url, ...rest } = before as { url: string };
+      before = { ...rest, host: URL.canParse(url) ? new URL(url).host : '' };
+    }
     const changes = redactChanges(ctx, String(e.entityType), before);
     if (changes !== before && e.action === 'updated' && changes && !Object.keys(changes as object).length) return [];
     return [{ ...e, changes }];
@@ -321,7 +327,7 @@ export async function activityRoutes(app: FastifyInstance) {
     const rows = await q(sql`SELECT e.id, e.action, e.changes, e.actor_type, e.created_at, u.name AS actor_name FROM audit_events e
       LEFT JOIN users u ON u.id = e.actor_id WHERE e.workspace_id = ${ctx.workspaceId} AND e.entity_type = ${type} AND e.entity_id = ${id}
       ORDER BY e.created_at DESC, e.id DESC LIMIT 500`);
-    return { data: redactEvents(ctx, camelAll(rows).map((r) => ({ ...r, entityType: type }))) };
+    return { data: await withNames(ctx, redactEvents(ctx, camelAll(rows).map((r) => ({ ...r, entityType: type })))) };
   });
 
   // ─────────────── Notifications ───────────────

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { automationRuleSchema, automationRuleUpdateSchema, ruleErrors, webhookSettingsSchema, wrongHost } from '@crm/shared';
-import { pool, q, q1, sql } from '../db/index.ts';
+import { pool, q, q1, sql, type Db } from '../db/index.ts';
 import { feedCursorColumn, feedQuery, feedResult, feedWhere } from '../lib/list.ts';
 import { loadRecordForView } from './activities.ts';
 import { badRequest, notFound } from '../lib/errors.ts';
@@ -9,6 +9,7 @@ import type { Ctx } from '../lib/context.ts';
 import { loadDefs, mergeCustom } from '../lib/customFields.ts';
 import { requireAdmin } from '../lib/permissions.ts';
 import { assertMembers, assertRefs, camel, camelAll } from '../lib/records.ts';
+import { recorded } from '../lib/settingsLog.ts';
 import { parse } from '../lib/validate.ts';
 import { checkWebhookUrl, deliverWebhook, newWebhookSecret, normaliseHost, type Delivery } from '../lib/webhooks.ts';
 import { logDelivery, personNamed } from '../automation/engine.ts';
@@ -102,8 +103,8 @@ export async function automationRoutes(app: FastifyInstance) {
     const ws = await q1<{ settings: { webhooks?: { allowedHosts?: string[]; secret?: string } } }>(sql`SELECT settings FROM workspaces WHERE id = ${workspaceId}`);
     return ws?.settings.webhooks ?? {};
   };
-  const saveHooks = (workspaceId: number, hooks: { allowedHosts: string[]; secret: string }) =>
-    q(sql`UPDATE workspaces SET settings = settings || jsonb_build_object('webhooks', ${JSON.stringify(hooks)}::jsonb) WHERE id = ${workspaceId}`);
+  const saveHooks = (workspaceId: number, hooks: { allowedHosts: string[]; secret: string }, db?: Db) =>
+    q(sql`UPDATE workspaces SET settings = settings || jsonb_build_object('webhooks', ${JSON.stringify(hooks)}::jsonb) WHERE id = ${workspaceId}`, db);
   app.get('/settings/webhooks', async (req) => {
     const ctx = ctxOf(req);
     requireAdmin(ctx);
@@ -122,7 +123,7 @@ export async function automationRoutes(app: FastifyInstance) {
       if (!hosts.includes(h)) hosts.push(h);
     }
     const cur = await loadHooks(ctx.workspaceId);
-    await saveHooks(ctx.workspaceId, { allowedHosts: hosts, secret: cur.secret ?? newWebhookSecret() });
+    await recorded(ctx, 'workspace', ctx.workspaceId, (db) => saveHooks(ctx.workspaceId, { allowedHosts: hosts, secret: cur.secret ?? newWebhookSecret() }, db));
     return { allowedHosts: hosts };
   });
   app.post('/settings/webhooks/rotate-secret', async (req) => {
@@ -130,7 +131,7 @@ export async function automationRoutes(app: FastifyInstance) {
     requireAdmin(ctx);
     const cur = await loadHooks(ctx.workspaceId);
     const secret = newWebhookSecret();
-    await saveHooks(ctx.workspaceId, { allowedHosts: cur.allowedHosts ?? [], secret });
+    await recorded(ctx, 'workspace', ctx.workspaceId, (db, say) => { say['Key that signs webhooks'] = 'replaced'; return saveHooks(ctx.workspaceId, { allowedHosts: cur.allowedHosts ?? [], secret }, db); });
     return { secret };
   });
 
@@ -152,12 +153,12 @@ export async function automationRoutes(app: FastifyInstance) {
     assertComplete(body);
     await validateRule(ctx, body);
     await validateRefs(ctx, body);
-    const row = await q1(sql`INSERT INTO automation_rules (workspace_id, entity_type, pipeline_id, stage_id, trigger, trigger_field, business_hours, delay_minutes, conditions, action, config, is_enabled, created_by, sort)
+    const row = await recorded(ctx, 'automation_rule', (made: { id: number } | undefined) => made!.id, (db) => q1<{ id: number }>(sql`INSERT INTO automation_rules (workspace_id, entity_type, pipeline_id, stage_id, trigger, trigger_field, business_hours, delay_minutes, conditions, action, config, is_enabled, created_by, sort)
       VALUES (${ctx.workspaceId}, ${body.entityType}, ${body.pipelineId}, ${body.stageId ?? null}, ${body.trigger},
               ${body.trigger === 'field_changed' ? body.triggerField ?? null : null}, ${body.businessHours}, ${body.delayMinutes},
               ${JSON.stringify(body.conditions)}::jsonb, ${body.action}, ${JSON.stringify(body.config)}::jsonb, ${body.isEnabled}, ${ctx.userId},
               (SELECT coalesce(max(sort),0)+1 FROM automation_rules WHERE workspace_id = ${ctx.workspaceId}))
-      RETURNING *`);
+      RETURNING *`, db));
     return reply.code(201).send(camel(row));
   });
 
@@ -173,17 +174,17 @@ export async function automationRoutes(app: FastifyInstance) {
     await validateRule(ctx, merged);
     if (body.config || body.action) await validateRefs(ctx, merged); // a rule can be turned off after someone it names left
     const m = merged as Record<string, unknown>;
-    const row = await q1(sql`UPDATE automation_rules SET stage_id = ${(m.stageId as number) ?? null}, trigger = ${m.trigger as string}, delay_minutes = ${m.delayMinutes as number},
+    const row = await recorded(ctx, 'automation_rule', id, (db) => q1(sql`UPDATE automation_rules SET stage_id = ${(m.stageId as number) ?? null}, trigger = ${m.trigger as string}, delay_minutes = ${m.delayMinutes as number},
       trigger_field = ${m.trigger === 'field_changed' ? (m.triggerField as string) ?? null : null}, business_hours = ${Boolean(m.businessHours)},
       conditions = ${JSON.stringify(m.conditions)}::jsonb, action = ${m.action as string}, config = ${JSON.stringify(m.config)}::jsonb, is_enabled = ${m.isEnabled as boolean}
-      WHERE id = ${id} RETURNING *`);
+      WHERE id = ${id} RETURNING *`, db));
     return camel(row);
   });
 
   app.delete<IdParams>('/automation-rules/:id', async (req, reply) => {
     const ctx = ctxOf(req);
     requireAdmin(ctx);
-    await q(sql`DELETE FROM automation_rules WHERE id = ${Number(req.params.id)} AND workspace_id = ${ctx.workspaceId}`);
+    await recorded(ctx, 'automation_rule', Number(req.params.id), (db) => q(sql`DELETE FROM automation_rules WHERE id = ${Number(req.params.id)} AND workspace_id = ${ctx.workspaceId}`, db));
     return reply.code(204).send();
   });
 

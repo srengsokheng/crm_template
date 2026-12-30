@@ -21,6 +21,7 @@ import { ctxOf } from '../lib/http.ts';
 import { customerMail, queueMail, workspaceSender } from '../lib/mailer.ts';
 import { requireAdmin, scopeOf, scopeWhere } from '../lib/permissions.ts';
 import { camelAll } from '../lib/records.ts';
+import { recorded } from '../lib/settingsLog.ts';
 import { parse } from '../lib/validate.ts';
 import { documentSettings, loadDeal } from './documents.ts';
 
@@ -108,7 +109,7 @@ export async function feedbackRoutes(app: FastifyInstance) {
     const before = await feedbackSettings(ctx.workspaceId);
     // Turning it on starts from now: deals won earlier aren't asked all at once.
     const enabledAt = body.enabled ? (before.enabled && before.enabledAt ? before.enabledAt : new Date().toISOString()) : null;
-    await q(sql`UPDATE workspaces SET settings = settings || jsonb_build_object('feedback', ${JSON.stringify({ ...body, enabledAt })}::jsonb) WHERE id = ${ctx.workspaceId}`);
+    await recorded(ctx, 'workspace', ctx.workspaceId, (db) => q(sql`UPDATE workspaces SET settings = settings || jsonb_build_object('feedback', ${JSON.stringify({ ...body, enabledAt })}::jsonb) WHERE id = ${ctx.workspaceId}`, db));
     return body;
   });
 

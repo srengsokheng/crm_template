@@ -7,12 +7,13 @@
  */
 import type { FastifyInstance } from 'fastify';
 import { targetMonthSchema, targetsUpdateSchema } from '@crm/shared';
-import { q, q1, sql, tx } from '../db/index.ts';
+import { q, q1, sql } from '../db/index.ts';
 import type { Ctx } from '../lib/context.ts';
 import { dealInBase } from '../lib/currency.ts';
 import { ctxOf } from '../lib/http.ts';
 import { requireAdmin, scopeOf, scopeWhere } from '../lib/permissions.ts';
 import { assertMembers } from '../lib/records.ts';
+import { recorded } from '../lib/settingsLog.ts';
 import { parse } from '../lib/validate.ts';
 
 /** First and last day of a month "YYYY-MM" (default: this month). */
@@ -71,7 +72,7 @@ export async function targetRoutes(app: FastifyInstance) {
     const body = parse(targetsUpdateSchema, req.body);
     await assertMembers(ctx, body.targets.map((t) => t.userId));
     const { from } = monthBounds(body.month);
-    await tx(async (db) => {
+    await recorded(ctx, 'sales_target', Number(body.month.replace('-', '')), async (db) => {
       for (const t of body.targets) {
         await q(sql`DELETE FROM sales_targets WHERE workspace_id = ${ctx.workspaceId} AND month = ${from}::date
           AND coalesce(user_id, 0) = ${t.userId ?? 0}`, db);
