@@ -11,7 +11,7 @@ import { Button, Card, EmptyState, ErrorState, Field, IconButton, Input, Skeleto
 import { AdminOnly } from '../settings/SettingsLayout.tsx';
 import { check, useForm } from '../records/form.tsx';
 
-interface Row { userId: number; name: string; target: string | null; won: string; wonCount: number; pct: number | null }
+interface Row { userId: number; name: string; myTeam: boolean; target: string | null; won: string; wonCount: number; pct: number | null }
 interface Targets { month: string; baseCurrency: string; canEdit: boolean; team: { target: string | null; won: string; wonCount: number; pct: number | null }; people: Row[]; me: Row | null }
 
 const thisMonth = () => new Date().toISOString().slice(0, 7);
@@ -34,15 +34,17 @@ function Progress({ pct, label }: { pct: number | null; label: string }) {
 }
 
 /** Dashboard card: this month's targets for the people this user may see. Hidden when no target is set. */
-export function TargetsCard() {
+/** Home: the targets of the people the page shows (me, my team, everyone), and the whole team's next to everyone's. */
+export function TargetsCard({ scope }: { scope: 'me' | 'team' | 'all' }) {
   const month = thisMonth();
   const q = useTargets(month);
   if (q.isLoading) return <Card title="Targets"><Skeleton className="h-24" /></Card>;
   if (q.isError) return <Card title="Targets"><ErrorState message={errorMessage(q.error)} onRetry={() => q.refetch()} /></Card>;
   const t = q.data!;
-  const withTargets = t.people.filter((p) => p.target);
-  if (!t.team.target && withTargets.length === 0) {
-    return t.canEdit ? (
+  const all = t.people.filter((p) => p.target);
+  const withTargets = all.filter((p) => scope === 'all' || (scope === 'me' ? p.userId === t.me?.userId : p.myTeam)), team = scope === 'all' && !!t.team.target;
+  if (!team && withTargets.length === 0) {
+    return t.canEdit && !t.team.target && !all.length ? (
       <Card title={<span className="flex items-center gap-1.5"><Target className="size-4 text-muted" />Targets</span>}>
         <p className="text-sm text-muted">Set a monthly sales target for each person and see progress here. <Link className="text-brand-600 underline underline-offset-2 dark:text-brand-200" to="/settings/targets">Set targets</Link></p>
       </Card>
@@ -53,7 +55,7 @@ export function TargetsCard() {
     <Card title={<span className="flex items-center gap-1.5"><Target className="size-4 text-muted" />Targets — {monthName(month)}</span>}
       actions={t.canEdit && <Link className="text-xs text-brand-600 hover:underline dark:text-brand-200" to="/settings/targets">Edit</Link>}>
       <div className="space-y-4">
-        {t.team.target && (
+        {team && (
           <div className="space-y-1.5">
             <div className="flex items-baseline justify-between gap-2 text-sm"><span className="font-medium">Whole team</span><span className="tabular text-muted">{money(t.team.won, cur)} of {money(t.team.target, cur)} · <span className="font-medium text-[var(--text)]">{t.team.pct}%</span></span></div>
             <Progress pct={t.team.pct} label={`Whole team: ${t.team.pct}% of target`} />

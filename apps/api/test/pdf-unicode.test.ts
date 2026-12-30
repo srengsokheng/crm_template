@@ -39,7 +39,7 @@ function embeddedFonts(s: string): Buffer[] {
 
 const base: PdfInput = {
   kind: 'invoice', number: 'INV-1', status: 'sent', currency: 'USD', issueDate: '2026-11-17', dueDate: null, billToName: 'Globex',
-  billToDetails: '', notes: '', listTotal: '10', discount: '0', tax: '0', total: '10', items: [], seller: { name: 'Acme', details: '', footer: '' },
+  billToDetails: '', notes: '', total: '10', items: [], seller: { name: 'Acme', details: '', footer: '' },
 };
 
 describe('Unicode (Khmer) text in PDFs', () => {
@@ -87,7 +87,7 @@ describe('Unicode (Khmer) text in PDFs', () => {
 
     const pdf = renderDocumentPdf({
       ...base, billToName: 'ក្រុមហ៊ុន អង្គរ', notes: 'សូមអរគុណ',
-      items: [{ name: 'សេវាកម្ម', quantity: 1, unit: 'h', unitPrice: '10', discountType: null, discountValue: null, taxRate: null, taxIncluded: false, lineTotal: '10' }],
+      items: [{ name: 'សេវាកម្ម', quantity: 1, unit: 'h', unitPrice: '10', discountType: null, discountValue: null, taxRate: null, taxIncluded: false }],
     });
     const s = assertValidPdf(pdf);
     expect(s).toMatch(/\/BaseFont \/[A-Z]{6}\+NotoSansKhmer-Regular \/Encoding \/Identity-H/); // subset: tagged name

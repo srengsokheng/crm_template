@@ -27,8 +27,12 @@ test('quote from a deal → sent → accepted → invoice → paid, with PDF', a
   await expect(page.getByRole('heading', { name: 'Invoice Draft' })).toBeVisible();
   await page.getByRole('button', { name: 'Mark as sent' }).click();
   await expect(page.getByRole('heading', { name: /Invoice INV-0001/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Mark as paid' }).click();
-  await expect(page.getByText('Marked as paid', { exact: true })).toBeVisible(); // the toast (the payment row also says it)
+  // Money is recorded in one place, which asks for the day and the method and has the whole balance filled in.
+  await expect(page.getByRole('button', { name: 'Mark as paid' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Record payment' }).first().click();
+  await page.getByRole('dialog').getByLabel('Method').fill('Cash');
+  await page.getByRole('dialog').getByRole('button', { name: 'Record payment' }).click();
+  await expect(page.getByText('Invoice INV-0001 is paid in full')).toBeVisible();
 
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'PDF', exact: true }).click()]);
   expect(download.suggestedFilename()).toBe('INV-0001.pdf');
@@ -39,7 +43,7 @@ test('quote from a deal → sent → accepted → invoice → paid, with PDF', a
   await page.getByRole('link', { name: 'Warehouse robots' }).click();
   await expect(card.getByText('Invoice INV-0001')).toBeVisible();
   await expect(card.getByText('Quote Q-0001')).toBeVisible();
-  await expect(page.getByText('Invoice INV-0001 paid')).toBeVisible(); // history
+  await expect(page.getByText(/for invoice INV-0001 — p/)).toBeVisible(); // history
 });
 
 test('an invoice for a Khmer-named company downloads with Khmer text, not "?"', async ({ page }) => {

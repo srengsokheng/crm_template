@@ -20,6 +20,7 @@ interface ListRes { data: Row[]; page: number; pageSize: number; total: number; 
 /** Filter tabs → query parameters. */
 const VIEWS: Record<string, { label: string; params: Record<string, string> }> = {
   all: { label: 'All', params: {} },
+  invoices: { label: 'Invoices', params: { kind: 'invoice' } },
   unpaid: { label: 'Unpaid', params: { kind: 'invoice', status: 'unpaid' } },
   overdue: { label: 'Overdue', params: { kind: 'invoice', status: 'overdue' } },
   paid: { label: 'Paid', params: { kind: 'invoice', status: 'paid' } },
@@ -78,10 +79,10 @@ export function DocumentsPage() {
         </p>
       )}
       <SavedViews entity="document" />
-      {/* Phones: the seven tabs don't fit next to each other. */}
+      {/* Phones and tablets: the eight tabs don't fit next to the search box. */}
       <Toolbar right={<>
-        <div className="max-sm:hidden"><Segmented size="sm" value={view} onChange={show} options={Object.entries(VIEWS).map(([value, v]) => ({ value, label: v.label }))} /></div>
-        <div className="sm:hidden"><FilterSelect label="Show" value={view === 'all' ? '' : view} onChange={show} options={Object.entries(VIEWS).filter(([value]) => value !== 'all').map(([value, v]) => ({ value, label: v.label }))} /></div>
+        <div className="max-lg:hidden"><Segmented size="sm" value={view} onChange={show} options={Object.entries(VIEWS).map(([value, v]) => ({ value, label: v.label }))} /></div>
+        <div className="lg:hidden"><FilterSelect label="Show" value={view === 'all' ? '' : view} onChange={show} options={Object.entries(VIEWS).filter(([value]) => value !== 'all').map(([value, v]) => ({ value, label: v.label }))} /></div>
         {view !== 'recurring' && can('deal', 'export') && <ExportLink path="/documents" params={params} />}
       </>}>
         {view !== 'recurring' && <SearchBox value={lp.get('q')} onChange={(v) => lp.set({ q: v })} placeholder="Search number, customer or deal" />}

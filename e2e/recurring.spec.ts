@@ -34,5 +34,5 @@ test('recurring invoices: repeat an invoice monthly by email, see it on the invo
   await expect(page.getByRole('link', { name: 'Maintenance contract — Umbrella Foods' })).toBeVisible();
   await page.getByRole('button', { name: 'Resume' }).click();
   await expect(page.getByText('Resumed')).toBeVisible();
-  await expect(page.getByText(/Next on /)).toBeVisible();
+  await expect(page.getByText('The next one is made within 10 minutes')).toBeVisible(); // it starts today
 });

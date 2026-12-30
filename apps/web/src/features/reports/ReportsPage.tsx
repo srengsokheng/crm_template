@@ -11,6 +11,7 @@ import { useListParams } from '../records/list.tsx';
 
 const REPORTS = [
   { key: 'won-deals', title: 'Won deals', desc: 'Deals closed as won in the period.' },
+  { key: 'payments-received', title: 'Payments received', desc: 'Money that came in on invoices in the period, by day and by how it was paid.' },
   { key: 'team-performance', title: 'Team performance', desc: 'Per person: deals won and win rate, sales target reached, activities done, Inbox replies and how long customers waited (median), customer rating.' },
   { key: 'deals-by-stage', title: 'Deals by stage', desc: 'Where deals sit across your pipeline stages.' },
   { key: 'deals-by-owner', title: 'Sales by owner', desc: 'Compare people by deals, win rate and revenue.' },
@@ -21,11 +22,11 @@ const REPORTS = [
   { key: 'product-sales', title: 'Product sales', desc: 'Revenue per product in won deals.' },
 ] as const;
 
-const MONEY = new Set(['amount', 'totalAmount', 'wonAmount', 'avgWonDeal', 'weighted', 'revenue', 'target']);
+const MONEY = new Set(['amount', 'totalAmount', 'wonAmount', 'avgWonDeal', 'weighted', 'revenue', 'target', 'received', 'openAmount', 'lostAmount']);
 const PCT = new Set(['share', 'winRate', 'conversionRate', 'targetReached']);
-const DATE = new Set(['closedAt', 'expectedCloseDate']);
+const DATE = new Set(['closedAt', 'expectedCloseDate', 'paidOn']);
 // "ratings" (how many) is shown inside the rating cell; the CSV keeps both columns.
-const HIDDEN = new Set(['id', 'currency', 'kind', 'userId', 'ratings']);
+const HIDDEN = new Set(['id', 'currency', 'kind', 'userId', 'ratings', 'documentId']);
 /** Minutes as "45 min", "2 h 5 min", "1 d 3 h". */
 export function minutesText(v: number): string {
   if (v < 60) return `${v} min`;
@@ -33,7 +34,7 @@ export function minutesText(v: number): string {
   const d = Math.floor(v / 1440); const h = Math.floor((v % 1440) / 60);
   return h ? `${d} d ${h} h` : `${d} d`;
 }
-const COLUMN_TITLES: Record<string, string> = { replyTime: 'Reply time', rating: 'Rating', targetReached: 'Of target', activitiesDone: 'Activities' };
+const COLUMN_TITLES: Record<string, string> = { replyTime: 'Reply time', rating: 'Rating', targetReached: 'Of target', activitiesDone: 'Activities', share: 'Share of deals', openAmount: 'Open', wonAmount: 'Won', lostAmount: 'Lost' };
 const human = (k: string) => k.replace(/([A-Z])/g, (c) => ` ${c.toLowerCase()}`).replace(/^./, (c) => c.toUpperCase());
 
 function presetRange(p: string): { from: string; to: string } {
@@ -59,7 +60,7 @@ export function ReportsPage() {
   const preset = lp.get('period') || 'month';
   const range = preset === 'custom' ? { from: lp.get('from') || presetRange('month').from, to: lp.get('to') || presetRange('month').to } : presetRange(preset);
   const params = { ...range, scope: lp.get('scope') || undefined, pipelineId: lp.get('pipelineId') || undefined, groupBy: key === 'lead-conversion' ? lp.get('groupBy') || undefined : undefined };
-  const q = useQuery({ queryKey: ['report', key, params], placeholderData: keepPreviousData, queryFn: () => api.get<{ rows: Record<string, unknown>[]; totals?: Record<string, unknown>; baseCurrency?: string; missingRates?: string[] }>(`/reports/${key}${qsOf(params)}`) });
+  const q = useQuery({ queryKey: ['report', key, params], placeholderData: keepPreviousData, queryFn: () => api.get<{ rows: Record<string, unknown>[]; totals?: Record<string, unknown>; parts?: { label: string; amount: string; count: number }[]; baseCurrency?: string; missingRates?: string[] }>(`/reports/${key}${qsOf(params)}`) });
   const cur = me?.workspace.baseCurrency ?? 'USD';
   const cols = q.data?.rows[0] ? Object.keys(q.data.rows[0]).filter((c) => !HIDDEN.has(c)) : [];
   const fmt = (c: string, v: unknown, row: Record<string, unknown>) => {
@@ -126,8 +127,14 @@ export function ReportsPage() {
             <div className="flex flex-wrap gap-3">
               {Object.entries(q.data.totals).map(([k, v]) => (
                 <div key={k} className="surface rounded-lg border border-base px-4 py-2.5">
-                  <div className="text-xs text-muted">{human(k)}</div>
+                  <div className="text-xs text-muted">{COLUMN_TITLES[k] ?? human(k)}</div>
                   <div className="text-lg font-semibold tabular">{MONEY.has(k) ? money(String(v), cur) : PCT.has(k) ? `${v}%` : String(v)}</div>
+                </div>
+              ))}
+              {q.data.parts?.map((p) => (
+                <div key={p.label} className="rounded-lg border border-dashed border-base px-4 py-2.5">
+                  <div className="text-xs text-muted">{p.label} ({p.count})</div>
+                  <div className="text-lg font-semibold tabular">{money(p.amount, cur)}</div>
                 </div>
               ))}
             </div>
@@ -147,7 +154,8 @@ export function ReportsPage() {
                         <tr key={i}>
                           {cols.map((c) => (
                             <td key={c} className={cn('max-w-[18rem] truncate whitespace-nowrap px-3 py-2', (MONEY.has(c) || c === 'amountInBase' || PCT.has(c) || typeof r[c] === 'number') && 'text-right tabular')}>
-                              {c === 'title' && r.id ? <Link to={`/deals/${r.id}`} className="font-medium text-brand-600 hover:underline">{String(r[c])}</Link> : fmt(c, r[c], r)}
+                              {c === 'title' && r.id ? <Link to={`/deals/${r.id}`} className="font-medium text-brand-600 hover:underline">{String(r[c])}</Link>
+                                : c === 'invoice' && r.documentId ? <Link to={`/documents/${r.documentId}`} className="font-medium text-brand-600 hover:underline">{String(r[c] ?? 'Invoice')}</Link> : fmt(c, r[c], r)}
                             </td>
                           ))}
                         </tr>

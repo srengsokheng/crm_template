@@ -15,7 +15,7 @@ seb1n/awesome-ai-agent-skills, extended with the table, list, form and state rul
 - **Spacing**: Tailwind's 4px scale only (`1`=4px, `2`=8px, `3`=12px, `4`=16px, `6`=24px, `8`=32px). Cards use `p-4`,
   page sections `space-y-4`, form fields `space-y-3`.
 - **Radius**: `--radius-control` (inputs, buttons) and `--radius-card` (cards, tables, dialogs). Nothing else.
-- **Numbers** right-aligned with `tabular` in tables; money only through `money()` from `lib/format.ts`; dates through
+- **Numbers** say what they count ("Open deals $800", not "Total"), agree with the list they open, right-aligned with `tabular` in tables; money only through `money()` from `lib/format.ts`; dates through
   `date()`, `dateTime()`, `relative()`, never `toLocaleString()` in components. Short dates (`dateTime()`, `dueLabel()`)
   add the year when it isn't this year.
 

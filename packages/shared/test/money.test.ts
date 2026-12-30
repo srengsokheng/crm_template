@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calcLine, calcTotals, normalizeContactValue, sumMoney } from '../src/index.ts';
+import { calcLine, calcTotals, lineAmount, type LineInput, normalizeContactValue, sumMoney, sumRows } from '../src/index.ts';
 
 describe('line item math', () => {
   it('handles discounts and exclusive tax', () => {
@@ -19,6 +19,24 @@ describe('line item math', () => {
     expect(calcLine({ unitPrice: '0.1', quantity: 3 }).lineTotal).toBe('0.30');
     expect(sumMoney(['0.1', '0.2'])).toBe('0.30');
     expect(calcLine({ unitPrice: '19.99', quantity: 3.333 }).lineTotal).toBe('66.63');
+  });
+  it('the sums under the lines add up, with tax on top, tax in the price, discounts and odd quantities', () => {
+    const rows = (lines: LineInput[]) => Object.fromEntries(sumRows(lines).map((r) => [r.key, r.amount]));
+    const on: LineInput = { unitPrice: '5628', quantity: 1, taxRate: 10 }, inside: LineInput = { unitPrice: '110', quantity: 1, taxRate: 10, taxIncluded: true };
+    expect(lineAmount(on)).toBe('5628.00');
+    expect(sumRows([on]).map((r) => [r.key, r.amount])).toEqual([['subtotal', '5628.00'], ['tax', '562.80'], ['total', '6190.80']]);
+    expect(sumRows([inside]).map((r) => [r.key, r.amount])).toEqual([['subtotal', '110.00'], ['total', '110.00'], ['taxIncluded', '10.00']]);
+    expect(rows([{ unitPrice: '1500', quantity: 1, discountType: 'percent', discountValue: 10, taxRate: 10 }, inside]))
+      .toEqual({ beforeDiscount: '1610.00', discount: '-150.00', subtotal: '1460.00', tax: '135.00', total: '1595.00', taxIncluded: '10.00' });
+    expect(rows([])).toEqual({ subtotal: '0.00', total: '0.00' });
+    for (let n = 1; n < 400; n++) {
+      const lines: LineInput[] = [{ unitPrice: (n * 0.37).toFixed(2), quantity: n / 7, taxRate: n % 13, taxIncluded: n % 3 === 0, discountType: n % 2 ? 'percent' : 'amount', discountValue: n % 11 }, { unitPrice: '1.01', quantity: 0.333, taxRate: 10 }];
+      const r = rows(lines), cents = (v?: string) => Math.round(Number(v ?? 0) * 100);
+      expect(cents(sumMoney(lines.map(lineAmount))), `lines ${n}`).toBe(cents(r.subtotal));
+      if (r.discount) expect(cents(r.beforeDiscount) + cents(r.discount)).toBe(cents(r.subtotal));
+      expect(cents(r.subtotal) + cents(r.tax)).toBe(cents(r.total));
+      expect(r.total).toBe(calcTotals(lines).total);
+    }
   });
   it('sums totals', () => {
     expect(calcTotals([{ unitPrice: '4500', quantity: 3 }, { unitPrice: '1500', quantity: 1, discountType: 'percent', discountValue: 10 }]))

@@ -50,11 +50,12 @@ export async function targetRoutes(app: FastifyInstance) {
     const rows = people.map((p) => {
       const w = won.find((x) => x.owner_id === p.id);
       const target = targetOf(p.id);
-      return { userId: p.id, name: p.name, target, won: w?.won ?? '0.00', wonCount: w?.count ?? 0, pct: pct(w?.won ?? '0', target) };
+      return { userId: p.id, name: p.name, myTeam: ctx.teamUserIds.includes(p.id), target, won: w?.won ?? '0.00', wonCount: w?.count ?? 0, pct: pct(w?.won ?? '0', target) };
     });
     rows.sort((a, b2) => (b2.pct ?? -1) - (a.pct ?? -1) || Number(b2.won) - Number(a.won) || a.name.localeCompare(b2.name));
     const teamWon = won.reduce((s, x) => s + Number(x.won), 0).toFixed(2);
-    const teamTarget = targetOf(null);
+    // The team's target only next to everybody's sales: next to a part of them it would look missed.
+    const teamTarget = ctx.isAdmin || scopeOf(ctx, 'deal', 'view') === 'all' ? targetOf(null) : null;
     return {
       month: b.month, baseCurrency: ctx.baseCurrency, canEdit: ctx.isAdmin,
       team: { target: teamTarget, won: teamWon, wonCount: won.reduce((s, x) => s + x.count, 0), pct: pct(teamWon, teamTarget) },

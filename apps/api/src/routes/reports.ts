@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
+import { sumMoney } from '@crm/shared';
 import { q, q1, raw, sql, type Fragment } from '../db/index.ts';
 import type { Ctx } from '../lib/context.ts';
 import { badRequest, forbidden, notFound } from '../lib/errors.ts';
@@ -165,8 +166,10 @@ export async function reportRoutes(app: FastifyInstance) {
     ]);
     const k = kpi as Record<string, number | string>;
     const decided = Number(k.won_count) + Number(k.lost_count);
-    const overdue = await q1<{ n: number }>(sql`SELECT count(*)::int AS n FROM activities WHERE workspace_id = ${ws} AND assignee_id = ${ctx.userId}
-      AND status = 'open' AND deleted_at IS NULL AND due_at < now()`);
+    // Overdue activities of the people the page shows, so this is the number the activity list has for them.
+    const overdue = scopeOf(ctx, 'activity', 'view') === 'none' ? null : await q1<{ n: number }>(sql`SELECT count(*)::int AS n FROM activities a WHERE a.workspace_id = ${ws}
+      AND a.status = 'open' AND a.deleted_at IS NULL AND a.due_at < now() AND ${scopeWhere(ctx, 'activity', 'view', 'a', 'assignee_id')}
+      ${query.scope === 'me' ? sql`AND a.assignee_id = ${ctx.userId}` : query.scope === 'team' ? sql`AND a.assignee_id = ANY(${ctx.teamUserIds})` : sql``}`);
     return {
       period: p, pipelineId,
       kpis: {
@@ -189,6 +192,8 @@ export async function reportRoutes(app: FastifyInstance) {
     const pipeFilter = pipe ? sql`AND d.pipeline_id = ${pipe}` : sql``;
     let rows: Record<string, unknown>[];
     let totals: Record<string, unknown> | undefined;
+    /** The total split up (payments: by method). */
+    let parts: { label: string; amount: string; count: number }[] | undefined;
     switch (req.params.key) {
       case 'won-deals': {
         rows = await q(sql`SELECT d.id, d.title, d.amount, d.currency, ${dealInBase(ctx)}::text AS amount_in_base, d.closed_at, co.name AS company, u.name AS owner, p.name AS pipeline
@@ -196,6 +201,21 @@ export async function reportRoutes(app: FastifyInstance) {
           WHERE d.workspace_id = ${ws} AND d.deleted_at IS NULL AND d.status = 'won' AND d.closed_at::date BETWEEN ${p.from}::date AND ${p.to}::date
             ${pipeFilter} AND ${ownerScope(ctx, 'deal', 'd', query)} ORDER BY d.closed_at DESC`);
         totals = { count: rows.length, amount: rows.reduce((a, r) => a + Number(r.amount_in_base ?? 0), 0).toFixed(2) };
+        break;
+      }
+      case 'payments-received': {
+        // By the day the money came in, whatever became of the deal since; amounts in other currencies at that day's rate.
+        rows = await q(sql`SELECT p.paid_on, doc.number AS invoice, doc.id AS document_id, nullif(doc.bill_to_name, '') AS customer, nullif(p.method, '') AS method, p.receipt_no AS receipt,
+            p.amount, doc.currency, crm_to_base(p.amount, doc.currency, ${ctx.baseCurrency}, ${ws}, p.paid_on)::text AS amount_in_base, u.name AS recorded_by
+          FROM document_payments p JOIN documents doc ON doc.id = p.document_id JOIN deals d ON d.id = doc.deal_id LEFT JOIN users u ON u.id = p.created_by
+          WHERE p.workspace_id = ${ws} AND d.deleted_at IS NULL AND p.paid_on BETWEEN ${p.from}::date AND ${p.to}::date
+            ${pipeFilter} AND ${ownerScope(ctx, 'deal', 'd', query)} ORDER BY p.paid_on DESC, p.id DESC`);
+        const sum = (list: Record<string, unknown>[]) => sumMoney(list.map((r) => r.amount_in_base as string | null));
+        totals = { payments: rows.length, received: sum(rows) };
+        const methods = new Map<string, Record<string, unknown>[]>();
+        for (const r of rows) { const m = String(r.method ?? 'No method'), k = m.toLowerCase(); methods.set(k, [...(methods.get(k) ?? []), r]); }
+        parts = [...methods.values()].map((list) => ({ label: String(list[0].method ?? 'No method'), amount: sum(list), count: list.length }))
+          .sort((a, b) => Number(b.amount) - Number(a.amount));
         break;
       }
       case 'deals-by-stage': {
@@ -206,7 +226,9 @@ export async function reportRoutes(app: FastifyInstance) {
           WHERE ${pipe ? sql`p.id = ${pipe}` : sql`TRUE`} GROUP BY s.id, p.id ORDER BY p.sort, p.id, s.sort`);
         const total = rows.reduce((a, r) => a + Number(r.deals), 0);
         rows = rows.map((r) => ({ ...r, share: total ? Math.round((Number(r.deals) / total) * 1000) / 10 : 0 }));
-        totals = { deals: total, amount: rows.reduce((a, r) => a + Number(r.amount), 0).toFixed(2) };
+        // Open, won and lost money are never one sum: that number would mean nothing.
+        const amount = (kind: string) => sumMoney(rows.filter((r) => r.kind === kind).map((r) => r.amount as string));
+        totals = { deals: total, openAmount: amount('open'), wonAmount: amount('won'), lostAmount: amount('lost') };
         break;
       }
       case 'deals-by-owner': {
@@ -283,6 +305,6 @@ export async function reportRoutes(app: FastifyInstance) {
       if (scopeOf(ctx, 'deal', 'export') === 'none' && !ctx.isAdmin) throw forbidden('Your role cannot export data');
       return sendCsv(reply, `${req.params.key}-${p.from}-${p.to}`, rows);
     }
-    return { period: p, rows: camelAll(rows), totals, baseCurrency: ctx.baseCurrency, missingRates: await missingRates(ctx) };
+    return { period: p, rows: camelAll(rows), totals, parts, baseCurrency: ctx.baseCurrency, missingRates: await missingRates(ctx) };
   });
 }

@@ -18,7 +18,12 @@ export interface Schedule {
 }
 const EVERY: Record<number, string> = { 1: 'Every month', 2: 'Every 2 months', 3: 'Every 3 months', 6: 'Every 6 months', 12: 'Every year' };
 export const everyLabel = (n: number) => EVERY[n] ?? `Every ${n} months`;
-const today = () => new Date().toISOString().slice(0, 10);
+/** Today for the person at the screen, as YYYY-MM-DD. */
+const today = () => { const n = new Date(); return new Date(n.getTime() - n.getTimezoneOffset() * 60_000).toISOString().slice(0, 10); };
+/** The server looks for due invoices every 10 minutes. */
+const nextText = (s: Schedule) => (s.nextRun <= today() ? 'The next one is made within 10 minutes' : `Next on ${dateOnly(s.nextRun)}`);
+/** Schedules made from this invoice (the card and the dialog show the same). */
+const useSchedules = (docId: number) => useQuery({ queryKey: ['recurring', 'source', docId], queryFn: () => api.get<{ data: Schedule[] }>(`/recurring-invoices?sourceId=${docId}`) });
 
 /** "Repeat…": set up a schedule from this invoice. */
 export function RepeatDialog({ docId, open, onOpenChange, suggestedTo, onSaved }: { docId: number; open: boolean; onOpenChange: (v: boolean) => void; suggestedTo: string[]; onSaved: () => void }) {
@@ -33,6 +38,7 @@ export function RepeatDialog({ docId, open, onOpenChange, suggestedTo, onSaved }
   });
   const v = f.values;
   const [busy, setBusy] = useState(false);
+  const already = useSchedules(docId).data?.data.filter((s) => s.status !== 'ended') ?? [];
   const save = async () => {
     setBusy(true); f.setErrors({});
     try { await api.post('/recurring-invoices', payload(v)); onSaved(); onOpenChange(false); toast.success('Repeating invoice set up'); }
@@ -41,12 +47,17 @@ export function RepeatDialog({ docId, open, onOpenChange, suggestedTo, onSaved }
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title="Repeat this invoice"
       description="On each date, a new invoice is made with the same items and customer."
-      footer={<><Button onClick={() => onOpenChange(false)}>Cancel</Button><Button variant="primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Set up'}</Button></>}>
+      footer={<><Button onClick={() => onOpenChange(false)}>Cancel</Button><Button variant="primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : already.length ? 'Set up another' : 'Set up'}</Button></>}>
       <form {...f.bind} className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (!busy) void save(); }}>
+        {already.length > 0 && (
+          <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
+            This invoice already repeats: {already.map((s) => `${everyLabel(s.everyMonths).toLowerCase()}, ${s.status === 'paused' ? 'paused' : nextText(s).replace(/^[TN]/, (c) => c.toLowerCase())}`).join('; ')}. Setting up another bills the customer twice.
+          </p>
+        )}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="How often" htmlFor="rp-every" name="everyMonths" error={f.errors.everyMonths}><Select id="rp-every" value={v.everyMonths} onChange={(e) => f.set('everyMonths', e.target.value)}>
             {[1, 2, 3, 6, 12].map((n) => <option key={n} value={n}>{everyLabel(n)}</option>)}</Select></Field>
-          <Field label="First invoice on" htmlFor="rp-start" required name="startOn" error={f.errors.startOn}><Input id="rp-start" type="date" min={today()} value={v.startOn} onChange={(e) => f.set('startOn', e.target.value)} /></Field>
+          <Field label="First invoice on" htmlFor="rp-start" required name="startOn" error={f.errors.startOn} hint={v.startOn === today() ? 'The first one is made within 10 minutes' : undefined}><Input id="rp-start" type="date" min={today()} value={v.startOn} onChange={(e) => f.set('startOn', e.target.value)} /></Field>
           <Field label="Ends" htmlFor="rp-ends"><Select id="rp-ends" value={v.ends} onChange={(e) => f.set('ends', e.target.value as 'never' | 'after')}><option value="never">Never (until stopped)</option><option value="after">After a number of invoices</option></Select></Field>
           {v.ends === 'after' && <Field label="Number of invoices" htmlFor="rp-n" required name="endsAfter" error={f.errors.endsAfter}><Input id="rp-n" type="number" min={1} max={120} value={v.endsAfter} onChange={(e) => f.set('endsAfter', e.target.value)} /></Field>}
         </div>
@@ -83,7 +94,7 @@ function ScheduleLine({ s, canEdit, actions, showDeal }: { s: Schedule; canEdit:
         <div className="flex flex-wrap items-center gap-2 font-medium">{everyLabel(s.everyMonths)}{s.amount ? <span className="tabular">· {money(s.amount, s.currency)}</span> : null}<StatusBadge s={s} /></div>
         {showDeal && <Link className="block truncate text-brand-600 hover:underline dark:text-brand-200" to={`/deals/${s.dealId}`}>{s.dealTitle}</Link>}
         <div className="text-xs text-muted">
-          {s.status === 'active' ? `Next on ${dateOnly(s.nextRun)}` : s.status === 'paused' ? 'Paused' : 'Finished'}
+          {s.status === 'active' ? nextText(s) : s.status === 'paused' ? 'Paused' : 'Finished'}
           {' · '}{s.mode === 'send' ? `sent to ${s.emailTo.join(', ')}` : 'saved as a draft'}
           {' · '}{s.runs} made{s.endsAfter ? ` of ${s.endsAfter}` : ''}
           {s.lastDocumentId && s.lastNumber ? <> · last <Link className="text-brand-600 hover:underline dark:text-brand-200" to={`/documents/${s.lastDocumentId}`}>{s.lastNumber}</Link></> : null}
@@ -105,7 +116,7 @@ function ScheduleLine({ s, canEdit, actions, showDeal }: { s: Schedule; canEdit:
 /** On an invoice: the schedules made from it. Nothing when there are none. */
 export function RepeatsCard({ docId, canEdit }: { docId: number; canEdit: boolean }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ['recurring', 'source', docId], queryFn: () => api.get<{ data: Schedule[] }>(`/recurring-invoices?sourceId=${docId}`) });
+  const q = useSchedules(docId);
   const actions = useScheduleActions(() => qc.invalidateQueries({ queryKey: ['recurring'] }));
   if (q.isLoading || q.isError || !q.data?.data.length) return null;
   return (

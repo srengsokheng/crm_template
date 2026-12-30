@@ -31,10 +31,11 @@ interface Dashboard {
 // Validated categorical slots 1–2 (see dataviz palette): light / dark variants.
 const SERIES = { won: { light: '#2a78d6', dark: '#3987e5' }, lost: { light: '#eb6834', dark: '#d95926' } };
 
-function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: 'warn' }) {
+/** A number; `to` opens the list or report that makes it up (only where that one shows the same number). */
+function Kpi({ label, value, sub, tone, to }: { label: string; value: string; sub?: string; tone?: 'warn'; to?: string | false | null }) {
   return (
-    <div className="surface rounded-[var(--radius-card)] border border-base p-4">
-      <div className="text-[13px] text-muted">{label}</div>
+    <div className={cn('surface relative rounded-[var(--radius-card)] border border-base p-4', to && 'hover:border-brand-500')}>
+      <div className="text-[13px] text-muted">{to ? <Link to={to} className="after:absolute after:inset-0 after:rounded-[var(--radius-card)]">{label}</Link> : label}</div>
       <div className={cn('mt-1 text-2xl font-semibold tracking-tight tabular', tone === 'warn' && 'text-rose-600')}>{value}</div>
       {sub && <div className="mt-0.5 text-xs text-muted">{sub}</div>}
     </div>
@@ -76,6 +77,9 @@ export function HomePage() {
   };
   const k = q.data?.kpis;
   const dark = useIsDark();
+  // The same numbers, one by one: the reports know "my team", the lists only me and everyone.
+  const report = (key: string) => `/reports${qsOf({ report: key, period: 'custom', from: range.from, to: range.to, scope: scope === 'all' ? undefined : scope })}`;
+  const list = scope === 'team' ? null : { ownerId: scope === 'me' ? 'me' : undefined, assigneeId: scope === 'all' ? 'all' : undefined };
   const maxStage = Math.max(1, ...(q.data?.byStage ?? []).map((s) => Number(s.amount)));
   return (
     <div className="space-y-5">
@@ -103,10 +107,11 @@ export function HomePage() {
       {q.error ? <Card><ErrorState message={errorMessage(q.error)} onRetry={() => q.refetch()} /></Card> : (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {!k ? Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-24" />) : <>
-            <Kpi label="Open pipeline" value={money(k.openAmount, cur, { compact: true })} sub={`${plural(k.openCount, 'deal')} · ${money(k.weightedAmount, cur, { compact: true })} weighted`} />
-            <Kpi label={`Won ${periodText}`} value={money(k.wonAmount, cur, { compact: true })} sub={plural(k.wonCount, 'deal')} />
-            <Kpi label="Win rate" value={k.winRate === null ? '—' : `${k.winRate}%`} sub={`${k.wonCount} won · ${k.lostCount} lost ${periodText}`} />
-            <Kpi label="Overdue" value={String(k.overdueActivities)} sub={`${k.overdueActivities === 1 ? 'activity' : 'activities'} · ${plural(k.overdueDeals, 'deal')} past close date`} tone={k.overdueActivities ? 'warn' : undefined} />
+            <Kpi label="Open pipeline" value={money(k.openAmount, cur, { compact: true })} sub={`${plural(k.openCount, 'deal')} · ${money(k.weightedAmount, cur, { compact: true })} weighted`} to={list && pipelines.length === 1 && `/deals${qsOf({ ownerId: list.ownerId })}`} />
+            <Kpi label={`Won ${periodText}`} value={money(k.wonAmount, cur, { compact: true })} sub={plural(k.wonCount, 'deal')} to={report('won-deals')} />
+            <Kpi label="Win rate" value={k.winRate === null ? '—' : `${k.winRate}%`} sub={`${k.wonCount} won · ${k.lostCount} lost ${periodText}`} to={report('deals-by-owner')} />
+            <Kpi label="Overdue" value={String(k.overdueActivities)} sub={`${k.overdueActivities === 1 ? 'activity' : 'activities'} · ${plural(k.overdueDeals, 'deal')} past close date`} tone={k.overdueActivities ? 'warn' : undefined}
+              to={list && `/activities${qsOf({ bucket: 'overdue', assigneeId: list.assigneeId })}`} />
           </>}
         </div>
       )}
@@ -157,7 +162,7 @@ export function HomePage() {
           </Card>
         </div>
         <div className="space-y-4">
-          <TargetsCard />
+          <TargetsCard scope={scope} />
           <FeedbackCard />
           <Card title={<span className="flex items-center gap-1.5"><CalendarClock className="size-4 text-brand-600" />My day</span>} padded={false}
             actions={can('activity', 'create') && <Button size="sm" variant="ghost" icon={<Plus className="size-3.5" />} onClick={() => create.open('activity')}>Add</Button>}>

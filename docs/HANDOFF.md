@@ -70,7 +70,13 @@ The research behind every decision is in this folder:
 - "Get started" on Home for admins of a new workspace (first 60 days): customers, first deal, company details, team, chats.
   Each step is ticked off by what is really there (`GET /get-started`), and the list goes away with the last one or on "Hide"
   (for all admins; `settings.getStartedHidden`).
-- Dashboard (KPIs, pipeline by stage, won vs lost, my day, recent activity) and 8 reports with CSV export.
+- Dashboard (KPIs, pipeline by stage, won vs lost, my day, recent activity) and reports with CSV export. The numbers on Home open the
+  report or list that shows the same number; where none does (my team's activities), they are no link.
+- **The same thing has the same number everywhere:** the numbers on the Activities tabs (`GET /activities/counts`) take the list's
+  person, type, search and filters, and Home's "Overdue" counts the people chosen there. Under quotes and invoices,
+  `sumRows` (`packages/shared/src/money.ts`) makes the rows for the page, the customer's page and the PDF: a line shows its
+  amount after its discount and before tax on top (`lineAmount`), the lines add up to the subtotal, subtotal + tax = total, and tax
+  that is in the prices is named after the total. Open, won and lost money are never added into one number.
 - Recycle bin: 30-day soft delete, restore keeps the same id; hourly purge job.
 - Responsive layouts (sidebar / tablet rail / phone bottom tabs), dark mode, command palette (Ctrl/⌘-K). Below 768px the
   deal and lead boards show one stage at a time: tabs with counts, a tap on a card opens it, "Move" lists the stages and
@@ -544,7 +550,7 @@ The research behind every decision is in this folder:
   a monthly amount per person and for the whole team, in the base currency, month by month ("Copy October’s targets").
   Progress = deals won in that month, converted like the dashboard’s "Won this month". The dashboard’s **Targets**
   card shows progress bars (green once reached); people see whom their deal permissions allow (reps: themselves,
-  team scope: their team, managers/admins: everyone). `GET /targets?month=YYYY-MM`, `PUT /targets` (admins).
+  team scope: their team, managers/admins: everyone). `GET /targets?month=YYYY-MM`, `PUT /targets` (admins). The team's target comes only to people who see everyone's deals, and Home shows the targets of the people chosen there.
 - **UI pass (phones):** list and invoice headers fold secondary buttons (Find duplicates, Import, PDF, Preview, Delete
   draft) into a "More actions" ⋯ menu (`HeaderActions`); the stage bar fits all stages instead of cutting the last;
   record pages no longer scroll sideways when a chat preview is long; the invoices summary is two cards across.

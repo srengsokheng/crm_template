@@ -214,7 +214,7 @@ export async function renderPdf(ctx: Ctx, doc: Doc, db: Db = pool): Promise<{ bu
   const buffer = renderDocumentPdf({
     kind: doc.kind, number: doc.number, status: doc.status, currency: doc.currency, issueDate: doc.issue_date, dueDate: doc.due_date,
     billToName: doc.bill_to_name, billToDetails: doc.bill_to_details, notes: doc.notes,
-    listTotal: doc.list_total, discount: doc.discount, tax: doc.tax, total: doc.total,
+    total: doc.total,
     paidAmount: doc.kind === 'invoice' ? doc.paid_amount : undefined,
     khqr: (() => { const k = invoiceKhqr(doc, s.khqr); return k.available ? { payload: k.payload, expiresAt: k.expiresAt } : undefined; })(),
     items: camelAll(items) as never, seller: { name: s.sellerName, details: s.companyDetails, footer: s.footer }, lang: await docLanguage(doc, db),
@@ -339,11 +339,15 @@ export async function documentRoutes(app: FastifyInstance) {
     };
     if (query.format === 'csv') {
       // Only invoices that were sent have a balance; a draft or voided one isn't owed.
-      return exportCsv(reply, ctx, 'document', { ...spec, select: sql`${spec.select}, d.discount, d.tax,
+      // The status is the one on the screen ("Partially paid", "Overdue"), and amounts add up: before tax + tax = total.
+      return exportCsv(reply, ctx, 'document', { ...spec, select: sql`${spec.select}, d.discount, d.tax, d.total - d.tax AS before_tax,
+          CASE WHEN d.kind = 'invoice' AND d.status = 'sent' AND d.due_date < current_date THEN 'overdue'
+            WHEN d.kind = 'invoice' AND d.status = 'sent' AND d.paid_amount > 0 THEN 'partially paid' ELSE d.status END AS shown_status,
+          CASE WHEN d.status = 'paid' THEN (SELECT max(paid_on) FROM document_payments WHERE document_id = d.id) END AS paid_on,
           CASE WHEN d.kind = 'invoice' THEN d.paid_amount END AS paid, CASE WHEN d.kind = 'invoice' AND d.status IN ('sent', 'paid') THEN d.total - d.paid_amount END AS owed` },
-      query, 'dl', [['ID', 'id'], ['Type', 'kind'], ['Number', 'number'], ['Status', 'status'], ['Customer', 'bill_to_name'], ['Deal', 'deal_title'], ['Issued', 'issue_date'],
-        ['Due / valid until', 'due_date'], ['Overdue', 'overdue'], ['Currency', 'currency'], ['Discount', 'discount'], ['Tax', 'tax'], ['Total', 'total'], ['Paid', 'paid'],
-        ['Balance', 'owed'], ['Last emailed', 'last_emailed_at'], ['Created', 'created_at']], 'quotes-invoices');
+      query, 'dl', [['ID', 'id'], ['Type', 'kind'], ['Number', 'number'], ['Status', 'shown_status'], ['Customer', 'bill_to_name'], ['Deal', 'deal_title'], ['Issued', 'issue_date'],
+        ['Due / valid until', 'due_date'], ['Overdue', 'overdue'], ['Currency', 'currency'], ['Discount', 'discount'], ['Before tax', 'before_tax'], ['Tax', 'tax'], ['Total', 'total'], ['Paid', 'paid'],
+        ['Balance', 'owed'], ['Paid on', 'paid_on'], ['Last emailed', 'last_emailed_at'], ['Created', 'created_at']], 'quotes-invoices');
     }
     const r = await runList(spec, query);
     // Money owed across all unpaid invoices (not just this page or filter), in the base currency.
