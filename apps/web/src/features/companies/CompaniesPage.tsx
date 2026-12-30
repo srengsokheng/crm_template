@@ -12,7 +12,7 @@ import { HeaderActions } from '../../components/ui/overlays.tsx';
 import { DataTable, Pagination, type Column } from '../../components/ui/DataTable.tsx';
 import { useCreate } from '../../app/create.tsx';
 import { SavedViews } from '../records/SavedViews.tsx';
-import { columnChoice, ExportLink, BulkBar, FilterSelect, NoMatches, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
+import { ExportLink, BulkBar, FilterSelect, NoMatches, SearchBox, Toolbar, useColumnChoice, useListParams } from '../records/list.tsx';
 import { RecordFilters } from '../records/RecordFilters.tsx';
 
 interface Row { id: number; name: string; typeId: number | null; industryId: number | null; website: string | null; phone: string | null; ownerName: string | null; contactsCount: number; openDealsCount: number; createdAt: string }
@@ -29,7 +29,6 @@ export function CompaniesPage() {
   const industries = useDict('industry');
   const lp = useListParams({ sort: '-createdAt' });
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  const q = useQuery({ queryKey: ['companies', lp.params], queryFn: () => api.get<ListResponse<Row>>(`/companies${qsOf(lp.params)}`), placeholderData: keepPreviousData });
   const cols: Column<Row>[] = [
     { key: 'name', header: 'Company', sortKey: 'name', cell: (r) => (
       <div className="flex items-center gap-2.5"><span className="flex size-7 items-center justify-center rounded-md bg-[var(--surface-2)] text-muted"><Building2 className="size-4" /></span>
@@ -41,7 +40,9 @@ export function CompaniesPage() {
     { key: 'owner', header: 'Owner', sortKey: 'owner', hideOnMobile: true, cell: (r) => r.ownerName ?? '—' },
     { key: 'created', header: 'Added', sortKey: 'createdAt', hideOnMobile: true, cell: (r) => <span className="text-muted">{relative(r.createdAt)}</span> },
   ];
-  const colChoice = columnChoice(lp, cols);
+  const colChoice = useColumnChoice('company', lp, cols);
+  const params = { ...lp.params, ...colChoice.ask };
+  const q = useQuery({ queryKey: ['companies', params], queryFn: () => api.get<ListResponse<Row>>(`/companies${qsOf(params)}`), placeholderData: keepPreviousData });
   return (
     <div>
       <PageHeader title="Companies" subtitle="Organisations you do business with" actions={<>
@@ -51,7 +52,7 @@ export function CompaniesPage() {
         ]} />
         {can('company', 'create') && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => create.open('company')}>New company</Button>}
       </>} />
-      <SavedViews entity="company" />
+      <SavedViews entity="company" onKept={colChoice.forget} />
       <Toolbar right={<>{colChoice.picker}{can('company', 'export') && <ExportLink path="/companies" params={lp.params} />}</>}>
         <SearchBox value={lp.get('q')} onChange={(v) => lp.set({ q: v })} placeholder="Search name, website, phone" />
         <FilterSelect label="Owner" value={lp.get('ownerId')} onChange={(v) => lp.set({ ownerId: v })} options={[{ value: 'me', label: 'Me' }]} />

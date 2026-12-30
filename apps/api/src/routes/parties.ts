@@ -10,7 +10,7 @@ import { audit, diff } from '../lib/audit.ts';
 import { findDuplicates, loadMethods, methodsChange, replaceMethods } from '../lib/contactMethods.ts';
 import { loadDefs, mergeCustom, assertRequired } from '../lib/customFields.ts';
 import { ctxOf } from '../lib/http.ts';
-import { likeTerm, qs, runList, type ListSpec } from '../lib/list.ts';
+import { likeTerm, qs, runList, withCustom, type ListSpec } from '../lib/list.ts';
 import { recordFilters } from '../lib/recordFilters.ts';
 import { assertOnRecord, pipelineAllowed, requireAny, scopeWhere } from '../lib/permissions.ts';
 import { assertMembers, assertRefs, camel, camelAll, getActive, insertRow, pickColumns, updateRow } from '../lib/records.ts';
@@ -203,7 +203,7 @@ export async function partyRoutes(app: FastifyInstance) {
         ['Job title', 'job_title'], ['Company', 'company_name'], ['Email', 'email'], ['Phone', 'phone'], ['Language', 'language'], ['Owner', 'owner_name'],
         ['Created', 'created_at'], ['Updated', 'updated_at']], 'contacts');
     }
-    const r = await runList(spec, query);
+    const r = await runList(withCustom(spec, query, 'c'), query);
     return { ...r, data: camelAll(r.data as Record<string, unknown>[]) };
   });
 
@@ -265,7 +265,7 @@ export async function partyRoutes(app: FastifyInstance) {
         ['Website', 'website'], ['Contacts', 'contacts_count'], ['Open deals', 'open_deals_count'], ['Language', 'language'], ['Owner', 'owner_name'],
         ['Created', 'created_at'], ['Updated', 'updated_at']], 'companies');
     }
-    const r = await runList(spec, query);
+    const r = await runList(withCustom(spec, query, 'co'), query);
     return { ...r, data: camelAll(r.data as Record<string, unknown>[]) };
   });
 

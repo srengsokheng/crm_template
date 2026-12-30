@@ -15,6 +15,7 @@ const REPORTS = [
   { key: 'team-performance', title: 'Team performance', desc: 'Per person: deals won and win rate, sales target reached, activities done, Inbox replies and how long customers waited (median), customer rating.' },
   { key: 'deals-by-stage', title: 'Deals by stage', desc: 'Where deals sit across your pipeline stages.' },
   { key: 'deals-by-owner', title: 'Sales by owner', desc: 'Compare people by deals, win rate and revenue.' },
+  { key: 'lost-reasons', title: 'Lost reasons', desc: 'Why deals were lost in the period, the most frequent reason first.' },
   { key: 'lead-conversion', title: 'Lead conversion', desc: 'How many leads became customers, by source.' },
   { key: 'expected-sales', title: 'Expected sales', desc: 'Open deals by expected close month, weighted by probability.' },
   { key: 'overdue-deals', title: 'Overdue deals', desc: 'Open deals past their expected close date.' },
@@ -144,7 +145,7 @@ export function ReportsPage() {
               : !q.data?.rows.length ? <EmptyState icon={<BarChart3 className="size-5" />} title="No data for this period" description="Try a wider date range or a different scope." />
               : (
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[560px] text-sm">
+                  <table className={cn('w-full text-sm', cols.length > 4 && 'min-w-[560px]')}>
                     <thead className="border-b border-base bg-[var(--surface-2)]/60 text-left text-xs text-muted">
                       <tr>{cols.map((c) => <th key={c} className={cn('whitespace-nowrap px-3 py-2.5 font-medium', (MONEY.has(c) || c === 'amountInBase' || PCT.has(c) || typeof q.data!.rows[0][c] === 'number') && 'text-right')}>{c === 'amountInBase' ? `In ${cur}` : COLUMN_TITLES[c] ?? human(c)}</th>)}</tr>
                     </thead>

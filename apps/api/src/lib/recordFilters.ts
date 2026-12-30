@@ -10,7 +10,7 @@ import { readerTimeZone } from './readerTime.ts';
 
 /** Built-in fields → their column. */
 const COLUMNS: Record<string, string> = {
-  ownerId: 'owner_id', stageId: 'stage_id', typeId: 'type_id', industryId: 'industry_id', sizeId: 'size_id', sourceId: 'source_id', dealTypeId: 'deal_type_id',
+  ownerId: 'owner_id', stageId: 'stage_id', typeId: 'type_id', industryId: 'industry_id', sizeId: 'size_id', sourceId: 'source_id', dealTypeId: 'deal_type_id', lostReasonId: 'lost_reason_id',
   amount: 'amount', annualRevenue: 'annual_revenue', expectedCloseDate: 'expected_close_date', closedAt: 'closed_at', createdAt: 'created_at', language: 'language',
   categoryId: 'category_id', unitPrice: 'unit_price', currency: 'currency', sku: 'sku', unit: 'unit', taxRate: 'tax_rate', taxIncluded: 'tax_included', isActive: 'is_active', description: 'description',
   kind: 'kind', status: 'status', total: 'total', billTo: 'bill_to_name', issueDate: 'issue_date', dueDate: 'due_date', emailedAt: 'last_emailed_at', viewedAt: 'viewed_at',
@@ -18,7 +18,10 @@ const COLUMNS: Record<string, string> = {
 };
 const TIMES = ['closedAt', 'createdAt', 'emailedAt', 'viewedAt', 'dueAt', 'completedAt'];
 /** Fields that aren't a column of the record itself. The lists of documents call the deal `dl`. */
+/** Whole days since it came into its stage; nothing once it is closed. */
+const daysInStage = (alias: string) => `(CASE WHEN ${alias}.status = 'open' THEN floor(extract(epoch FROM now() - ${alias}.stage_changed_at) / 86400) END)`;
 const OTHER: Partial<Record<FilterEntity, Record<string, (alias: string) => string>>> = {
+  deal: { daysInStage }, lead: { daysInStage },
   document: { ownerId: () => 'dl.owner_id', balance: (d) => `(CASE WHEN ${d}.kind = 'invoice' AND ${d}.status = 'sent' THEN ${d}.total - ${d}.paid_amount END)` },
 };
 

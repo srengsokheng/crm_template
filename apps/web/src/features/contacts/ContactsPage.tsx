@@ -12,7 +12,7 @@ import { HeaderActions } from '../../components/ui/overlays.tsx';
 import { DataTable, Pagination, type Column } from '../../components/ui/DataTable.tsx';
 import { useCreate } from '../../app/create.tsx';
 import { SavedViews } from '../records/SavedViews.tsx';
-import { columnChoice, ExportLink, BulkBar, FilterSelect, NoMatches, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
+import { ExportLink, BulkBar, FilterSelect, NoMatches, SearchBox, Toolbar, useColumnChoice, useListParams } from '../records/list.tsx';
 import { RecordFilters } from '../records/RecordFilters.tsx';
 
 interface Row { id: number; firstName: string | null; lastName: string | null; jobTitle: string | null; companyName: string | null; primaryCompanyId: number | null; email: string | null; phone: string | null; ownerName: string | null; ownerId: number; createdAt: string }
@@ -27,7 +27,6 @@ export function ContactsPage() {
   const types = useDict('contact_type');
   const lp = useListParams({ sort: '-createdAt' });
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  const q = useQuery({ queryKey: ['contacts', lp.params], queryFn: () => api.get<ListResponse<Row>>(`/contacts${qsOf(lp.params)}`), placeholderData: keepPreviousData });
   const cols: Column<Row>[] = [
     { key: 'name', header: 'Name', sortKey: 'name', cell: (r) => (
       <div className="flex items-center gap-2.5"><Avatar name={personName(r.firstName, r.lastName)} size="sm" />
@@ -38,7 +37,9 @@ export function ContactsPage() {
     { key: 'owner', header: 'Owner', sortKey: 'owner', hideOnMobile: true, cell: (r) => r.ownerName ?? '—' },
     { key: 'created', header: 'Added', sortKey: 'createdAt', hideOnMobile: true, cell: (r) => <span className="text-muted">{relative(r.createdAt)}</span> },
   ];
-  const colChoice = columnChoice(lp, cols);
+  const colChoice = useColumnChoice('contact', lp, cols);
+  const params = { ...lp.params, ...colChoice.ask };
+  const q = useQuery({ queryKey: ['contacts', params], queryFn: () => api.get<ListResponse<Row>>(`/contacts${qsOf(params)}`), placeholderData: keepPreviousData });
   return (
     <div>
       <PageHeader title="Contacts" subtitle="People you work with" actions={<>
@@ -48,7 +49,7 @@ export function ContactsPage() {
         ]} />
         {can('contact', 'create') && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => create.open('contact')}>New contact</Button>}
       </>} />
-      <SavedViews entity="contact" />
+      <SavedViews entity="contact" onKept={colChoice.forget} />
       <Toolbar right={<>{colChoice.picker}{can('contact', 'export') && <ExportLink path="/contacts" params={lp.params} />}</>}>
         <SearchBox value={lp.get('q')} onChange={(v) => lp.set({ q: v })} placeholder="Search name, email, phone, company" />
         <FilterSelect label="Owner" value={lp.get('ownerId')} onChange={(v) => lp.set({ ownerId: v })} options={[{ value: 'me', label: 'Me' }]} />

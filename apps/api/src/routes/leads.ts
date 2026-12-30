@@ -12,7 +12,7 @@ import { assertRequired, loadDefs, mergeCustom, missingRequired } from '../lib/c
 import { badRequest, AppError } from '../lib/errors.ts';
 import { emit } from '../lib/events.ts';
 import { ctxOf } from '../lib/http.ts';
-import { boardLimits, likeTerm, qs, runList, type ListSpec } from '../lib/list.ts';
+import { boardLimits, likeTerm, qs, runList, withCustom, type ListSpec } from '../lib/list.ts';
 import { assertOnRecord, requireAny, scopeWhere } from '../lib/permissions.ts';
 import { assertMembers, assertRefs, camel, camelAll, getActive, insertRow, pickColumns, updateRow } from '../lib/records.ts';
 import { getStage, recordStageChange, resolvePipelineStage, stageOfKind, type MoveInput } from '../lib/stages.ts';
@@ -64,7 +64,8 @@ const LEAD_SELECT = sql`l.id, l.title, sc.score, l.first_name, l.last_name, l.co
   u.name AS owner_name, s.name AS stage_name, s.color AS stage_color, src.label AS source_name,
   (SELECT value FROM contact_methods cm WHERE cm.party_type = 'lead' AND cm.party_id = l.id AND cm.kind = 'email' ORDER BY is_primary DESC, sort LIMIT 1) AS email,
   (SELECT value FROM contact_methods cm WHERE cm.party_type = 'lead' AND cm.party_id = l.id AND cm.kind = 'phone' ORDER BY is_primary DESC, sort LIMIT 1) AS phone,
-  (SELECT json_build_object('id', a.id, 'subject', a.subject, 'dueAt', a.due_at, 'kind', a.kind) FROM activity_links al
+  (SELECT json_build_object('id', a.id, 'subject', a.subject, 'dueAt', a.due_at, 'kind', a.kind, 'assigneeId', a.assignee_id,
+     'assigneeName', (SELECT name FROM users WHERE id = a.assignee_id)) FROM activity_links al
      JOIN activities a ON a.id = al.activity_id AND a.status = 'open' AND a.deleted_at IS NULL
      WHERE al.entity_type = 'lead' AND al.entity_id = l.id ORDER BY a.due_at NULLS LAST LIMIT 1) AS next_activity`;
 /**
@@ -169,7 +170,8 @@ export async function leadRoutes(app: FastifyInstance) {
     const query = parse(listQuerySchema, req.query);
     const spec: ListSpec = {
       select: LEAD_SELECT, from: LEAD_FROM, where: [...leadFilters(ctx, query), await recordFilters(ctx, 'lead', 'l', query.filter)], search: leadSearch,
-      sorts: { title: 'lower(l.title)', score: 'sc.score', amount: 'l.amount', stage: 's.sort', owner: 'u.name', source: 'src.label', createdAt: 'l.created_at', updatedAt: 'l.updated_at' },
+      sorts: { title: 'lower(l.title)', score: 'sc.score', amount: 'l.amount', stage: 's.sort', owner: 'u.name', source: 'src.label', createdAt: 'l.created_at', updatedAt: 'l.updated_at',
+        inStage: "(CASE WHEN l.status = 'open' THEN l.stage_changed_at END)" },
       defaultSort: '-createdAt',
       aggregates: sql`coalesce(sum(${inBase(ctx, 'l')}), 0)::text AS amount_sum`,
     };
@@ -179,7 +181,7 @@ export async function leadRoutes(app: FastifyInstance) {
         ['Status', 'status'], ['Source', 'source_name'], ['Score', 'score'], ['Amount', 'amount'], ['Currency', 'currency'], ['Owner', 'owner_name'],
         ['Created', 'created_at'], ['Updated', 'updated_at']], 'leads');
     }
-    const r = await runList(spec, query);
+    const r = await runList(withCustom(spec, query, 'l'), query);
     return { ...r, data: camelAll(r.data as Record<string, unknown>[]) };
   });
 

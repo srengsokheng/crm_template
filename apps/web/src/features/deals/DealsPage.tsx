@@ -8,18 +8,18 @@ import { date, localDay, money, relative } from '../../lib/format.ts';
 import { useCan, useMe, usePipelines } from '../../lib/hooks.ts';
 import { useShortcut } from '../../lib/shortcuts.ts';
 import type { ListResponse, NextActivity } from '../../lib/types.ts';
-import { Badge, Button, EmptyState, ErrorState, IconButton, PageHeader, Segmented, Select } from '../../components/ui/primitives.tsx';
+import { Avatar, Badge, Button, EmptyState, ErrorState, IconButton, PageHeader, Segmented, Select } from '../../components/ui/primitives.tsx';
 import { DataTable, Pagination, type Column } from '../../components/ui/DataTable.tsx';
 import { StageBadge } from '../../components/ui/StageBadge.tsx';
 import { useCreate } from '../../app/create.tsx';
 import { RecordFilters } from '../records/RecordFilters.tsx';
 import { SavedViews } from '../records/SavedViews.tsx';
-import { columnChoice, ExportLink, BulkBar, FilterSelect, SearchBox, Toolbar, useListParams } from '../records/list.tsx';
-import { Board, BoardSkeleton, useBoardMore, WEIGHTED_HINT, type BoardCard, type BoardStat } from './Board.tsx';
+import { ExportLink, BulkBar, FilterSelect, Labelled, SearchBox, Toolbar, useColumnChoice, useLayoutChoice, useListParams } from '../records/list.tsx';
+import { Board, BoardSkeleton, InStage, NextStep, useBoardMore, WEIGHTED_HINT, type BoardCard, type BoardStat } from './Board.tsx';
 import { useStageMove } from './useStageMove.tsx';
 
 interface DealRow {
-  id: number; title: string; amount: string; currency: string; status: string; stageId: number; stageName: string; stageColor: string; rotDays: number | null;
+  id: number; title: string; amount: string; currency: string; status: string; stageId: number; stageName: string; stageColor: string; rotDays: number | null; lostReason: string | null; lostNote: string | null; custom?: Record<string, unknown> | null;
   ownerName: string | null; ownerId: number; companyName: string | null; contactName: string | null; expectedCloseDate: string | null;
   nextActivity: NextActivity | null; stageChangedAt: string; createdAt: string;
 }
@@ -31,7 +31,7 @@ export function DealsPage() {
   const { data: me } = useMe();
   const pipelines = usePipelines('deal');
   const lp = useListParams({ sort: '-createdAt' });
-  const view = (lp.get('view') || 'board') as 'board' | 'list';
+  const [view, setView] = useLayoutChoice('deal', lp);
   const pipelineId = Number(lp.get('pipelineId')) || pipelines.find((p) => p.isDefault)?.id || pipelines[0]?.id;
   const pipeline = pipelines.find((p) => p.id === pipelineId);
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -45,9 +45,22 @@ export function DealsPage() {
     queryKey: boardKey, enabled: view === 'board' && !!pipelineId, placeholderData: keepPreviousData,
     queryFn: () => api.get<{ stats: BoardStat[]; total: { sum: string; weighted: string }; deals: DealRow[] }>(`/deals/board${qsOf(filters)}`),
   });
+  const cols: Column<DealRow>[] = [
+    { key: 'title', header: 'Deal', sortKey: 'title', cell: (r) => <div className="min-w-0 md:max-lg:max-w-[11rem]"><div className="truncate font-medium" title={r.title}>{r.title}</div><div className="truncate text-xs text-muted">{[r.companyName, r.contactName].filter(Boolean).join(' · ')}</div></div> },
+    { key: 'stage', header: 'Stage', sortKey: 'stage', cell: (r) => <StageBadge name={r.stageName} color={r.stageColor} /> },
+    { key: 'amount', header: 'Amount', sortKey: 'amount', align: 'right', cell: (r) => money(r.amount, r.currency) },
+    { key: 'next', header: 'Next step', hideOnMobile: true, className: 'max-w-[16rem] md:max-lg:max-w-[8.5rem]', cell: (r) => r.nextActivity ? <span className="flex gap-1 text-[13px] md:max-lg:flex-col md:max-lg:gap-0"><NextStep of={r.nextActivity} ownerId={r.ownerId} /> <span className="shrink-0 text-muted"><span className="md:max-lg:hidden">· </span>{relative(r.nextActivity.dueAt)}</span></span> : r.status === 'open' ? <Badge tone="amber">None</Badge> : <span className="text-muted">—</span> },
+    { key: 'close', header: 'Expected close', sortKey: 'expectedCloseDate', hideOnMobile: true, cell: (r) => <span className={r.status === 'open' && r.expectedCloseDate && r.expectedCloseDate < localDay() ? 'text-rose-600' : ''}>{date(r.expectedCloseDate)}</span> },
+    { key: 'owner', header: 'Owner', sortKey: 'owner', hideOnMobile: true, className: 'whitespace-nowrap', cell: (r) => <><span className="lg:hidden"><Avatar size="sm" name={r.ownerName} /></span><span className="max-lg:hidden">{r.ownerName ?? '—'}</span></> },
+    { key: 'inStage', header: 'In stage', sortKey: 'inStage', extra: true, className: 'whitespace-nowrap', onPhone: (r) => r.status === 'open' && <Labelled label="In stage"><InStage since={r.stageChangedAt} limit={r.rotDays} /></Labelled>, cell: (r) => (r.status === 'open' ? <InStage since={r.stageChangedAt} limit={r.rotDays} /> : <span className="text-muted">—</span>) },
+    { key: 'lostReason', header: 'Lost reason', sortKey: 'lostReason', extra: lp.get('status') !== 'lost', className: 'max-w-[14rem]', onPhone: (r) => r.lostReason ?? r.lostNote,
+      cell: (r) => (r.lostReason || r.lostNote ? <span className="block truncate" title={[r.lostReason, r.lostNote].filter(Boolean).join(' — ')}>{r.lostReason ?? r.lostNote}</span> : <span className="text-muted">—</span>) },
+  ];
+  const colChoice = useColumnChoice('deal', lp, cols);
+  const listParams = { ...lp.params, ...colChoice.ask, pipelineId };
   const list = useQuery({
-    queryKey: ['deals', { ...lp.params, pipelineId }], enabled: view === 'list', placeholderData: keepPreviousData,
-    queryFn: () => api.get<ListResponse<DealRow>>(`/deals${qsOf({ ...lp.params, pipelineId })}`),
+    queryKey: ['deals', listParams], enabled: view === 'list', placeholderData: keepPreviousData,
+    queryFn: () => api.get<ListResponse<DealRow>>(`/deals${qsOf(listParams)}`),
   });
   const mover = useStageMove('deal', {
     onOptimistic: (id, stageId) => qc.setQueryData<NonNullable<typeof board.data>>(boardKey, (old) => old && ({
@@ -59,20 +72,11 @@ export function DealsPage() {
     id: d.id, title: d.title, amount: d.amount, currency: d.currency, stageId: d.stageId, ownerName: d.ownerName, ownerId: d.ownerId,
     subtitle: [d.companyName, d.contactName].filter(Boolean).join(' · ') || null, nextActivity: d.nextActivity, stageChangedAt: d.stageChangedAt, rotDays: d.rotDays, href: `/deals/${d.id}`,
   }));
-  const cols: Column<DealRow>[] = [
-    { key: 'title', header: 'Deal', sortKey: 'title', cell: (r) => <div className="min-w-0"><div className="truncate font-medium">{r.title}</div><div className="truncate text-xs text-muted">{[r.companyName, r.contactName].filter(Boolean).join(' · ')}</div></div> },
-    { key: 'stage', header: 'Stage', sortKey: 'stage', cell: (r) => <StageBadge name={r.stageName} color={r.stageColor} /> },
-    { key: 'amount', header: 'Amount', sortKey: 'amount', align: 'right', cell: (r) => money(r.amount, r.currency) },
-    { key: 'next', header: 'Next step', hideOnMobile: true, className: 'max-w-[16rem]', cell: (r) => r.nextActivity ? <span className="flex gap-1 text-[13px]"><span className="truncate" title={r.nextActivity.subject}>{r.nextActivity.subject}</span> <span className="shrink-0 text-muted">· {relative(r.nextActivity.dueAt)}</span></span> : r.status === 'open' ? <Badge tone="amber">None</Badge> : <span className="text-muted">—</span> },
-    { key: 'close', header: 'Expected close', sortKey: 'expectedCloseDate', hideOnMobile: true, cell: (r) => <span className={r.status === 'open' && r.expectedCloseDate && r.expectedCloseDate < localDay() ? 'text-rose-600' : ''}>{date(r.expectedCloseDate)}</span> },
-    { key: 'owner', header: 'Owner', sortKey: 'owner', hideOnMobile: true, className: 'whitespace-nowrap', cell: (r) => r.ownerName ?? '—' },
-  ];
-  const colChoice = columnChoice(lp, cols);
   const statusOptions = [{ value: 'open', label: 'Open' }, { value: 'won', label: 'Won' }, { value: 'lost', label: 'Lost' }];
   return (
     <div>
       <PageHeader title="Deals" actions={<>
-        <Segmented value={view} onChange={(v) => lp.set({ view: v === 'board' ? null : v })} options={[{ value: 'board', label: 'Board', icon: <KanbanSquare className="size-4" /> }, { value: 'list', label: 'List', icon: <List className="size-4" /> }]} />
+        <Segmented value={view} onChange={setView} options={[{ value: 'board', label: 'Board', icon: <KanbanSquare className="size-4" /> }, { value: 'list', label: 'List', icon: <List className="size-4" /> }]} />
         {can('deal', 'import') && <>
           <span className="max-sm:hidden"><Menu trigger={<Button icon={<Upload className="size-4" />}>Import</Button>}
             items={[{ label: 'Deals', onSelect: () => nav('/import/deal') }, { label: 'Products on existing deals', onSelect: () => nav('/import/deal_line') }]} /></span>
@@ -81,7 +85,7 @@ export function DealsPage() {
         </>}
         {can('deal', 'create') && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => create.open('deal', { pipelineId })}>New deal</Button>}
       </>} />
-      <SavedViews entity="deal" />
+      <SavedViews entity="deal" tab={{ view }} before={{ view: 'board' }} onKept={colChoice.forget} />
       <Toolbar right={<>
         {view === 'list' && colChoice.picker}
         {view === 'list' && list.data?.aggregates && <span className="text-[13px] text-muted">{{ open: 'Open deals', won: 'Won deals', lost: 'Lost deals' }[lp.get('status')] ?? 'Open, won and lost'} <span className="font-semibold text-[var(--text)] tabular">{money(list.data.aggregates.amountSum, currency)}</span></span>}

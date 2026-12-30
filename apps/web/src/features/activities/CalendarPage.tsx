@@ -1,15 +1,15 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { DndContext, KeyboardSensor, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
+import { DndContext, useDraggable, useDroppable, type DragEndEvent } from '@dnd-kit/core';
 import { CalendarDays, ChevronLeft, ChevronRight, GripVertical, Handshake } from 'lucide-react';
-import { jumpToDropArea } from '../deals/Board.tsx';
+import { useDragSensors } from '../deals/Board.tsx';
 import { toast } from 'sonner';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
 import { cn } from '../../lib/cn.ts';
 import { dateTime, money } from '../../lib/format.ts';
-import { useCan, useLocalStorage } from '../../lib/hooks.ts';
-import { Button, EmptyState, ErrorState, IconButton, PageHeader, Segmented, Skeleton } from '../../components/ui/primitives.tsx';
+import { useCan, useLocalStorage, useMe, useMeta } from '../../lib/hooks.ts';
+import { Avatar, Button, EmptyState, ErrorState, IconButton, PageHeader, Segmented, Select, Skeleton } from '../../components/ui/primitives.tsx';
 import { ConfirmDialog } from '../../components/ui/overlays.tsx';
 import { STAGE_SOLID } from '../../components/ui/stageColors.ts';
 import { ACTIVITY_ICON } from '../records/Timeline.tsx';
@@ -19,7 +19,7 @@ interface CalActivity {
   links: { entityType: 'deal' | 'lead' | 'contact' | 'company'; entityId: number; title: string }[];
   booking: { name: string } | null;
 }
-interface CalDeal { id: number; title: string; amount: string; currency: string; expectedCloseDate: string; ownerId: number; version: number; stageName: string; stageColor: string }
+interface CalDeal { id: number; title: string; amount: string; currency: string; expectedCloseDate: string; ownerId: number; ownerName: string | null; version: number; stageName: string; stageColor: string }
 interface CalData { activities: CalActivity[]; activitiesTotal: number; deals: CalDeal[]; dealsTotal: number; cap: number }
 
 // ── Local-calendar date helpers (weeks start on Monday) ──
@@ -48,7 +48,11 @@ export function CalendarPage() {
   const can = useCan();
   const qc = useQueryClient();
   const [view, setView] = useLocalStorage<'month' | 'week'>('cal-view', 'month');
-  const [who, setWho] = useLocalStorage<'me' | 'all'>('cal-who', 'me');
+  const [who, setWho] = useLocalStorage<string>('cal-who', 'me');
+  const { data: me } = useMe();
+  const people = (useMeta().data?.users ?? []).filter((u) => u.id !== me?.user.id);
+  /** Me, everyone, or one colleague; a colleague who has left counts as me. */
+  const whose = who === 'all' || people.some((u) => String(u.id) === who) ? who : 'me';
   const [show, setShow] = useLocalStorage<'both' | 'activities' | 'deals'>('cal-show', 'both');
   const [anchorStr, setAnchor] = useState(() => ymd(new Date()));
   const anchor = parseYmd(anchorStr);
@@ -56,7 +60,7 @@ export function CalendarPage() {
   const first = days[0], last = days[days.length - 1];
   const params = {
     from: first.toISOString(), to: addDays(last, 1).toISOString(), fromDate: ymd(first), toDate: ymd(last),
-    assigneeId: who === 'all' ? 'all' : 'me', show: show === 'both' ? 'activities,deals' : show,
+    assigneeId: whose, show: show === 'both' ? 'activities,deals' : show,
   };
   const key = ['calendar', params];
   const q = useQuery({ queryKey: key, placeholderData: keepPreviousData, queryFn: () => api.get<CalData>(`/calendar${qsOf(params)}`) });
@@ -105,12 +109,8 @@ export function CalendarPage() {
       refresh();
     }
   };
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }),
-    // Keyboard: the item's grip button, Space to pick up, arrows jump a day (or a week), Space to drop, Escape to cancel.
-    useSensor(KeyboardSensor, { coordinateGetter: jumpToDropArea }),
-  );
+  // Keyboard: the item's grip button, Space to pick up, arrows jump a day (or a week), Space to drop, Escape to cancel.
+  const sensors = useDragSensors();
   const onDragEnd = (e: DragEndEvent) => {
     const it = items.find((x) => x.key === e.active.id);
     const day = e.over ? String(e.over.id).replace(/^day-/, '') : null;
@@ -126,7 +126,10 @@ export function CalendarPage() {
         onConfirm={async () => { setMoving(true); await moveTo(asking!.it, asking!.day); setMoving(false); setAsking(null); }} />
       <PageHeader title="Calendar" subtitle="Activities by due date and open deals by expected close" actions={<>
         <Segmented value={show} onChange={setShow} options={[{ value: 'both', label: 'All' }, { value: 'activities', label: 'Activities' }, { value: 'deals', label: 'Deals' }]} />
-        <Segmented value={who} onChange={setWho} options={[{ value: 'me', label: 'Mine' }, { value: 'all', label: 'Everyone' }]} />
+        <Select aria-label="Whose calendar" className="w-auto max-w-48" value={whose} onChange={(e) => setWho(e.target.value)}>
+          <option value="me">Mine</option><option value="all">Everyone</option>
+          {people.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+        </Select>
       </>} />
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <IconButton label={view === 'month' ? 'Previous month' : 'Previous week'} onClick={() => step(-1)}><ChevronLeft className="size-4" /></IconButton>
@@ -137,7 +140,7 @@ export function CalendarPage() {
       </div>
       {truncated && (
         <p role="status" className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-900/30 dark:text-amber-100">
-          Showing the first {q.data!.cap} of {Math.max(q.data!.activitiesTotal, q.data!.dealsTotal)} items in this range. Switch to the week view or to “Mine” to see them all.
+          Showing the first {q.data!.cap} of {Math.max(q.data!.activitiesTotal, q.data!.dealsTotal)} items in this range. Switch to the week view or to one person to see them all.
         </p>
       )}
       {q.error ? <ErrorState message={errorMessage(q.error)} onRetry={() => q.refetch()} />
@@ -157,7 +160,7 @@ export function CalendarPage() {
                   return (
                     <DayCell key={day} day={day} outside={view === 'month' && d.getMonth() !== anchor.getMonth()} today={day === today} tall={view === 'week'}
                       label={d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })} num={d.getDate()}>
-                      {list.slice(0, limit).map((it) => <Chip key={it.key} item={it} draggable={canMove(it)} />)}
+                      {list.slice(0, limit).map((it) => <Chip key={it.key} item={it} draggable={canMove(it)} names={whose === 'all'} />)}
                       {list.length > limit && (
                         <button type="button" className="w-full rounded px-1 text-left text-xs font-medium text-brand-600 hover:underline"
                           onClick={() => { setAnchor(day); setView('week'); }}>+{list.length - limit} more</button>
@@ -176,7 +179,7 @@ export function CalendarPage() {
                       <h3 className={cn('mb-1 text-xs font-semibold uppercase tracking-wide text-muted', day === today && 'text-brand-600')}>
                         {parseYmd(day).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}{day === today ? ' · Today' : ''}
                       </h3>
-                      <div className="space-y-1">{byDay.get(day)!.map((it) => <div key={it.key} className="[&>a]:py-2 [&>a]:text-sm"><ChipBody item={it} /></div>)}</div>
+                      <div className="space-y-1">{byDay.get(day)!.map((it) => <div key={it.key} className="[&>a]:py-2 [&>a]:text-sm"><ChipBody item={it} names={whose === 'all'} /></div>)}</div>
                     </li>
                   ))}
                 </ol>
@@ -203,30 +206,37 @@ function DayCell({ day, label, num, outside, today, tall, children }: { day: str
 }
 
 /** One activity or deal, as a link to its record (no drag: used by the phone agenda too). */
-function ChipBody({ item }: { item: Item }) {
+function ChipBody({ item, names }: { item: Item; /** Everyone's calendar: say whose it is. */ names: boolean }) {
   return item.kind === 'activity' ? (() => {
     const a = item.a;
     const Icon = ACTIVITY_ICON[a.kind] ?? CalendarDays;
     const link = a.links[0];
     const time = new Date(a.dueAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s?([AP])M$/, (_, x: string) => x.toLowerCase());
     return (
-      <Link draggable={false} to={link ? `/${PLURAL[link.entityType]}/${link.entityId}` : '/activities'} title={`${a.subject}${link ? ` — ${link.title}` : ''}${a.assigneeName ? ` · ${a.assigneeName}` : ''}`}
+      <Link draggable={false} to={link ? `/${PLURAL[link.entityType]}/${link.entityId}` : '/activities'} title={`${time} ${a.subject}${link ? ` — ${link.title}` : ''}${a.assigneeName ? ` · ${a.assigneeName}` : ''}`}
         className={cn('flex min-w-0 items-center gap-1 rounded px-1 py-0.5 text-xs hover:bg-[var(--surface-2)]', a.status === 'done' && 'text-muted line-through')}>
-        <Icon className="size-3 shrink-0 text-muted max-lg:hidden" aria-hidden /><span className="shrink-0 tabular text-muted">{time}</span><span className="truncate">{a.subject}</span>
+        <Icon className="size-3 shrink-0 text-muted max-lg:hidden" aria-hidden /><span className={cn('shrink-0 tabular text-muted', names && 'sm:max-lg:hidden')}>{time}</span><span className="min-w-0 flex-1 truncate">{a.subject}</span>{names && <Whose name={a.assigneeName} />}
       </Link>
     );
   })() : (() => {
     const d = item.d;
     return (
-      <Link draggable={false} to={`/deals/${d.id}`} title={`${d.title} — expected to close · ${d.stageName}`}
+      <Link draggable={false} to={`/deals/${d.id}`} title={`${d.title} — expected to close · ${d.stageName}${d.ownerName ? ` · ${d.ownerName}` : ''}`}
         className="flex min-w-0 items-center gap-1 rounded border border-base surface px-1 py-0.5 text-xs hover:bg-[var(--surface-2)]">
         <span className={cn('size-2 shrink-0 rounded-full', STAGE_SOLID[d.stageColor] ?? 'bg-slate-400')} aria-hidden />
         <Handshake className="size-3 shrink-0 text-muted max-lg:hidden" aria-hidden /><span className="sr-only">Deal closing:</span>
-        <span className="truncate">{d.title}</span>
-        {Number(d.amount) > 0 && <span className="ml-auto shrink-0 tabular text-muted max-lg:hidden">{money(d.amount, d.currency, { compact: true })}</span>}
+        <span className="min-w-0 flex-1 truncate">{d.title}</span>
+        {Number(d.amount) > 0 && <span className="shrink-0 tabular text-muted max-lg:hidden">{money(d.amount, d.currency, { compact: true })}</span>}
+        {names && <Whose name={d.ownerName} />}
       </Link>
     );
   })();
+}
+
+/** Initials on a tablet or computer, where a day is narrow; the name on a phone. */
+function Whose({ name }: { name: string | null }) {
+  if (!name) return null;
+  return <span className="shrink-0"><span className="text-muted sm:hidden">{name}</span><span className="max-sm:hidden"><Avatar size="xs" name={name} /></span></span>;
 }
 
 /**
@@ -234,14 +244,14 @@ function ChipBody({ item }: { item: Item }) {
  * shown on hover/focus), press Space, use the arrows and press Space again — the link itself stays a plain link.
  * Only the grid registers drag ids (the agenda's copies would otherwise shadow them with hidden 0×0 nodes).
  */
-function Chip({ item, draggable }: { item: Item; draggable: boolean }) {
+function Chip({ item, draggable, names }: { item: Item; draggable: boolean; names: boolean }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({ id: item.key, disabled: !draggable });
   const { onKeyDown, ...pointer } = (listeners ?? {}) as Record<string, (e: unknown) => void>;
   const name = item.kind === 'activity' ? item.a.subject : item.d.title;
   return (
     <div ref={setNodeRef} {...(draggable ? pointer : {})} data-item={item.key}
       className={cn('group/chip relative', draggable && 'cursor-grab touch-manipulation', isDragging && 'opacity-40')}>
-      <ChipBody item={item} />
+      <ChipBody item={item} names={names} />
       {draggable && (
         <button type="button" ref={setActivatorNodeRef} {...attributes} onKeyDown={onKeyDown} aria-label={`Move ${name}`} title="Move to another day"
           className="absolute right-0 top-1/2 inline-flex size-5 -translate-y-1/2 items-center justify-center rounded bg-[var(--surface)] text-muted opacity-0 shadow-xs focus:opacity-100 group-hover/chip:opacity-100">

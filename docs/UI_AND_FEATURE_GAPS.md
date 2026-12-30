@@ -63,6 +63,7 @@ into `main`.
 | ~~P1~~ | ~~**Everyday use on phone and keyboard**~~ — done: My day first, Call / Chat / Email on a record, messages at the top, words in the tablet menu; windows open on their first field and give the keyboard back, pages start at the top |
 | ~~P1~~ | ~~**Customers who wait for an answer**~~ — done: “Waiting” in the Inbox (longest first), on Home and on the contact; stays until somebody answers or says that no answer is needed; unsent replies are kept per chat; search finds closed chats; deal, task and contact from a chat |
 | ~~P1~~ | ~~**The shop's own day**~~ — done: today, overdue, invoice dates, reports and targets follow the workspace's time zone, not the server's; a new workspace takes the browser's; see “The shop's day” in `docs/HANDOFF.md` |
+| ~~P1~~ | ~~**Lists and boards as people left them**~~ — done: columns and board/list are remembered, custom fields and days in stage can be columns; cards move by finger on a tablet; lost reasons in the list and as a report; the calendar of one colleague, or everyone's with names; search finds deals by customer |
 
 ## How to verify UI work
 
