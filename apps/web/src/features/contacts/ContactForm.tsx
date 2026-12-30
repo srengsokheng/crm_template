@@ -26,9 +26,9 @@ export function ContactForm({ open, onClose, defaults, record }: { open: boolean
     methods: record.methods.map(({ kind, label, value }) => ({ kind, label, value })) as Method[],
     description: record.description ?? '', language: record.language, custom: { ...record.custom } as Record<string, unknown>,
   } : {
-    firstName: '', lastName: '', jobTitle: '', typeId: null as number | null, ownerId: me?.user.id ?? null as number | null,
+    firstName: (defaults?.firstName as string | undefined) ?? '', lastName: (defaults?.lastName as string | undefined) ?? '', jobTitle: '', typeId: null as number | null, ownerId: me?.user.id ?? null as number | null,
     company: (defaults?.company as PickerItem | undefined) ?? null as PickerItem | null,
-    methods: [{ kind: 'email', label: 'work', value: '' }, { kind: 'phone', label: 'work', value: '' }] as Method[],
+    methods: (defaults?.methods as Method[] | undefined) ?? [{ kind: 'email', label: 'work', value: '' }, { kind: 'phone', label: 'work', value: '' }] as Method[],
     description: '', language: null as string | null, custom: {} as Record<string, unknown>,
   };
   const payload = (x: typeof initial) => clean({
@@ -48,8 +48,10 @@ export function ContactForm({ open, onClose, defaults, record }: { open: boolean
     onSuccess: () => onClose(),
     onError: f.fromError,
   });
-  const create = useAction(() => api.post<{ id: number }>('/contacts', payload(v)), {
-    success: 'Contact created', invalidate: [['contacts'], ['company']],
+  /** Made from a chat in the Inbox: the chat is linked to the new contact. */
+  const chat = defaults?.conversationId as number | undefined;
+  const create = useAction(() => api.post<{ id: number }>(chat ? `/inbox/conversations/${chat}/contact` : '/contacts', payload(v)), {
+    success: 'Contact created', invalidate: [['contacts'], ['company'], ...(chat ? [['conversation', chat], ['inbox']] : [])],
     onSuccess: (r) => { onClose(); if (!defaults?.stay) nav(`/contacts/${r.id}`); },
     onError: f.fromError,
   });

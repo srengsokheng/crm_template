@@ -123,6 +123,8 @@ one-off in the feature.
 - One `primary` button per view (the main action). Secondary actions are default or `ghost`, or go in a `Menu`.
 - Actions the user can't take are hidden (`useCan`), unless knowing they exist matters — then disabled with the reason
   in visible text.
+- What can be taken back is done at once, with **Undo** in the message; only what can't (or costs money) asks first.
+- A text somebody is writing isn't lost when they look at something else: a chat's reply and comment stay (`useDraft`).
 - Labels are verbs in sentence case: "Create invoice", "Mark as paid", not "Submit" or "OK".
 
 ## 7. Layout and responsiveness
@@ -138,6 +140,8 @@ one-off in the feature.
   real `<button>`s (or carry one of those roles) to get it; `e2e/touch-targets.spec.ts` checks the main pages at 390px.
 - Phones and tablets show what has to be done before the numbers ("My day" is the first card of Home). A record's phone page
   has Call, Chat and Email under the name (`ReachButtons`). The tablet menu has a word under every icon.
+- A phone held sideways or with its keyboard open is very low: `short:` (max. 520px high) for screens that fill the window, such
+  as a chat, so that its messages keep most of the room.
 - Content max width comes from the layout (`max-w-[1600px]`); forms in dialogs, not full-width pages.
 - Record pages (`RecordShell`) show details or history with a switch below 1024px, so neither is under a long scroll. A page
   without a history (`oneColumn`: quotes and invoices) shows both columns under each other instead.

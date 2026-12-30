@@ -15,6 +15,7 @@
  * Meta only delivers free-form replies within 24 hours of the customer's last message; later replies fail with an
  * explanation (on WhatsApp, approved templates still go through).
  */
+import { updateWaiting } from './waiting.ts';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { isMetaKind, type MetaKind } from '@crm/shared';
 import { config } from '../config.ts';
@@ -346,7 +347,7 @@ export async function markUndelivered(channelId: number, externalId: string, err
     JOIN conversations cv ON cv.id = m.conversation_id WHERE cv.channel_id = ${channelId} AND m.direction = 'out' AND m.external_id = ${externalId}`);
   if (!m) return false;
   const failed = await q1(sql`UPDATE messages SET status = 'failed', error = ${error} WHERE id = ${m.id} AND status = 'sent' AND external_id = ${externalId} RETURNING id`);
-  if (failed) await notifyInbox(pool, m.conversation_id);
+  if (failed) { await updateWaiting(pool, m.conversation_id); await notifyInbox(pool, m.conversation_id); }
   return true;
 }
 

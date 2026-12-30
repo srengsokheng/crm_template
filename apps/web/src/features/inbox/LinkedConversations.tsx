@@ -1,12 +1,13 @@
 import { Link } from 'react-router';
-import { relative } from '../../lib/format.ts';
+import { cn } from '../../lib/cn.ts';
+import { relative, waited } from '../../lib/format.ts';
 import { useCan } from '../../lib/hooks.ts';
 import { Card } from '../../components/ui/primitives.tsx';
 import { FeedList, useFeed } from '../../components/ui/FeedList.tsx';
 import { ChannelIcon } from './InboxPage.tsx';
 import type { ChannelKind } from '@crm/shared';
 
-export interface LinkedConversation { id: number; channelKind: ChannelKind; title: string; status: string; lastMessageAt: string; lastMessagePreview: string; unread: number }
+export interface LinkedConversation { id: number; channelKind: ChannelKind; title: string; status: string; lastMessageAt: string; lastMessagePreview: string; unread: number; waitingSince: string | null }
 
 /** "Conversations" card on contact and lead pages: Inbox conversations linked to the record (open and closed). */
 export function LinkedConversations({ contactId, leadId }: { contactId?: number; leadId?: number }) {
@@ -27,7 +28,7 @@ export function LinkedConversations({ contactId, leadId }: { contactId?: number;
                 <span className="block truncate text-sm font-medium">{c.title}{c.status === 'closed' && <span className="ml-1.5 text-xs font-normal text-muted">closed</span>}</span>
                 <span className="block truncate text-xs text-muted">{c.lastMessagePreview}</span>
               </span>
-              <span className="shrink-0 text-[11px] text-muted">{relative(c.lastMessageAt)}</span>
+              <span className={cn('shrink-0 text-[11px]', c.waitingSince ? 'font-medium text-amber-800 dark:text-amber-300' : 'text-muted')}>{c.waitingSince ? `Waiting ${waited(c.waitingSince)}` : relative(c.lastMessageAt)}</span>
             </Link>
           </li>
         ))}

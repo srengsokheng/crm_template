@@ -171,9 +171,9 @@ async function sendBatch(db: Db, b: Broadcast): Promise<number> {
       if (!conv || conv.opted_out_at) { await q(sql`UPDATE broadcast_recipients SET status = 'skipped', error = 'Opted out or chat deleted' WHERE id = ${r.id}`, db); continue; }
       const params = template ? b.template!.params.map((p) => personalize(p, r.name)) : null;
       const text = template ? renderTemplate(template, params!) : personalize(b.body, r.name);
-      const m = await q1<{ id: number }>(sql`INSERT INTO messages (workspace_id, conversation_id, direction, sender_name, author_id, body, status, template)
+      const m = await q1<{ id: number }>(sql`INSERT INTO messages (workspace_id, conversation_id, direction, sender_name, author_id, body, status, template, automatic)
         VALUES (${b.workspace_id}, ${conv.id}, 'out', ${author?.name ?? ''}, ${b.created_by}, ${text}, 'pending',
-          ${template ? JSON.stringify({ name: template.name, language: template.language, params }) : null}) RETURNING id`, db);
+          ${template ? JSON.stringify({ name: template.name, language: template.language, params }) : null}, true) RETURNING id`, db);
       await q(sql`INSERT INTO jobs (type, payload) VALUES ('inbox.send', ${JSON.stringify({ messageId: m!.id })})`, db);
       await q(sql`UPDATE broadcast_recipients SET status = 'queued', message_id = ${m!.id}, sent_at = now() WHERE id = ${r.id}`, db);
     }

@@ -341,10 +341,21 @@ The research behind every decision is in this folder:
       (`/api/v1/hooks/telegram/:key`, verified by Telegram's secret header); otherwise the worker polls `getUpdates`
       every 3 s (row-locked, so two workers never read the same updates). Private chats and groups the bot is in;
       photos/files/stickers/locations show as "[Photo] caption" etc.
-  - **Inbox page** (`/inbox`): open/closed, everyone/mine/unassigned, search (names, usernames, emails, message text);
-    thread with replies (Enter sends), assignee, close/reopen, link a contact/lead, "Create contact" (name, email, phone,
-    Telegram username). Updates arrive live (see "Live Inbox" below); sidebar badge = open conversations with unread
-    messages. Linked conversations show on contact and lead pages.
+  - **Inbox page** (`/inbox`): open/waiting/closed, everyone/mine/unassigned, search (names, usernames, emails, message
+    text; always in open and closed chats); thread with replies (Enter sends, `/` opens the saved replies), assignee,
+    close/reopen, link a contact/lead, "Create contact" (the contact form, filled with what the chat knows), and "New
+    deal" / "New task" with the chat's contact. What was written and not sent stays per chat until sign-out
+    (`features/inbox/drafts.ts`, in memory only: not after reloading the page).
+    Updates arrive live (see "Live Inbox" below); sidebar badge = open conversations with unread messages. Linked
+    conversations show on contact and lead pages.
+  - **Who still waits for an answer** (migration 0062, `inbox/waiting.ts`): `conversations.waiting_since` = when the
+    customer wrote the first message nobody has answered. Reading a chat doesn't change it. It ends with a person's reply,
+    here or in another app (a reply that fails doesn't count), with "No answer needed" or with closing; all can be
+    undone. What the CRM sends by itself (`messages.automatic`: broadcasts, invoice reminders, booking notices, the answer
+    to STOP) is no answer. Groups never wait. When an existing database is updated, chats without a message in
+    the last 30 days start as answered. "Waiting" in the Inbox lists who waits longest first; Home → My day says how
+    many. **New code that sends messages by itself sets `automatic`; code that adds messages or changes their status
+    calls `updateWaiting`.**
   - **Delivery**: website replies are read by the widget directly; Telegram replies go through job `inbox.send`
     (3 attempts; "bot blocked"/"not in group" fail at once with Telegram's reason, with a Retry button).
   - **Rules**: new role entity `conversation` (View = read, Edit = reply/assign/close/link), scoped by **assignee**,

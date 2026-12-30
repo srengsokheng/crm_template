@@ -1,8 +1,9 @@
 /** Inbox: conversations from all channels, replies, assignment and links to contacts/leads. */
+import { settle, updateWaiting } from '../inbox/waiting.ts';
 import type { FastifyInstance } from 'fastify';
 import { contactCreateSchema, conversationListSchema, conversationUpdateSchema, messageCaptionSchema, messageCreateSchema, templateMessageSchema } from '@crm/shared';
 import { config } from '../config.ts';
-import { pool, q, q1, sql, tx, type Db, type Fragment } from '../db/index.ts';
+import { pool, q, q1, raw, sql, tx, type Db, type Fragment } from '../db/index.ts';
 import { audit, diff } from '../lib/audit.ts';
 import type { Ctx } from '../lib/context.ts';
 import { AppError, badRequest, forbidden, notFound } from '../lib/errors.ts';
@@ -27,7 +28,7 @@ import { readerTimeZone } from '../lib/readerTime.ts';
 
 type IdParams = { Params: { id: string } };
 
-interface ConvRow { id: number; workspace_id: number; channel_id: number; kind: 'direct' | 'group'; assignee_id: number | null; contact_id: number | null; lead_id: number | null; status: string; title: string; profile: Record<string, string | undefined>; channel_status: string; channel_kind: string }
+interface ConvRow { id: number; workspace_id: number; waiting_since: Date | null; channel_id: number; kind: 'direct' | 'group'; assignee_id: number | null; contact_id: number | null; lead_id: number | null; status: string; title: string; profile: Record<string, string | undefined>; channel_status: string; channel_kind: string }
 
 export async function loadConversation(db: Db, ctx: Ctx, id: number, action: 'view' | 'edit', lock = false): Promise<ConvRow> {
   const c = await q1<ConvRow>(sql`SELECT cv.*, ch.status AS channel_status, ch.kind AS channel_kind
@@ -98,6 +99,7 @@ const messageColumns = sql`m.id, m.direction, m.sender_name, m.author_id, a.name
 async function afterReply(db: Db, ctx: Ctx, c: ConvRow, messageId: number, previewText: string, needsSending: boolean) {
   await q(sql`UPDATE conversations SET last_message_at = now(), last_message_preview = ${preview(previewText)}, last_direction = 'out',
     status = 'open', unread = 0, assignee_id = coalesce(assignee_id, ${ctx.userId}) WHERE id = ${c.id}`, db);
+  await updateWaiting(db, c.id);
   if (!c.assignee_id) await audit(db, ctx, 'conversation', c.id, 'assigned', { assignee_id: [null, ctx.userId], via: 'reply' });
   if (needsSending) await enqueue('inbox.send', { messageId }, new Date(), db);
   await notifyInbox(db, c.id);
@@ -154,32 +156,34 @@ export async function inboxRoutes(app: FastifyInstance) {
     const f = parse(conversationListSchema, req.query);
     const term = f.q ? likeTerm(f.q) : null;
     const feed = feedQuery(f);
+    // Who has waited longest comes first; everything else is newest first.
+    const [time, order] = f.status === 'waiting' ? ['cv.waiting_since', 'ASC'] as const : ['cv.last_message_at', 'DESC'] as const;
     const rows = await q<{ id: number; feed_us: number }>(sql`
-      SELECT cv.id, ${feedCursorColumn('cv.last_message_at')}, cv.channel_id, ch.kind AS channel_kind, ch.name AS channel_name, cv.kind, cv.title, cv.status, cv.unread,
-        cv.last_message_at, cv.last_message_preview, cv.last_direction, cv.assignee_id, u.name AS assignee_name,
+      SELECT cv.id, ${feedCursorColumn(time)}, cv.channel_id, ch.kind AS channel_kind, ch.name AS channel_name, cv.kind, cv.title, cv.status, cv.unread,
+        cv.last_message_at, cv.last_message_preview, cv.last_direction, cv.waiting_since, cv.assignee_id, u.name AS assignee_name,
         cv.contact_id, cv.lead_id, ${linkedColumns(ctx)}
       FROM conversations cv JOIN channels ch ON ch.id = cv.channel_id LEFT JOIN users u ON u.id = cv.assignee_id ${linkedJoins}
-      WHERE cv.workspace_id = ${ctx.workspaceId} AND ${conversationScopeWhere(ctx, 'view', 'cv')} ${f.status === 'all' ? sql`` : sql`AND cv.status = ${f.status}`}
+      WHERE cv.workspace_id = ${ctx.workspaceId} AND ${conversationScopeWhere(ctx, 'view', 'cv')} ${f.status === 'all' ? sql`` : f.status === 'waiting' ? sql`AND cv.waiting_since IS NOT NULL` : sql`AND cv.status = ${f.status}`}
         ${f.assignee === 'me' ? sql`AND cv.assignee_id = ${ctx.userId}` : f.assignee === 'unassigned' ? sql`AND cv.assignee_id IS NULL` : sql``}
         ${f.channelId ? sql`AND cv.channel_id = ${f.channelId}` : sql``}
         ${f.contactId ? sql`AND cv.contact_id = ${f.contactId}` : sql``}
         ${f.leadId ? sql`AND cv.lead_id = ${f.leadId}` : sql``}
-        AND ${feedWhere(feed, 'cv.last_message_at', 'cv.id')}
+        AND ${feedWhere(feed, time, 'cv.id', order)}
         ${term ? sql`AND (cv.title ILIKE ${term} OR cv.profile->>'username' ILIKE ${term} OR cv.profile->>'email' ILIKE ${term}
                        OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = cv.id AND m.body ILIKE ${term})
                        OR EXISTS (SELECT 1 FROM conversation_comments cc WHERE cc.conversation_id = cv.id AND cc.deleted_at IS NULL AND cc.body ILIKE ${term}))` : sql``}
-      ORDER BY cv.last_message_at DESC, cv.id DESC LIMIT ${feed.limit + 1}`);
+      ORDER BY ${raw(`${time} ${order}, cv.id ${order}`)} LIMIT ${feed.limit + 1}`);
     const page = feedResult(rows, feed);
     return { data: camelAll(page.data as Record<string, unknown>[]), nextCursor: page.nextCursor };
   });
 
-  /** Counts for the sidebar badge: open conversations with unread messages that the user can see. */
+  /** Conversations this person can answer: how many have unread messages (the menu's badge), and how many customers wait. */
   app.get('/inbox/summary', async (req) => {
     const ctx = ctxOf(req);
-    if (scopeOf(ctx, 'conversation', 'view') === 'none') return { unread: 0, canView: false };
-    const r = await q1<{ unread: number }>(sql`SELECT count(*)::int AS unread FROM conversations cv
-      WHERE cv.workspace_id = ${ctx.workspaceId} AND cv.status = 'open' AND cv.unread > 0 AND ${conversationScopeWhere(ctx, 'view', 'cv')} AND ${conversationScopeWhere(ctx, 'edit', 'cv')}`);
-    return { unread: r!.unread, canView: true };
+    if (scopeOf(ctx, 'conversation', 'view') === 'none') return { unread: 0, waiting: 0, canView: false };
+    const r = await q1<{ unread: number; waiting: number }>(sql`SELECT count(*) FILTER (WHERE cv.unread > 0)::int AS unread, count(cv.waiting_since)::int AS waiting
+      FROM conversations cv WHERE cv.workspace_id = ${ctx.workspaceId} AND cv.status = 'open' AND (cv.unread > 0 OR cv.waiting_since IS NOT NULL) AND ${conversationScopeWhere(ctx, 'view', 'cv')} AND ${conversationScopeWhere(ctx, 'edit', 'cv')}`);
+    return { ...r!, canView: true };
   });
 
   app.get<IdParams>('/inbox/conversations/:id', async (req) => {
@@ -188,7 +192,7 @@ export async function inboxRoutes(app: FastifyInstance) {
     const c = await loadConversation(pool, ctx, Number(req.params.id), 'view');
     const row = await q1(sql`
       SELECT cv.id, cv.channel_id, ch.kind AS channel_kind, ch.name AS channel_name, ch.status AS channel_status, ch.config->>'username' AS bot_username,
-        cv.kind, cv.title, cv.profile, cv.status, cv.unread, cv.assignee_id, u.name AS assignee_name, cv.contact_id, cv.lead_id,
+        cv.kind, cv.title, cv.profile, cv.status, cv.unread, cv.waiting_since, cv.assignee_id, u.name AS assignee_name, cv.contact_id, cv.lead_id,
         cv.created_at, ${linkedColumns(ctx)},
         EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = ${ctx.userId} AND n.entity_type = 'conversation' AND n.entity_id = cv.id AND n.read_at IS NULL) AS has_notice
       FROM conversations cv JOIN channels ch ON ch.id = cv.channel_id LEFT JOIN users u ON u.id = cv.assignee_id ${linkedJoins}
@@ -341,6 +345,7 @@ export async function inboxRoutes(app: FastifyInstance) {
       const m = await q1<{ id: number }>(sql`UPDATE messages SET status = 'pending', error = NULL
         WHERE id = ${Number(req.params.messageId)} AND conversation_id = ${c.id} AND direction = 'out' AND status = 'failed' AND NOT outside RETURNING id`, db);
       if (!m) throw notFound('Failed message');
+      await updateWaiting(db, c.id);
       await enqueue('inbox.send', { messageId: m.id }, new Date(), db);
       await notifyInbox(db, c.id);
       return { ok: true };
@@ -367,12 +372,16 @@ export async function inboxRoutes(app: FastifyInstance) {
         if (body.leadId !== null) await assertVisible(db, ctx, 'lead', body.leadId);
         next.lead_id = body.leadId;
       }
-      const changes = diff(c as unknown as Record<string, unknown>, next);
+      // Closed means done; opened again it waits only when that is said ("Undo") or the customer writes.
+      const waited = c.waiting_since !== null, needed = body.waiting ?? (next.status === 'closed' ? false : undefined);
+      const changes: Record<string, unknown> = diff(c as unknown as Record<string, unknown>, next);
+      if (body.waiting !== undefined && body.waiting !== waited && !next.status) changes.needs_answer = [waited, body.waiting];
       if (!Object.keys(changes).length) return { ok: true };
       await q(sql`UPDATE conversations SET
         status = ${(next.status ?? c.status) as string}, assignee_id = ${('assignee_id' in next ? next.assignee_id : c.assignee_id) as number | null},
         contact_id = ${('contact_id' in next ? next.contact_id : c.contact_id) as number | null}, lead_id = ${('lead_id' in next ? next.lead_id : c.lead_id) as number | null}
         WHERE id = ${c.id}`, db);
+      if (needed !== undefined) await settle(db, c.id, needed);
       await audit(db, ctx, 'conversation', c.id, 'updated', changes);
       await notifyInbox(db, c.id);
       if (next.assignee_id && next.assignee_id !== ctx.userId) {
@@ -383,7 +392,7 @@ export async function inboxRoutes(app: FastifyInstance) {
     });
   });
 
-  /** Creates a contact from what the conversation knows (name, email, phone, Telegram username) and links it. */
+  /** Creates a contact and links it: from the form, or (nothing sent) from what the conversation knows (name, email, phone, Telegram username). */
   app.post<IdParams>('/inbox/conversations/:id/contact', async (req, reply) => {
     const ctx = ctxOf(req);
     requireAny(ctx, 'conversation', 'edit');
@@ -400,7 +409,8 @@ export async function inboxRoutes(app: FastifyInstance) {
         p.phone ? { kind: 'phone', value: p.phone } : null,
         p.username && (c.channel_kind === 'telegram_bot' || c.channel_kind === 'telegram_user') ? { kind: 'messenger', label: 'telegram', value: `@${p.username}` } : null,
       ].filter(Boolean);
-      const input = parse(contactCreateSchema, { firstName: first || 'Unknown', lastName: rest.join(' ') || undefined, methods });
+      const form = req.body as Record<string, unknown> | undefined;
+      const input = parse(contactCreateSchema, form && Object.keys(form).length ? form : { firstName: first || 'Unknown', lastName: rest.join(' ') || undefined, methods });
       const contact = await createContact(db, ctx, input, { via: 'inbox' });
       await q(sql`UPDATE conversations SET contact_id = ${contact.id} WHERE id = ${c.id}`, db);
       await audit(db, ctx, 'conversation', c.id, 'updated', { contact_id: [null, contact.id] });

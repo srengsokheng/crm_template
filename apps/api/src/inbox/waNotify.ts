@@ -79,9 +79,9 @@ export async function sendWaTemplate(db: Db, o: {
     const convId = t.conversationId ?? (await q1<{ id: number }>(sql`INSERT INTO conversations (workspace_id, channel_id, external_id, kind, title, profile, contact_id, last_direction)
       VALUES (${o.workspaceId}, ${ch.id}, ${t.externalId}, 'direct', ${t.title.slice(0, 200) || t.externalId}, ${JSON.stringify({ phone: `+${t.externalId}` })}, ${t.contactId}, 'out')
       ON CONFLICT (channel_id, external_id) DO UPDATE SET contact_id = coalesce(conversations.contact_id, EXCLUDED.contact_id) RETURNING id`, db))!.id;
-    const m = await q1<{ id: number }>(sql`INSERT INTO messages (workspace_id, conversation_id, direction, sender_name, author_id, body, status, template)
+    const m = await q1<{ id: number }>(sql`INSERT INTO messages (workspace_id, conversation_id, direction, sender_name, author_id, body, status, template, automatic)
       VALUES (${o.workspaceId}, ${convId}, 'out', ${o.senderName}, ${o.authorId ?? null}, ${body}, 'pending',
-        ${JSON.stringify({ name: template.name, language: template.language, params })}) RETURNING id`, db);
+        ${JSON.stringify({ name: template.name, language: template.language, params })}, true) RETURNING id`, db);
     await q(sql`UPDATE conversations SET last_message_at = now(), last_message_preview = ${preview(body)}, last_direction = 'out' WHERE id = ${convId}`, db);
     await q(sql`INSERT INTO jobs (type, payload) VALUES ('inbox.send', ${JSON.stringify({ messageId: m!.id })})`, db);
   }

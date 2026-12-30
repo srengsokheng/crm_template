@@ -49,6 +49,14 @@ export function relative(v: string | Date | null | undefined): string {
   return 'just now';
 }
 
+/** How long ago, for something that lasts: "5 min", "3 h", "2 days". */
+export function waited(since: string): string {
+  const min = Math.floor((Date.now() - new Date(since).getTime()) / 6e4);
+  if (min < 60) return `${Math.max(1, min)} min`;
+  if (min < 48 * 60) return `${Math.floor(min / 60)} h`;
+  return `${Math.floor(min / 1440)} days`;
+}
+
 export function dueLabel(v: string | null | undefined): { text: string; tone: 'overdue' | 'today' | 'future' | 'none' } {
   if (!v) return { text: 'No date', tone: 'none' };
   const d = new Date(v);

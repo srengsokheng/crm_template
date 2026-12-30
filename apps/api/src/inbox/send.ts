@@ -1,4 +1,5 @@
 /** Sending Inbox replies to the platform (job "inbox.send", retried by the jobs queue). */
+import { updateWaiting } from './waiting.ts';
 import { pool, q, q1, sql, tx } from '../db/index.ts';
 import { notifyInbox } from './events.ts';
 import { files } from '../lib/files.ts';
@@ -105,5 +106,7 @@ async function markSent(m: { id: number; conversation_id: number }, externalId: 
 
 export async function markFailed(messageId: number, error: string): Promise<void> {
   const r = await q1<{ conversation_id: number }>(sql`UPDATE messages SET status = 'failed', error = ${error} WHERE id = ${messageId} AND status = 'pending' RETURNING conversation_id`);
-  if (r) await notifyInbox(pool, r.conversation_id);
+  if (!r) return;
+  await updateWaiting(pool, r.conversation_id); // the customer still waits
+  await notifyInbox(pool, r.conversation_id);
 }

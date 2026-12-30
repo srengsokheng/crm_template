@@ -94,10 +94,10 @@ export function feedQuery(query: { limit?: unknown; before?: unknown }): Feed {
 /** Select this (as `feed_us`) so feedResult can build the cursor; `timeCol` is a trusted column expression. */
 export const feedCursorColumn = (timeCol: string) => raw(`(extract(epoch from ${timeCol}) * 1000000)::bigint AS feed_us`);
 
-/** SQL condition for rows after the cursor; `timeCol`/`idCol` are trusted column expressions. */
-export function feedWhere(feed: Feed, timeCol: string, idCol: string): Fragment {
+/** SQL condition for rows after the cursor; `timeCol`/`idCol` are trusted column expressions, `order` that of both. */
+export function feedWhere(feed: Feed, timeCol: string, idCol: string, order: 'DESC' | 'ASC' = 'DESC'): Fragment {
   if (!feed.after) return sql`TRUE`;
-  return sql`((extract(epoch from ${raw(timeCol)}) * 1000000)::bigint, ${raw(idCol)}) < (${feed.after.us}::bigint, ${feed.after.id}::bigint)`;
+  return sql`((extract(epoch from ${raw(timeCol)}) * 1000000)::bigint, ${raw(idCol)}) ${raw(order === 'ASC' ? '>' : '<')} (${feed.after.us}::bigint, ${feed.after.id}::bigint)`;
 }
 
 /** Fetch `limit + 1` rows (with feed_us and id), then pass them here: trims the extra row, sets `nextCursor` if more. */

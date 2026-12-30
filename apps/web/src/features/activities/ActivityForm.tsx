@@ -16,7 +16,7 @@ export function ActivityForm({ open, onClose, defaults }: { open: boolean; onClo
   const f = useForm({
     kind: editing?.kind ?? 'task' as Activity['kind'], subject: editing?.subject ?? '', description: editing?.description ?? '',
     dueAt: editing ? editing.dueAt ?? '' : tomorrow9(), priority: editing?.priority ?? 'normal', assigneeId: editing?.assigneeId ?? me?.user.id ?? null as number | null,
-    reminder: editing ? '' : '15', deal: null as PickerItem | null, contact: null as PickerItem | null,
+    reminder: editing ? '' : '15', deal: null as PickerItem | null, contact: (defaults?.contact as PickerItem | undefined) ?? null as PickerItem | null,
   }, (x) => check(activityCreateSchema, { kind: x.kind, subject: x.subject, description: x.description, priority: x.priority }));
   const v = f.values;
   const tells = !!editing?.booking && ((editing.dueAt ?? '') !== v.dueAt || editing.assigneeId !== v.assigneeId);

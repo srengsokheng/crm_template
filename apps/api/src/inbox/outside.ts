@@ -8,6 +8,7 @@
  * - Only conversations the CRM already has get them: a chat somebody starts elsewhere comes in with the customer's
  *   first message, so private chats begun on a phone don't end up here.
  */
+import { updateWaiting } from './waiting.ts';
 import { q, q1, sql, tx, type Db } from '../db/index.ts';
 import { notifyInbox } from './events.ts';
 import { queueIncomingFile, type FileRef } from './files.ts';
@@ -73,6 +74,7 @@ export async function recordOutside(r: OutsideReply): Promise<boolean> {
     const left = await q1<{ unread: number }>(sql`UPDATE conversations SET unread = least(unread, ${later.incoming}::int)
         ${later.all === 0 ? sql`, last_message_at = now(), last_message_preview = ${preview(r.body)}, last_direction = 'out'` : sql``}
       WHERE id = ${c.id} RETURNING unread`, db);
+    await updateWaiting(db, c.id);
     if (left!.unread === 0) {
       // Otherwise the customer's next message would not notify anyone (one unread notification per conversation).
       await q(sql`UPDATE notifications SET read_at = now() WHERE entity_type = 'conversation' AND entity_id = ${c.id} AND kind = 'message' AND read_at IS NULL`, db);

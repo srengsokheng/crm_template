@@ -54,6 +54,9 @@ export const queryClient = new QueryClient({
   },
 });
 
+// Texts that wait to be sent in the Inbox (features/inbox/drafts.ts) stay until sign-out.
+queryClient.setQueryDefaults(['inbox-draft'], { gcTime: Infinity });
+
 export function qsOf(params: Record<string, unknown>): string {
   const sp = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {

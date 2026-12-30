@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { AlertTriangle, CalendarClock, Circle, Plus, TrendingUp } from 'lucide-react';
+import { AlertTriangle, CalendarClock, ChevronRight, Circle, MessageCircle, Plus, TrendingUp } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
 import { cn } from '../../lib/cn.ts';
@@ -81,11 +81,18 @@ export function HomePage() {
   const report = (key: string) => `/reports${qsOf({ report: key, period: 'custom', from: range.from, to: range.to, scope: scope === 'all' ? undefined : scope })}`;
   const list = scope === 'team' ? null : { ownerId: scope === 'me' ? 'me' : undefined, assigneeId: scope === 'all' ? 'all' : undefined };
   const maxStage = Math.max(1, ...(q.data?.byStage ?? []).map((s) => Number(s.amount)));
+  const { data: chats } = useQuery<{ waiting: number }>({ queryKey: ['inbox-summary'], queryFn: () => api.get('/inbox/summary'), enabled: can('conversation', 'view') });
   // Phones and tablets: first what has to be done, then the numbers.
   const wide = useMediaQuery('(min-width: 1024px)');
   const myDay = (
     <Card title={<span className="flex items-center gap-1.5"><CalendarClock className="size-4 text-brand-600" />My day</span>} padded={false}
       actions={can('activity', 'create') && <Button size="sm" variant="ghost" icon={<Plus className="size-3.5" />} onClick={() => create.open('activity')}>Add</Button>}>
+      {!!chats?.waiting && (
+        <Link to="/inbox?show=waiting" className="flex items-center gap-3 border-b border-base px-4 py-2.5 text-sm font-medium hover:bg-[var(--surface-2)]">
+          <MessageCircle className="size-[18px] shrink-0 text-amber-800 dark:text-amber-300" />
+          <span className="min-w-0 flex-1">{chats.waiting === 1 ? '1 customer waits' : `${chats.waiting} customers wait`} for an answer</span><ChevronRight className="size-4 shrink-0 text-muted" />
+        </Link>
+      )}
       {!q.data ? <div className="p-4"><Skeleton className="h-24" /></div> : q.data.myDay.length ? (
         <ul className="divide-y divide-[var(--border)]">
           {q.data.myDay.slice(0, wide ? undefined : 5).map((a) => {

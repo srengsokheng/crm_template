@@ -1,4 +1,5 @@
 /** Writing incoming messages into the Inbox, shared by all channels. */
+import { START_WORDS, STOP_WORDS, updateWaiting } from './waiting.ts';
 import { q, q1, sql, type Db } from '../db/index.ts';
 import { notifyInbox } from './events.ts';
 import { ct } from '@crm/shared';
@@ -82,6 +83,7 @@ export async function recordInbound(db: Db, m: Inbound): Promise<{ conversationI
       ${newest ? sql`, last_message_preview = ${preview(m.body)}, last_direction = 'in'` : sql``}
       ${newest && m.kind === 'group' ? sql`, title = ${m.title.slice(0, 200)}` : sql``}
     WHERE id = ${c.id}`, db);
+  await updateWaiting(db, c.id);
   if (c.assignee_id) {
     // One unread notification per conversation is enough; it links to the conversation.
     await q(sql`
@@ -95,9 +97,6 @@ export async function recordInbound(db: Db, m: Inbound): Promise<{ conversationI
   return { conversationId: c.id, messageId: msg.id };
 }
 
-/** Words that stop or restart broadcasts (a message that is only this word, any case; Telegram commands too). */
-export const STOP_WORDS = ['stop', '/stop', 'unsubscribe', 'ឈប់'];
-export const START_WORDS = ['start', '/start', 'subscribe'];
 const keyword = (body: string) => body.trim().toLowerCase().replace(/[.!។]+$/u, '');
 const isKeyword = (body: string) => [...STOP_WORDS, ...START_WORDS].includes(keyword(body));
 
@@ -122,8 +121,8 @@ async function optOutReply(db: Db, ch: ChannelRow, conversationId: number, msg: 
   const ws = await q1<{ name: string }>(sql`SELECT name FROM workspaces WHERE id = ${ch.workspace_id}`, db);
   const lang = await customerLanguage(ch.workspace_id, { contactId: changed.contact_id }, db);
   const text = ct(lang, stop ? 'optOutDone' : 'optInDone', { company: ws?.name ?? '' });
-  const out = await q1<{ id: number }>(sql`INSERT INTO messages (workspace_id, conversation_id, direction, sender_name, body, status)
-    VALUES (${ch.workspace_id}, ${conversationId}, 'out', ${ws?.name ?? ''}, ${text}, 'pending') RETURNING id`, db);
+  const out = await q1<{ id: number }>(sql`INSERT INTO messages (workspace_id, conversation_id, direction, sender_name, body, status, automatic)
+    VALUES (${ch.workspace_id}, ${conversationId}, 'out', ${ws?.name ?? ''}, ${text}, 'pending', true) RETURNING id`, db);
   await q(sql`INSERT INTO jobs (type, payload) VALUES ('inbox.send', ${JSON.stringify({ messageId: out!.id })})`, db);
 }
 
