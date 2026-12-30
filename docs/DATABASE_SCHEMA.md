@@ -73,7 +73,7 @@ erDiagram
 | name | text not null | |
 | slug | citext unique | |
 | base_currency | char(3) default 'USD' | |
-| timezone | text default 'UTC' | |
+| timezone | text default 'UTC' | when a day starts (`lib/day.ts`); the browser's at sign-up |
 | settings | jsonb default '{}' | `{ useLeads: true, workingHours: {...} }` |
 
 ### `users`

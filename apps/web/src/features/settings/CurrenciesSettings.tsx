@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { Plus } from 'lucide-react';
 import { CURRENCIES, exchangeRateSchema } from '@crm/shared';
 import { api, errorMessage } from '../../lib/api.ts';
-import { date } from '../../lib/format.ts';
+import { date, localDay } from '../../lib/format.ts';
 import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, Select, Skeleton } from '../../components/ui/primitives.tsx';
 import { DeleteButton } from '../../components/ui/overlays.tsx';
 import { AdminOnly } from './SettingsLayout.tsx';
@@ -12,14 +12,13 @@ import { check, useForm } from '../records/form.tsx';
 
 interface Rate { id: number; currency: string; rate: string; validFrom: string; current: boolean; createdByName: string | null }
 
-const today = () => new Date().toISOString().slice(0, 10);
 const trimRate = (r: string) => r.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
 
 export function CurrenciesSettings() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['exchange-rates'], queryFn: () => api.get<{ baseCurrency: string; data: Rate[]; missing: string[] }>('/exchange-rates') });
   const base = q.data?.baseCurrency ?? 'USD';
-  const f = useForm({ currency: '', rate: '', validFrom: today() }, (v) => check(exchangeRateSchema, v));
+  const f = useForm({ currency: '', rate: '', validFrom: localDay() }, (v) => check(exchangeRateSchema, v));
   const [busy, setBusy] = useState(false);
   const refresh = () => { qc.invalidateQueries({ queryKey: ['exchange-rates'] }); qc.invalidateQueries({ queryKey: ['dashboard'] }); qc.invalidateQueries({ queryKey: ['report'] }); };
   const add = async (e: FormEvent) => {

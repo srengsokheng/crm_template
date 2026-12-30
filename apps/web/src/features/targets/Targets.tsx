@@ -6,7 +6,7 @@ import { targetsUpdateSchema } from '@crm/shared';
 import { ChevronLeft, ChevronRight, Target } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api.ts';
 import { cn } from '../../lib/cn.ts';
-import { money } from '../../lib/format.ts';
+import { localDay, money } from '../../lib/format.ts';
 import { Button, Card, EmptyState, ErrorState, Field, IconButton, Input, Skeleton } from '../../components/ui/primitives.tsx';
 import { AdminOnly } from '../settings/SettingsLayout.tsx';
 import { check, useForm } from '../records/form.tsx';
@@ -14,7 +14,7 @@ import { check, useForm } from '../records/form.tsx';
 interface Row { userId: number; name: string; myTeam: boolean; target: string | null; won: string; wonCount: number; pct: number | null }
 interface Targets { month: string; baseCurrency: string; canEdit: boolean; team: { target: string | null; won: string; wonCount: number; pct: number | null }; people: Row[]; me: Row | null }
 
-const thisMonth = () => new Date().toISOString().slice(0, 7);
+const thisMonth = () => localDay().slice(0, 7);
 function shift(month: string, by: number) {
   const [y, m] = month.split('-').map(Number);
   const d = new Date(Date.UTC(y, m - 1 + by, 1));

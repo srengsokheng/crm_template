@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { addBusinessMinutes, DEFAULT_WORKING_HOURS, type WorkingHours } from '@crm/shared';
+import { addBusinessMinutes, DEFAULT_WORKING_HOURS, sameDay, type WorkingHours } from '@crm/shared';
 import { pool, q, q1, raw, sql, tx, type Db } from '../db/index.ts';
 import { audit } from '../lib/audit.ts';
 import { purgeTries } from '../lib/signInLimit.ts';
@@ -238,7 +238,9 @@ export async function runAutomation(p: { runId: number; ruleId: number; entityTy
     switch (rule.action) {
       case 'create_activity': {
         const minutes = Number(cfg.dueInMinutes ?? 0) + Number(cfg.dueInDays ?? 0) * 1440;
-        const due = new Date(Date.now() + minutes * 60_000);
+        // "0 days" is the same day. Due this minute, it would be overdue before anybody has seen it.
+        const ws = minutes ? null : await q1<{ timezone: string; settings: { workingHours?: WorkingHours } }>(sql`SELECT timezone, settings FROM workspaces WHERE id = ${rec.workspace_id}`, db);
+        const due = ws ? sameDay(new Date(), ws.settings.workingHours ?? DEFAULT_WORKING_HOURS, ws.timezone) : new Date(Date.now() + minutes * 60_000);
         const subject = render(String(cfg.subject ?? 'Follow up on {{title}}'), rec, ownerName).slice(0, 200);
         await createActivity(db, ctx, {
           kind: (cfg.kind as 'task') ?? 'task', subject,

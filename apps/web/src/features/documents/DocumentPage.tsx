@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { documentUpdateSchema } from '@crm/shared';
 import { Banknote, Download, ExternalLink, FileText, Mail, Trash2, MoreHorizontal, Repeat } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api.ts';
-import { money } from '../../lib/format.ts';
+import { localDay, money } from '../../lib/format.ts';
 import { Button, Card, Field, Input, Textarea, IconButton } from '../../components/ui/primitives.tsx';
 import { ConfirmDialog, Menu } from '../../components/ui/overlays.tsx';
 import { check, useForm } from '../records/form.tsx';
@@ -26,7 +26,6 @@ const ACTIONS: Record<string, Record<string, { status: string; label: string; pr
 
 const textsOf = (d?: DocFull) => ({ billToName: d?.billToName ?? '', billToDetails: d?.billToDetails ?? '', notes: d?.notes ?? '', dueDate: d?.dueDate ?? '' });
 /** Today for the person at the screen, as YYYY-MM-DD. */
-const today = () => { const n = new Date(); return new Date(n.getTime() - n.getTimezoneOffset() * 60_000).toISOString().slice(0, 10); };
 const textsPayload = (t: ReturnType<typeof textsOf>) => ({ ...t, dueDate: t.dueDate || null });
 
 export function DocumentPage() {
@@ -40,7 +39,7 @@ export function DocumentPage() {
   const [repeat, setRepeat] = useState(false);
   const [dialog, setDialog] = useState<'email' | 'payment' | { receipt: Payment } | null>(null);
   const d = q.data;
-  const rules = (x: ReturnType<typeof textsOf>) => ({ ...(d?.kind === 'quote' && x.dueDate && x.dueDate < today() ? { dueDate: 'Choose today or later' } : {}), ...check(documentUpdateSchema, textsPayload(x)) });
+  const rules = (x: ReturnType<typeof textsOf>) => ({ ...(d?.kind === 'quote' && x.dueDate && x.dueDate < localDay() ? { dueDate: 'Choose today or later' } : {}), ...check(documentUpdateSchema, textsPayload(x)) });
   const f = useForm(textsOf(d), rules);
   const { setValues, setErrors } = f, v = f.values;
   /** What the server had last. A field nobody typed in follows it; saving the items must not take away an address half typed. */
@@ -67,7 +66,7 @@ export function DocumentPage() {
     await qc.invalidateQueries({ queryKey: ['documents-list'] });
     await qc.invalidateQueries({ queryKey: ['balance'] }); // what the customer owes, on their page
   };
-  const overdue = d.kind === 'invoice' && d.status === 'sent' && !!d.dueDate && d.dueDate < new Date().toISOString().slice(0, 10);
+  const overdue = d.kind === 'invoice' && d.status === 'sent' && !!d.dueDate && d.dueDate < localDay();
 
   const saveTexts = async () => { setValues(textsOf(await api.patch<DocFull>(`/documents/${id}`, textsPayload(v)))); setErrors({}); };
   const save = async () => {

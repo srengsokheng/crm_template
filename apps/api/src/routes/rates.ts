@@ -9,12 +9,13 @@ import { requireAdmin } from '../lib/permissions.ts';
 import { camelAll } from '../lib/records.ts';
 import { recorded } from '../lib/settingsLog.ts';
 import { parse } from '../lib/validate.ts';
+import { today } from '../lib/day.ts';
 
 export async function rateRoutes(app: FastifyInstance) {
   app.get('/exchange-rates', async (req) => {
     const ctx = ctxOf(req);
     const rows = await q(sql`SELECT r.id, r.currency, r.rate_to_base::text AS rate, r.valid_from, r.created_at, u.name AS created_by_name,
-        (r.valid_from = (SELECT max(valid_from) FROM exchange_rates x WHERE x.workspace_id = r.workspace_id AND x.currency = r.currency AND x.valid_from <= current_date)) AS current
+        (r.valid_from = (SELECT max(valid_from) FROM exchange_rates x WHERE x.workspace_id = r.workspace_id AND x.currency = r.currency AND x.valid_from <= ${today(ctx.workspaceId)})) AS current
       FROM exchange_rates r LEFT JOIN users u ON u.id = r.created_by
       WHERE r.workspace_id = ${ctx.workspaceId} ORDER BY r.currency, r.valid_from DESC`);
     return { baseCurrency: ctx.baseCurrency, data: camelAll(rows), missing: await missingRates(ctx) };

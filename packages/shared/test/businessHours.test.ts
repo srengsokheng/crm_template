@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addBusinessMinutes, DEFAULT_WORKING_HOURS as WH, isValidTimeZone } from '../src/index.ts';
+import { addBusinessMinutes, DEFAULT_WORKING_HOURS as WH, isValidTimeZone, sameDay } from '../src/index.ts';
 
 const iso = (d: Date) => d.toISOString().slice(0, 16);
 
@@ -37,5 +37,14 @@ describe('addBusinessMinutes', () => {
   it('validates time zones', () => {
     expect(isValidTimeZone('Asia/Phnom_Penh')).toBe(true);
     expect(isValidTimeZone('Mars/Olympus')).toBe(false);
+  });
+});
+
+describe('sameDay', () => {
+  const wh = { days: [1, 2, 3, 4, 5], start: '08:00', end: '17:00' };
+  it('is the end of the working day where the shop is, and never sooner than in an hour', () => {
+    expect(sameDay(new Date('2026-12-30T02:00:00Z'), wh, 'Asia/Phnom_Penh').toISOString()).toBe('2026-12-30T10:00:00.000Z'); // 9:00 there -> 17:00
+    expect(sameDay(new Date('2026-12-30T09:30:00Z'), wh, 'Asia/Phnom_Penh').toISOString()).toBe('2026-12-30T10:30:00.000Z'); // 16:30 -> 17:30
+    expect(sameDay(new Date('2026-12-29T18:00:00Z'), wh, 'Asia/Phnom_Penh').toISOString()).toBe('2026-12-30T10:00:00.000Z'); // 1:00 at night
   });
 });

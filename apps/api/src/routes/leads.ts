@@ -22,6 +22,7 @@ import { assertCanChange, assertCreateFields, changedCustomKeys, fieldsFromChang
 import { exportCsv } from '../lib/exportList.ts';
 import { inBase } from '../lib/currency.ts';
 import { createDeal, loadLineItems, replaceLineItems } from './deals.ts';
+import { fromDay, untilDay } from '../lib/day.ts';
 
 type IdParams = { Params: { id: string } };
 type LeadRow = Record<string, unknown> & {
@@ -52,8 +53,8 @@ function leadFilters(ctx: Ctx, query: Record<string, unknown>) {
     qs.id(query.sourceId) ? sql`l.source_id = ${qs.id(query.sourceId)}` : null,
     tier === 'hot' ? sql`sc.score >= ${LEAD_TIER_MIN.hot}` : tier === 'warm' ? sql`sc.score >= ${LEAD_TIER_MIN.warm} AND sc.score < ${LEAD_TIER_MIN.hot}`
       : tier === 'cold' ? sql`sc.score < ${LEAD_TIER_MIN.warm}` : null,
-    qs.date(query.createdFrom) ? sql`l.created_at >= ${qs.date(query.createdFrom)}::date` : null,
-    qs.date(query.createdTo) ? sql`l.created_at < ${qs.date(query.createdTo)}::date + 1` : null,
+    qs.date(query.createdFrom) ? fromDay(ctx.workspaceId, 'l.created_at', qs.date(query.createdFrom)!) : null,
+    qs.date(query.createdTo) ? untilDay(ctx.workspaceId, 'l.created_at', qs.date(query.createdTo)!) : null,
   ];
 }
 const leadSearch = (t: string) => sql`((l.title || ' ' || coalesce(l.first_name,'') || ' ' || coalesce(l.last_name,'') || ' ' || coalesce(l.company_name,'')) ILIKE ${likeTerm(t)}

@@ -15,10 +15,10 @@ import { requireAdmin, scopeOf, scopeWhere } from '../lib/permissions.ts';
 import { assertMembers } from '../lib/records.ts';
 import { recorded } from '../lib/settingsLog.ts';
 import { parse } from '../lib/validate.ts';
+import { inDays, todayText } from '../lib/day.ts';
 
 /** First and last day of a month "YYYY-MM" (default: this month). */
-function monthBounds(m: string | undefined) {
-  const month = m ?? new Date().toISOString().slice(0, 7);
+function monthBounds(month: string) {
   const [y, mo] = month.split('-').map(Number);
   const last = new Date(Date.UTC(y, mo, 0)).getUTCDate();
   return { month, from: `${month}-01`, to: `${month}-${String(last).padStart(2, '0')}` };
@@ -36,13 +36,14 @@ async function visiblePeople(ctx: Ctx) {
 export async function targetRoutes(app: FastifyInstance) {
   app.get('/targets', async (req) => {
     const ctx = ctxOf(req);
-    const b = monthBounds(req.query && (req.query as { month?: string }).month ? parse(targetMonthSchema, (req.query as { month: string }).month) : undefined);
+    const { month } = req.query as { month?: string };
+    const b = monthBounds(month ? parse(targetMonthSchema, month) : (await todayText(ctx.workspaceId)).slice(0, 7));
     const people = await visiblePeople(ctx);
     const canDeals = ctx.isAdmin || scopeOf(ctx, 'deal', 'view') !== 'none';
     const won = canDeals ? await q<{ owner_id: number; won: string; count: number }>(sql`
       SELECT d.owner_id, coalesce(sum(${dealInBase(ctx)}), 0)::numeric(18,2)::text AS won, count(*)::int AS count
       FROM deals d WHERE d.workspace_id = ${ctx.workspaceId} AND d.deleted_at IS NULL AND d.status = 'won'
-        AND d.closed_at::date BETWEEN ${b.from}::date AND ${b.to}::date AND ${scopeWhere(ctx, 'deal', 'view', 'd')}
+        AND ${inDays(ctx.workspaceId, 'd.closed_at', b.from, b.to)} AND ${scopeWhere(ctx, 'deal', 'view', 'd')}
       GROUP BY d.owner_id`) : [];
     const targets = await q<{ user_id: number | null; amount: string }>(sql`SELECT user_id, amount::text FROM sales_targets
       WHERE workspace_id = ${ctx.workspaceId} AND month = ${b.from}::date`);

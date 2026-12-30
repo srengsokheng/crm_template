@@ -5,7 +5,7 @@ import { Repeat } from 'lucide-react';
 import { toast } from 'sonner';
 import { recurringCreateSchema } from '@crm/shared';
 import { api, errorMessage } from '../../lib/api.ts';
-import { money } from '../../lib/format.ts';
+import { localDay, money } from '../../lib/format.ts';
 import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, Select, Skeleton, Textarea } from '../../components/ui/primitives.tsx';
 import { Dialog } from '../../components/ui/overlays.tsx';
 import { check, useForm } from '../records/form.tsx';
@@ -19,22 +19,21 @@ export interface Schedule {
 const EVERY: Record<number, string> = { 1: 'Every month', 2: 'Every 2 months', 3: 'Every 3 months', 6: 'Every 6 months', 12: 'Every year' };
 export const everyLabel = (n: number) => EVERY[n] ?? `Every ${n} months`;
 /** Today for the person at the screen, as YYYY-MM-DD. */
-const today = () => { const n = new Date(); return new Date(n.getTime() - n.getTimezoneOffset() * 60_000).toISOString().slice(0, 10); };
 /** The server looks for due invoices every 10 minutes. */
-const nextText = (s: Schedule) => (s.nextRun <= today() ? 'The next one is made within 10 minutes' : `Next on ${dateOnly(s.nextRun)}`);
+const nextText = (s: Schedule) => (s.nextRun <= localDay() ? 'The next one is made within 10 minutes' : `Next on ${dateOnly(s.nextRun)}`);
 /** Schedules made from this invoice (the card and the dialog show the same). */
 const useSchedules = (docId: number) => useQuery({ queryKey: ['recurring', 'source', docId], queryFn: () => api.get<{ data: Schedule[] }>(`/recurring-invoices?sourceId=${docId}`) });
 
 /** "Repeat…": set up a schedule from this invoice. */
 export function RepeatDialog({ docId, open, onOpenChange, suggestedTo, onSaved }: { docId: number; open: boolean; onOpenChange: (v: boolean) => void; suggestedTo: string[]; onSaved: () => void }) {
-  const first = { everyMonths: '1', startOn: today(), ends: 'never' as 'never' | 'after', endsAfter: '12', mode: 'draft' as 'draft' | 'send', emailTo: suggestedTo.join(', '), message: '' };
+  const first = { everyMonths: '1', startOn: localDay(), ends: 'never' as 'never' | 'after', endsAfter: '12', mode: 'draft' as 'draft' | 'send', emailTo: suggestedTo.join(', '), message: '' };
   const payload = (x: typeof first) => ({
     sourceId: docId, everyMonths: Number(x.everyMonths), startOn: x.startOn, endsAfter: x.ends === 'after' ? x.endsAfter : null, mode: x.mode,
     emailTo: x.mode === 'send' ? x.emailTo.split(/[\s,;]+/).filter(Boolean) : [], message: x.message,
   });
   const f = useForm(first, (x) => {
     const wrong = check(recurringCreateSchema, payload(x));
-    return wrong.startOn || x.startOn >= today() ? wrong : { ...wrong, startOn: 'Start today or later' };
+    return wrong.startOn || x.startOn >= localDay() ? wrong : { ...wrong, startOn: 'Start today or later' };
   });
   const v = f.values;
   const [busy, setBusy] = useState(false);
@@ -57,7 +56,7 @@ export function RepeatDialog({ docId, open, onOpenChange, suggestedTo, onSaved }
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="How often" htmlFor="rp-every" name="everyMonths" error={f.errors.everyMonths}><Select id="rp-every" value={v.everyMonths} onChange={(e) => f.set('everyMonths', e.target.value)}>
             {[1, 2, 3, 6, 12].map((n) => <option key={n} value={n}>{everyLabel(n)}</option>)}</Select></Field>
-          <Field label="First invoice on" htmlFor="rp-start" required name="startOn" error={f.errors.startOn} hint={v.startOn === today() ? 'The first one is made within 10 minutes' : undefined}><Input id="rp-start" type="date" min={today()} value={v.startOn} onChange={(e) => f.set('startOn', e.target.value)} /></Field>
+          <Field label="First invoice on" htmlFor="rp-start" required name="startOn" error={f.errors.startOn} hint={v.startOn === localDay() ? 'The first one is made within 10 minutes' : undefined}><Input id="rp-start" type="date" min={localDay()} value={v.startOn} onChange={(e) => f.set('startOn', e.target.value)} /></Field>
           <Field label="Ends" htmlFor="rp-ends"><Select id="rp-ends" value={v.ends} onChange={(e) => f.set('ends', e.target.value as 'never' | 'after')}><option value="never">Never (until stopped)</option><option value="after">After a number of invoices</option></Select></Field>
           {v.ends === 'after' && <Field label="Number of invoices" htmlFor="rp-n" required name="endsAfter" error={f.errors.endsAfter}><Input id="rp-n" type="number" min={1} max={120} value={v.endsAfter} onChange={(e) => f.set('endsAfter', e.target.value)} /></Field>}
         </div>

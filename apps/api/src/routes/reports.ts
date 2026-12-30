@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { sumMoney } from '@crm/shared';
+import { periodRange, sumMoney } from '@crm/shared';
 import { q, q1, raw, sql, type Fragment } from '../db/index.ts';
 import type { Ctx } from '../lib/context.ts';
 import { badRequest, forbidden, notFound } from '../lib/errors.ts';
@@ -8,15 +8,13 @@ import { qs } from '../lib/list.ts';
 import { scopeOf, scopeWhere } from '../lib/permissions.ts';
 import { dealInBase, missingRates } from '../lib/currency.ts';
 import { camelAll } from '../lib/records.ts';
+import { inDays, onItsClock, readersDay, today, todayText, untilDay } from '../lib/day.ts';
 
 interface Period { from: string; to: string }
 
-function period(query: Record<string, unknown>): Period {
-  const now = new Date();
-  const first = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().slice(0, 10);
-  const last = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
-  const from = qs.date(query.from) ?? first;
-  const to = qs.date(query.to) ?? last;
+async function period(ctx: Ctx, query: Record<string, unknown>): Promise<Period> {
+  const month = periodRange('month', await todayText(ctx.workspaceId))!;
+  const from = qs.date(query.from) ?? month.from, to = qs.date(query.to) ?? month.to;
   if (from > to) throw badRequest('"From" must be before "to"');
   return { from, to };
 }
@@ -65,7 +63,7 @@ async function teamPerformance(ctx: Ctx, p: Period, query: Record<string, unknow
     WHERE m.workspace_id = ${ws} AND m.status = 'active' ${ids ? sql`AND u.id = ANY(${ids})` : sql``} ORDER BY u.name`);
   const who = people.map((x) => x.id);
   if (!who.length) return { rows: [], totals: undefined };
-  const inPeriod = (col: string) => sql`${raw(col)}::date BETWEEN ${p.from}::date AND ${p.to}::date`;
+  const inPeriod = (col: string) => inDays(ws, col, p.from, p.to);
 
   const deals = await q<{ uid: number; won: number; lost: number; won_amount: string }>(sql`SELECT d.owner_id AS uid,
       count(*) FILTER (WHERE d.status = 'won')::int AS won, count(*) FILTER (WHERE d.status = 'lost')::int AS lost,
@@ -84,7 +82,7 @@ async function teamPerformance(ctx: Ctx, p: Period, query: Record<string, unknow
         max(m.sent_at) FILTER (WHERE m.direction = 'out') OVER (PARTITION BY m.conversation_id ORDER BY m.sent_at, m.id
           ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prev_out
       FROM messages m WHERE m.workspace_id = ${ws}
-        AND m.sent_at >= ${p.from}::date - interval '30 days' AND m.sent_at < ${p.to}::date + interval '1 day'
+        AND m.sent_at >= ${p.from}::date - interval '31 days' AND ${untilDay(ws, 'm.sent_at', p.to)}
     ), mine AS (
       SELECT o.author_id, o.created_at,
         (SELECT min(i.created_at) FROM msgs i WHERE i.conversation_id = o.conversation_id AND i.direction = 'in'
@@ -122,7 +120,7 @@ export async function reportRoutes(app: FastifyInstance) {
   app.get('/dashboard', async (req) => {
     const ctx = ctxOf(req);
     const query = req.query as Record<string, unknown>;
-    const p = period(query);
+    const p = await period(ctx, query);
     const canDeals = scopeOf(ctx, 'deal', 'view') !== 'none';
     const dealScope = canDeals ? ownerScope(ctx, 'deal', 'd', query) : sql`FALSE`;
     const ws = ctx.workspaceId;
@@ -136,10 +134,10 @@ export async function reportRoutes(app: FastifyInstance) {
           coalesce(sum(${dealInBase(ctx)}) FILTER (WHERE status = 'open'), 0)::text AS open_amount,
           count(*) FILTER (WHERE status = 'open')::int AS open_count,
           coalesce(sum(${dealInBase(ctx)} * coalesce(probability, 0) / 100.0) FILTER (WHERE status = 'open'), 0)::numeric(18,2)::text AS weighted_amount,
-          coalesce(sum(${dealInBase(ctx)}) FILTER (WHERE status = 'won' AND closed_at::date BETWEEN ${p.from}::date AND ${p.to}::date), 0)::text AS won_amount,
-          count(*) FILTER (WHERE status = 'won' AND closed_at::date BETWEEN ${p.from}::date AND ${p.to}::date)::int AS won_count,
-          count(*) FILTER (WHERE status = 'lost' AND closed_at::date BETWEEN ${p.from}::date AND ${p.to}::date)::int AS lost_count,
-          count(*) FILTER (WHERE status = 'open' AND expected_close_date < current_date)::int AS overdue_deals
+          coalesce(sum(${dealInBase(ctx)}) FILTER (WHERE status = 'won' AND ${inDays(ws, 'closed_at', p.from, p.to)}), 0)::text AS won_amount,
+          count(*) FILTER (WHERE status = 'won' AND ${inDays(ws, 'closed_at', p.from, p.to)})::int AS won_count,
+          count(*) FILTER (WHERE status = 'lost' AND ${inDays(ws, 'closed_at', p.from, p.to)})::int AS lost_count,
+          count(*) FILTER (WHERE status = 'open' AND expected_close_date < ${today(ws)})::int AS overdue_deals
         FROM deals d WHERE d.workspace_id = ${ws} AND d.deleted_at IS NULL AND ${dealScope}`),
       pipelineId ? q(sql`SELECT s.id, s.name, s.color, s.kind, count(d.id)::int AS count, coalesce(sum(${dealInBase(ctx)}), 0)::text AS amount
         FROM stages s LEFT JOIN deals d ON d.stage_id = s.id AND d.deleted_at IS NULL AND ${dealScope}
@@ -147,13 +145,13 @@ export async function reportRoutes(app: FastifyInstance) {
       q(sql`SELECT to_char(m, 'YYYY-MM') AS month,
           coalesce(sum(${dealInBase(ctx)}) FILTER (WHERE d.status = 'won'), 0)::text AS won,
           coalesce(sum(${dealInBase(ctx)}) FILTER (WHERE d.status = 'lost'), 0)::text AS lost
-        FROM generate_series(date_trunc('month', current_date) - interval '5 months', date_trunc('month', current_date), interval '1 month') m
-        LEFT JOIN deals d ON d.workspace_id = ${ws} AND d.deleted_at IS NULL AND ${dealScope} AND date_trunc('month', d.closed_at) = m
+        FROM generate_series(date_trunc('month', ${today(ws)}::timestamp) - interval '5 months', date_trunc('month', ${today(ws)}::timestamp), interval '1 month') m
+        LEFT JOIN deals d ON d.workspace_id = ${ws} AND d.deleted_at IS NULL AND ${dealScope} AND date_trunc('month', ${onItsClock(ws, 'd.closed_at')}) = m
         GROUP BY m ORDER BY m`),
       q(sql`SELECT a.id, a.kind, a.subject, a.due_at, a.priority,
           (SELECT json_build_object('entityType', al.entity_type, 'entityId', al.entity_id) FROM activity_links al WHERE al.activity_id = a.id LIMIT 1) AS link
         FROM activities a WHERE a.workspace_id = ${ws} AND a.assignee_id = ${ctx.userId} AND a.status = 'open' AND a.deleted_at IS NULL
-          AND (a.due_at < date_trunc('day', now()) + interval '1 day')
+          AND a.due_at < ${readersDay(ctx, 1)}
         ORDER BY a.due_at NULLS LAST LIMIT 10`),
       canDeals ? q(sql`SELECT e.id, e.entity_type, e.entity_id, e.action, e.changes, e.created_at, u.name AS actor_name, d.title
         FROM audit_events e JOIN deals d ON d.id = e.entity_id AND e.entity_type = 'deal' AND d.deleted_at IS NULL
@@ -161,7 +159,7 @@ export async function reportRoutes(app: FastifyInstance) {
         WHERE e.workspace_id = ${ws} AND ${dealScope} AND e.action IN ('created','stage_changed','won','lost','reopened')
         ORDER BY e.created_at DESC LIMIT 8`) : Promise.resolve([]),
       scopeOf(ctx, 'lead', 'view') !== 'none' && ctx.useLeads ? q1(sql`SELECT count(*) FILTER (WHERE status = 'open')::int AS open_leads,
-          count(*) FILTER (WHERE created_at::date BETWEEN ${p.from}::date AND ${p.to}::date)::int AS new_leads
+          count(*) FILTER (WHERE ${inDays(ws, 'created_at', p.from, p.to)})::int AS new_leads
         FROM leads l WHERE l.workspace_id = ${ws} AND l.deleted_at IS NULL AND ${ownerScope(ctx, 'lead', 'l', query)}`) : Promise.resolve(null),
     ]);
     const k = kpi as Record<string, number | string>;
@@ -186,7 +184,7 @@ export async function reportRoutes(app: FastifyInstance) {
   app.get<{ Params: { key: string } }>('/reports/:key', async (req, reply) => {
     const ctx = ctxOf(req);
     const query = req.query as Record<string, unknown>;
-    const p = period(query);
+    const p = await period(ctx, query);
     const ws = ctx.workspaceId;
     const pipe = qs.id(query.pipelineId);
     const pipeFilter = pipe ? sql`AND d.pipeline_id = ${pipe}` : sql``;
@@ -198,7 +196,7 @@ export async function reportRoutes(app: FastifyInstance) {
       case 'won-deals': {
         rows = await q(sql`SELECT d.id, d.title, d.amount, d.currency, ${dealInBase(ctx)}::text AS amount_in_base, d.closed_at, co.name AS company, u.name AS owner, p.name AS pipeline
           FROM deals d LEFT JOIN companies co ON co.id = d.company_id LEFT JOIN users u ON u.id = d.owner_id JOIN pipelines p ON p.id = d.pipeline_id
-          WHERE d.workspace_id = ${ws} AND d.deleted_at IS NULL AND d.status = 'won' AND d.closed_at::date BETWEEN ${p.from}::date AND ${p.to}::date
+          WHERE d.workspace_id = ${ws} AND d.deleted_at IS NULL AND d.status = 'won' AND ${inDays(ws, 'd.closed_at', p.from, p.to)}
             ${pipeFilter} AND ${ownerScope(ctx, 'deal', 'd', query)} ORDER BY d.closed_at DESC`);
         totals = { count: rows.length, amount: rows.reduce((a, r) => a + Number(r.amount_in_base ?? 0), 0).toFixed(2) };
         break;
@@ -221,8 +219,8 @@ export async function reportRoutes(app: FastifyInstance) {
       case 'deals-by-stage': {
         rows = await q(sql`SELECT s.name AS stage, s.kind, p.name AS pipeline, count(d.id)::int AS deals, coalesce(sum(${dealInBase(ctx)}),0)::text AS amount
           FROM stages s JOIN pipelines p ON p.id = s.pipeline_id AND p.workspace_id = ${ws} AND p.entity_type = 'deal'
-          LEFT JOIN deals d ON d.stage_id = s.id AND d.deleted_at IS NULL AND d.created_at::date <= ${p.to}::date
-            AND (d.status = 'open' OR d.closed_at::date BETWEEN ${p.from}::date AND ${p.to}::date) AND ${ownerScope(ctx, 'deal', 'd', query)}
+          LEFT JOIN deals d ON d.stage_id = s.id AND d.deleted_at IS NULL AND ${untilDay(ws, 'd.created_at', p.to)}
+            AND (d.status = 'open' OR ${inDays(ws, 'd.closed_at', p.from, p.to)}) AND ${ownerScope(ctx, 'deal', 'd', query)}
           WHERE ${pipe ? sql`p.id = ${pipe}` : sql`TRUE`} GROUP BY s.id, p.id ORDER BY p.sort, p.id, s.sort`);
         const total = rows.reduce((a, r) => a + Number(r.deals), 0);
         rows = rows.map((r) => ({ ...r, share: total ? Math.round((Number(r.deals) / total) * 1000) / 10 : 0 }));
@@ -238,8 +236,8 @@ export async function reportRoutes(app: FastifyInstance) {
             coalesce(sum(${dealInBase(ctx)}) FILTER (WHERE d.status = 'won'),0)::text AS won_amount,
             coalesce(avg(${dealInBase(ctx)}) FILTER (WHERE d.status = 'won'),0)::numeric(18,2)::text AS avg_won_deal
           FROM deals d JOIN users u ON u.id = d.owner_id
-          WHERE d.workspace_id = ${ws} AND d.deleted_at IS NULL AND d.created_at::date <= ${p.to}::date
-            AND (d.status = 'open' OR d.closed_at::date BETWEEN ${p.from}::date AND ${p.to}::date) ${pipeFilter} AND ${ownerScope(ctx, 'deal', 'd', query)}
+          WHERE d.workspace_id = ${ws} AND d.deleted_at IS NULL AND ${untilDay(ws, 'd.created_at', p.to)}
+            AND (d.status = 'open' OR ${inDays(ws, 'd.closed_at', p.from, p.to)}) ${pipeFilter} AND ${ownerScope(ctx, 'deal', 'd', query)}
           GROUP BY u.id ORDER BY sum(${dealInBase(ctx)}) FILTER (WHERE d.status = 'won') DESC NULLS LAST`);
         rows = rows.map((r) => {
           const decided = Number(r.won) + Number(r.lost);
@@ -253,7 +251,7 @@ export async function reportRoutes(app: FastifyInstance) {
             count(*)::int AS leads, count(*) FILTER (WHERE l.status = 'won')::int AS converted,
             count(*) FILTER (WHERE l.status = 'lost')::int AS disqualified, count(*) FILTER (WHERE l.status = 'open')::int AS open
           FROM leads l LEFT JOIN dictionary_items src ON src.id = l.source_id LEFT JOIN users u ON u.id = l.owner_id
-          WHERE l.workspace_id = ${ws} AND l.deleted_at IS NULL AND l.created_at::date BETWEEN ${p.from}::date AND ${p.to}::date
+          WHERE l.workspace_id = ${ws} AND l.deleted_at IS NULL AND ${inDays(ws, 'l.created_at', p.from, p.to)}
             AND ${ownerScope(ctx, 'lead', 'l', query)} GROUP BY 1 ORDER BY 2 DESC`);
         rows = rows.map((r) => ({ ...r, conversion_rate: Number(r.leads) ? Math.round((Number(r.converted) / Number(r.leads)) * 100) : 0 }));
         const t = rows.reduce<{ leads: number; converted: number }>((a, r) => ({ leads: a.leads + Number(r.leads), converted: a.converted + Number(r.converted) }), { leads: 0, converted: 0 });
@@ -261,9 +259,9 @@ export async function reportRoutes(app: FastifyInstance) {
         break;
       }
       case 'overdue-deals': {
-        rows = await q(sql`SELECT d.id, d.title, d.amount, d.currency, d.expected_close_date, current_date - d.expected_close_date AS days_overdue,
+        rows = await q(sql`SELECT d.id, d.title, d.amount, d.currency, d.expected_close_date, ${today(ws)} - d.expected_close_date AS days_overdue,
             s.name AS stage, u.name AS owner FROM deals d JOIN stages s ON s.id = d.stage_id LEFT JOIN users u ON u.id = d.owner_id
-          WHERE d.workspace_id = ${ws} AND d.deleted_at IS NULL AND d.status = 'open' AND d.expected_close_date < current_date
+          WHERE d.workspace_id = ${ws} AND d.deleted_at IS NULL AND d.status = 'open' AND d.expected_close_date < ${today(ws)}
             ${pipeFilter} AND ${ownerScope(ctx, 'deal', 'd', query)} ORDER BY d.expected_close_date`);
         break;
       }
@@ -283,14 +281,14 @@ export async function reportRoutes(app: FastifyInstance) {
             count(*) FILTER (WHERE a.kind = 'task')::int AS tasks, count(*) FILTER (WHERE a.kind = 'email')::int AS emails
           FROM activities a JOIN users u ON u.id = a.assignee_id
           WHERE a.workspace_id = ${ws} AND a.deleted_at IS NULL AND ${scopeWhere(ctx, 'activity', 'view', 'a', 'assignee_id')}
-            AND (a.due_at::date BETWEEN ${p.from}::date AND ${p.to}::date OR a.completed_at::date BETWEEN ${p.from}::date AND ${p.to}::date)
+            AND (${inDays(ws, 'a.due_at', p.from, p.to)} OR ${inDays(ws, 'a.completed_at', p.from, p.to)})
           GROUP BY u.id ORDER BY completed DESC`);
         break;
       }
       case 'product-sales': {
         rows = await q(sql`SELECT li.name AS product, count(DISTINCT d.id)::int AS deals, sum(li.quantity)::text AS quantity, sum(li.line_total)::text AS revenue
           FROM line_items li JOIN deals d ON d.id = li.parent_id AND li.parent_type = 'deal'
-          WHERE d.workspace_id = ${ws} AND d.deleted_at IS NULL AND d.status = 'won' AND d.closed_at::date BETWEEN ${p.from}::date AND ${p.to}::date
+          WHERE d.workspace_id = ${ws} AND d.deleted_at IS NULL AND d.status = 'won' AND ${inDays(ws, 'd.closed_at', p.from, p.to)}
             ${pipeFilter} AND ${ownerScope(ctx, 'deal', 'd', query)} GROUP BY li.name ORDER BY sum(li.line_total) DESC`);
         break;
       }

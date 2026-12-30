@@ -28,6 +28,19 @@ describe('automation', () => {
     expect(runs[0]).toMatchObject({ status: 'success', action: 'create_activity' });
   });
 
+  it('an activity “due in 0 days” is due today and not overdue at once', async () => {
+    const { c, dealPipeline } = await signup();
+    // Working hours that ended a minute after midnight: the end of the day has passed.
+    expect((await c.patch('/workspace', { timezone: 'Asia/Phnom_Penh', workingHours: { days: [1, 2, 3, 4, 5, 6, 7], start: '00:00', end: '00:01' } })).status).toBe(200);
+    expect((await c.post('/automation-rules', { entityType: 'deal', pipelineId: dealPipeline.id, trigger: 'created', action: 'create_activity',
+      config: { kind: 'call', subject: 'First call', dueInDays: 0, assignTo: 'owner' } })).status).toBe(201);
+    const deal = (await c.post('/deals', { title: 'Lamp' })).body;
+    await drain();
+    const [a] = (await c.get(`/timeline/deal/${deal.id}`)).body.upcoming;
+    expect(a.subject).toBe('First call');
+    expect(Date.parse(a.dueAt) - Date.now()).toBeGreaterThan(55 * 60_000);
+  });
+
   it('delays rules and skips them if the deal left the stage; respects conditions', async () => {
     const { c, dealPipeline, stage } = await signup();
     await c.post('/automation-rules', {

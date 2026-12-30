@@ -330,6 +330,15 @@ The research behind every decision is in this folder:
   and Lao are written without spaces and wrap at word boundaries (`Intl.Segmenter`). Chinese/Japanese/Korean still
   print as "?" (their Noto fonts are 10+ MB CFF fonts — they'd need FontFile3 embedding; not added to the repo).
 
+- **The shop's day** (`lib/day.ts`): "today", overdue, invoice and payment dates, repeated invoices, exchange rates, targets,
+  the days of reports and of "created from / to" follow the **workspace's time zone** (Settings → Workspace). One person's own
+  lists (My day, Today / Upcoming in Activities) follow **their** zone (Settings → Your account, else the workspace's). The
+  server and the database run in UTC, where it is yesterday until 7:00 in Phnom Penh, so never write `current_date`,
+  `now()::date` or `some_time::date`: use `today(workspaceId)`, `inDays(...)`, `readersDay(ctx)`; in the browser `localDay()`.
+  - A new workspace takes the time zone of the browser at sign-up. Admins of a workspace that is still on UTC get asked on
+    Home when their device is elsewhere ("Use Asia/Phnom Penh" or "Keep UTC", remembered in the browser). Changing the
+    zone moves no date that is already saved.
+  - An automatic activity "due in 0 days" is due at the end of the working hours of that day, at least an hour ahead.
 - **Inbox: website chat and Telegram bots** (migration 0023, `routes/inbox.ts`, `routes/channels.ts`,
   `routes/publicChannels.ts`, `inbox/`):
   - **Channels** (Settings → Channels, admins):

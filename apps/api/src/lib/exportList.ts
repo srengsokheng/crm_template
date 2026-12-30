@@ -15,6 +15,7 @@ import type { FieldEntity } from '@crm/shared';
 import { forbidden } from './errors.ts';
 import { parseSort, type ListSpec } from './list.ts';
 import { scopeOf, scopeWhere } from './permissions.ts';
+import { todayText } from './day.ts';
 import { readerTimeZone } from './readerTime.ts';
 
 export const EXPORT_LIMIT = 50_000;
@@ -83,7 +84,7 @@ export async function exportCsv(reply: FastifyReply, ctx: Ctx, entity: Entity, s
   ]);
   const filters = Object.fromEntries(Object.entries(query).filter(([k, v]) => !['page', 'pageSize', 'format'].includes(k) && v !== undefined && v !== ''));
   await audit(pool, ctx, 'export', 0, 'exported', { entity, count: rows.length, truncated: rows.length === EXPORT_LIMIT, filters });
-  const stamp = new Date().toISOString().slice(0, 10);
+  const stamp = await todayText(ctx.workspaceId);
   reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="${fileName}-${stamp}.csv"`);
   return reply.send('﻿' + csv);
 }

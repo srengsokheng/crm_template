@@ -16,6 +16,7 @@ import { ACTIVITY_ICON } from '../records/Timeline.tsx';
 import { TargetsCard } from '../targets/Targets.tsx';
 import { FeedbackCard } from '../feedback/Feedback.tsx';
 import { GetStarted } from './GetStarted.tsx';
+import { TimeZoneHint } from './TimeZoneHint.tsx';
 import { PageTitle } from '../../components/ui/PageTitle.tsx';
 
 interface Dashboard {
@@ -135,6 +136,7 @@ export function HomePage() {
       </div>
       {badRange && <p role="alert" className="text-sm text-rose-600">Pick a start date on or before the end date.</p>}
 
+      <TimeZoneHint />
       {me?.role.isAdmin && <GetStarted />}
       {!wide && myDay}
       <MissingRates currencies={q.data?.missingRates} base={q.data?.baseCurrency} />

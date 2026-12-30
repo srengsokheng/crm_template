@@ -103,10 +103,11 @@ export function LoginPage() {
 }
 
 export function SignupPage() {
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone; // the new workspace's days start when they do here
   const { submit, form, errors, error, loading } = useAuthSubmit('/auth/signup', (v) => check(signupSchema, v));
   return (
     <AuthShell title="Create your workspace" subtitle="Start organising your leads, deals and customers." footer={<>Already have an account? <Link className="font-medium text-brand-600 hover:underline dark:text-brand-200" to="/login">Sign in</Link></>}>
-      <form {...form} onSubmit={(e) => void submit(textsOf(e))}>
+      <form {...form} onSubmit={(e) => void submit({ ...textsOf(e), timezone })}>
         <Field label="Company / workspace name" htmlFor="ws" name="workspaceName" error={errors.workspaceName}><Input id="ws" name="workspaceName" required autoFocus /></Field>
         <Field label="Your name" htmlFor="name" name="name" error={errors.name}><Input id="name" name="name" autoComplete="name" required /></Field>
         <Field label="Work email" htmlFor="email" name="email" error={errors.email}><Input id="email" name="email" type="email" autoComplete="email" required /></Field>
