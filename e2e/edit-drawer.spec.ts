@@ -22,9 +22,9 @@ test('deal: edit several fields at once in a drawer; only changes are saved; a c
   await expect(page.getByRole('heading', { name: 'Arms for Umbrella' })).toBeVisible();
   const saved = await api(page, 'GET', `/deals/${deal.id}`);
   expect(saved).toMatchObject({ title: 'Arms for Umbrella', amount: '2500.00', expectedCloseDate: '2027-01-31', companyId: co.id, description: 'First note' });
-  // History: one change event with exactly the edited fields (the description wasn't touched).
+  // History: one change event with exactly the edited fields (the description wasn't touched), and the amount's currency.
   const ev = (await api(page, 'GET', `/timeline/deal/${deal.id}`)).items.find((i: any) => i.type === 'event' && i.data.action === 'updated');
-  expect(Object.keys(ev.data.changes).sort()).toEqual(['amount', 'company_id', 'expected_close_date', 'title']);
+  expect(Object.keys(ev.data.changes).sort()).toEqual(['_currency', 'amount', 'company_id', 'expected_close_date', 'title']);
   expect(ev.data.changes).not.toHaveProperty('description');
 
   // Someone else saves while the drawer is open: ours is refused, nothing is overwritten.
