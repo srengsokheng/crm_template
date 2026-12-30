@@ -82,7 +82,7 @@ function StatementDialog({ party, id, name, balance, onClose }: { party: Party; 
   const [until, setUntil] = useState(() => iso(new Date()));
   const [mailing, setMailing] = useState(false);
   const choose = (p: string) => { setPeriod(p); setFrom(PERIODS[p].from()); setUntil(iso(new Date())); };
-  const problem = !until ? 'Choose the last day' : from && from > until ? 'Must be on or before the last day' : undefined;
+  const wrong = { until: until ? undefined : 'Choose the last day', from: until && from > until ? 'Must be on or before the last day' : undefined }, problem = wrong.until ?? wrong.from;
   const url = `/api/v1${path(party, id)}/statement${qsOf({ from, until })}`;
   const link = 'inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 text-sm font-medium hover:bg-[var(--surface-2)] aria-disabled:pointer-events-none aria-disabled:opacity-50';
   if (mailing) {
@@ -108,8 +108,8 @@ function StatementDialog({ party, id, name, balance, onClose }: { party: Party; 
         <div className="sm:col-span-2"><Field label="Period" htmlFor="st-period"><Select id="st-period" value={period} onChange={(e) => choose(e.target.value)}>
           {Object.entries(PERIODS).map(([k, p]) => <option key={k} value={k}>{p.label}</option>)}</Select></Field></div>
         {period === 'custom' && <>
-          <Field label="From" htmlFor="st-from" error={problem}><Input id="st-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
-          <Field label="Until" htmlFor="st-until"><Input id="st-until" type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></Field>
+          <Field label="From" htmlFor="st-from" error={wrong.from}><Input id="st-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+          <Field label="Until" htmlFor="st-until" error={wrong.until}><Input id="st-until" type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></Field>
         </>}
       </div>
     </Dialog>

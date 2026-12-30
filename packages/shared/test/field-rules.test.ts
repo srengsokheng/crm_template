@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkCustomValue, contactCreateSchema, dealCreateSchema, fieldErrors, productCreateSchema, workspaceUpdateSchema } from '../src/index.ts';
+import { checkCustomValue, contactCreateSchema, dealCreateSchema, documentSettingsSchema, fieldErrors, lineItemsSchema, paymentSchema, productCreateSchema, workspaceUpdateSchema } from '../src/index.ts';
 
 describe('what is wrong per field, in plain words', () => {
   it('names each field once, with rows by number', () => {
@@ -16,6 +16,17 @@ describe('what is wrong per field, in plain words', () => {
   it('refuses a tax rate that is no number from 0 to 100', () => {
     for (const taxRate of ['ten', '10%', '101', -1]) expect(fieldErrors(productCreateSchema, { name: 'Arm', taxRate })).toEqual({ taxRate: 'Enter a number from 0 to 100' });
     for (const taxRate of ['10', 7.5, null, undefined]) expect(fieldErrors(productCreateSchema, { name: 'Arm', taxRate })).toEqual({});
+  });
+  it('checks every cell of a row, also when another one is wrong', () => {
+    const row = { name: 'Arm', unitPrice: '100', quantity: 1, discountType: 'percent', discountValue: 10 };
+    expect(fieldErrors(lineItemsSchema, { items: [row, { ...row, name: ' ', unitPrice: '12,5', quantity: '', discountValue: '150', taxRate: 'ten' }] })).toEqual({
+      'items.1.name': 'Required', 'items.1.unitPrice': 'Enter an amount like 1500 or 1500.50', 'items.1.quantity': 'Must be more than 0',
+      'items.1.discountValue': 'Enter a number from 0 to 100', 'items.1.taxRate': 'Enter a number from 0 to 100' });
+    expect(fieldErrors(lineItemsSchema, { items: [{ ...row, discountType: 'amount', discountValue: 150 }, { ...row, discountValue: 100 }] })).toEqual({});
+  });
+  it('puts each mistake at its own field', () => {
+    expect(fieldErrors(documentSettingsSchema.pick({ khqr: true }), { khqr: { enabled: true } })).toEqual({ 'khqr.accountId': 'Enter the Bakong account ID', 'khqr.merchantName': 'Enter the name banks show' });
+    expect(fieldErrors(paymentSchema, { amount: '1,000', paidOn: '' })).toEqual({ amount: 'Enter an amount like 1500 or 1500.50', paidOn: 'Choose a date' });
   });
 });
 

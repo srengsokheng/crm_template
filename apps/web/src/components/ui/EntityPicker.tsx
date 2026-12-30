@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Plus, Search, X } from 'lucide-react';
 import { api, qsOf } from '../../lib/api.ts';
@@ -38,14 +38,14 @@ export function EntityPicker({ entity, value, onChange, placeholder = 'Search…
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const { data, isFetching } = useEntitySearch(entity, q, open);
-  const { wrong, aria } = useNote(invalid);
+  const { wrong, aria } = useNote(invalid), shown = useId();
   return (
     <div className="relative">
       <Popover label={placeholder} open={open} onOpenChange={setOpen} className="w-[min(22rem,calc(100vw-2rem))] p-0"
         trigger={
-          <button id={id} type="button" disabled={disabled} aria-describedby={aria['aria-describedby']}
+          <button id={id} type="button" disabled={disabled} aria-describedby={[shown, aria['aria-describedby']].filter(Boolean).join(' ')}
             className={cn('flex h-9 w-full items-center justify-between gap-2 rounded-[var(--radius-control)] border border-base surface px-3 text-left text-sm disabled:opacity-60', value && 'pr-9', wrong && 'border-rose-500')}>
-            <span className={cn('truncate', !value && 'text-muted')}>{value?.label ?? placeholder}</span>
+            <span id={shown} className={cn('truncate', !value && 'text-muted')}>{value?.label ?? placeholder}</span>
             {!value && <Search className="size-3.5 text-muted" />}
           </button>
         }>
