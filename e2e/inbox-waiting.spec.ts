@@ -62,6 +62,8 @@ test('Inbox: what was written and not sent is still there after looking at anoth
   await expect(reply).toHaveValue('');
   await expect(list.getByRole('link', { name: /Dara/ })).toContainText('Draft: It costs $20 and');
 
+  // On a slow connection somebody has typed and pressed Enter before the saved replies are there.
+  await page.route('**/inbox/saved-replies', async (r) => { await new Promise((ok) => setTimeout(ok, 1000)); await r.continue(); });
   await reply.press('/');
   await expect(page.getByLabel('Search saved replies')).toBeFocused();
   await page.keyboard.type('hours');
