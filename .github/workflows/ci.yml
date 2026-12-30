@@ -10,7 +10,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30 # about 15; a slow package mirror adds 5 or more
     services:
       postgres:
         image: postgres:16
