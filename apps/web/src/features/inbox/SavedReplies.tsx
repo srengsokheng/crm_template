@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type RefObject } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { MessageSquareText, Pencil, Plus, Trash2 } from 'lucide-react';
@@ -22,13 +22,22 @@ export function SavedRepliesMenu({ name, onInsert, open, onOpenChange: setOpen, 
   const qc = useQueryClient();
   const list = useQuery({ queryKey: ['saved-replies'], enabled: open, queryFn: () => api.get<{ data: SavedReply[] }>('/inbox/saved-replies') });
   const term = q.trim().toLowerCase();
-  const items = (list.data?.data ?? []).filter((r) => !term || r.title.toLowerCase().includes(term) || r.body.toLowerCase().includes(term));
+  const matching = (all: SavedReply[] = []) => all.filter((r) => !term || r.title.toLowerCase().includes(term) || r.body.toLowerCase().includes(term));
+  const items = matching(list.data?.data);
   const pick = (r: SavedReply) => { onInsert(fillPlaceholders(r.body, { name, agent: me?.user.name })); setOpen(false); setQ(''); };
+  const stillOpen = useRef(open);
+  useEffect(() => { stillOpen.current = open; }, [open]);
+  /** Enter takes the first match. Pressed before the list has arrived, it waits for it. */
+  const pickFirst = async () => {
+    const all = list.data ?? (await list.refetch({ cancelRefetch: false })).data;
+    const first = matching(all?.data)[0];
+    if (first && stillOpen.current) pick(first);
+  };
   return (
     <>
       <Popover label="Saved replies" open={open} onOpenChange={setOpen} align="start" onCloseAutoFocus={(e) => { if (!editing && !deleting) { e.preventDefault(); box.current?.focus(); } }} className="w-[min(22rem,calc(100vw-2rem))] p-0"
         trigger={<IconButton label="Saved replies"><MessageSquareText className="size-4" /></IconButton>}>
-        <div className="border-b border-base p-2"><Input autoFocus aria-label="Search saved replies" placeholder="Search saved replies" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (items[0]) pick(items[0]); } }} className="h-8 text-sm" /></div>
+        <div className="border-b border-base p-2"><Input autoFocus aria-label="Search saved replies" placeholder="Search saved replies" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void pickFirst(); } }} className="h-8 text-sm" /></div>
         <div className="max-h-72 overflow-y-auto">
           {list.isLoading ? <div className="space-y-2 p-3"><Skeleton className="h-10" /><Skeleton className="h-10" /></div>
             : list.isError ? <ErrorState message={errorMessage(list.error)} onRetry={() => list.refetch()} />
