@@ -14,6 +14,7 @@ import { useCreate } from '../../app/create.tsx';
 import { AddressEditor, addressPayload, DictSelect, formatAddress, LANGUAGE_DEFAULT, languageLabel, LanguageSelect, MethodsEditor, methodsPayload, UserSelect, type Address, check } from '../records/form.tsx';
 import { CustomFieldsRows, EditButton, EditRow, RecordError, RecordShell, RecordSkeleton, useDeleteWithUndo } from '../records/record.tsx';
 import { MethodsView } from '../records/MethodsView.tsx';
+import { ReachButtons } from '../records/ReachButtons.tsx';
 import { RelatedDeals, type RelatedDeal } from '../records/RelatedDeals.tsx';
 import { CustomerBalance } from '../documents/CustomerBalance.tsx';
 import { Timeline } from '../records/Timeline.tsx';
@@ -65,6 +66,7 @@ export function CompanyDetail() {
         <MergeDialog entity="company" open={merging} onOpenChange={setMerging}
           current={{ id, name: c.name, emails: c.methods.filter((m) => m.kind === 'email').map((m) => m.value), phones: c.methods.filter((m) => m.kind === 'phone').map((m) => m.value), websites: c.methods.filter((m) => m.kind === 'website').map((m) => m.value) }} />
       </>}
+      reach={<ReachButtons methods={c.methods} />}
       left={<>
         <MergeUndoBanner entity="company" id={id} canEdit={edit} />
         <Card title="Details">

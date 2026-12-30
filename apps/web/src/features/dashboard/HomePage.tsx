@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
 import { cn } from '../../lib/cn.ts';
 import { dueLabel, money, plural, relative } from '../../lib/format.ts';
-import { useCan, useLocalStorage, useMe, usePipelines } from '../../lib/hooks.ts';
+import { useCan, useLocalStorage, useMe, useMediaQuery, usePipelines } from '../../lib/hooks.ts';
 import { Button, Card, ErrorState, Input, Segmented, Select, Skeleton } from '../../components/ui/primitives.tsx';
 import { PERIODS, PERIOD_LABEL, periodRange, type PeriodKind } from '@crm/shared';
 import { useCreate } from '../../app/create.tsx';
@@ -55,7 +55,7 @@ export function HomePage() {
   const create = useCreate();
   const qc = useQueryClient();
   const pipelines = usePipelines('deal');
-  const [scope, setScope] = useLocalStorage<'me' | 'team' | 'all'>('dash-scope', 'all');
+  const [scope, setScope] = useLocalStorage<'me' | 'team' | 'all'>('dash-scope', me?.role.isAdmin ? 'all' : 'me');
   const [pipelineId, setPipelineId] = useLocalStorage<number | null>('dash-pipeline', null);
   const pid = pipelines.some((p) => p.id === pipelineId) ? pipelineId : null;
   const [periodKind, setPeriodKind] = useLocalStorage<PeriodKind>('dash-period', 'month');
@@ -81,6 +81,32 @@ export function HomePage() {
   const report = (key: string) => `/reports${qsOf({ report: key, period: 'custom', from: range.from, to: range.to, scope: scope === 'all' ? undefined : scope })}`;
   const list = scope === 'team' ? null : { ownerId: scope === 'me' ? 'me' : undefined, assigneeId: scope === 'all' ? 'all' : undefined };
   const maxStage = Math.max(1, ...(q.data?.byStage ?? []).map((s) => Number(s.amount)));
+  // Phones and tablets: first what has to be done, then the numbers.
+  const wide = useMediaQuery('(min-width: 1024px)');
+  const myDay = (
+    <Card title={<span className="flex items-center gap-1.5"><CalendarClock className="size-4 text-brand-600" />My day</span>} padded={false}
+      actions={can('activity', 'create') && <Button size="sm" variant="ghost" icon={<Plus className="size-3.5" />} onClick={() => create.open('activity')}>Add</Button>}>
+      {!q.data ? <div className="p-4"><Skeleton className="h-24" /></div> : q.data.myDay.length ? (
+        <ul className="divide-y divide-[var(--border)]">
+          {q.data.myDay.slice(0, wide ? undefined : 5).map((a) => {
+            const due = dueLabel(a.dueAt);
+            const Icon = ACTIVITY_ICON[a.kind];
+            const href = a.link ? `/${a.link.entityType === 'company' ? 'companies' : a.link.entityType + 's'}/${a.link.entityId}` : '/activities';
+            return (
+              <li key={a.id} className="flex items-start gap-3 px-4 py-2.5">
+                <button type="button" aria-label={`Complete ${a.subject}`} onClick={() => complete(a.id)} className="mt-0.5 text-muted hover:text-emerald-600"><Circle className="size-[18px]" /></button>
+                <Link to={href} className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 text-sm font-medium"><Icon className="size-3.5 shrink-0 text-muted" /><span className="truncate">{a.subject}</span></div>
+                  <div className={cn('text-xs', due.tone === 'overdue' ? 'text-rose-600' : 'text-muted')}>{due.tone === 'overdue' ? `Overdue · ${due.text}` : due.text}</div>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      ) : <p className="px-4 py-6 text-center text-sm text-muted">Nothing due today. 🎉</p>}
+      {(q.data?.myDay.length ?? 0) > (wide ? 9 : 5) && <Link to="/activities" className="block border-t border-base px-4 py-2.5 text-center text-[13px] font-medium text-brand-600 hover:underline">All activities</Link>}
+    </Card>
+  );
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -103,6 +129,7 @@ export function HomePage() {
       {badRange && <p role="alert" className="text-sm text-rose-600">Pick a start date on or before the end date.</p>}
 
       {me?.role.isAdmin && <GetStarted />}
+      {!wide && myDay}
       <MissingRates currencies={q.data?.missingRates} base={q.data?.baseCurrency} />
       {q.error ? <Card><ErrorState message={errorMessage(q.error)} onRetry={() => q.refetch()} /></Card> : (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -144,7 +171,7 @@ export function HomePage() {
               <>
                 <div className="h-56" role="img" aria-label="Bar chart of won and lost deal value per month">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={q.data.trend.map((t) => ({ month: new Date(`${t.month}-01T00:00:00`).toLocaleDateString('en-US', { month: 'short' }), Won: Number(t.won), Lost: Number(t.lost) }))} barGap={2} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
+                    <BarChart accessibilityLayer={false} data={q.data.trend.map((t) => ({ month: new Date(`${t.month}-01T00:00:00`).toLocaleDateString('en-US', { month: 'short' }), Won: Number(t.won), Lost: Number(t.lost) }))} barGap={2} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
                       <CartesianGrid vertical={false} stroke="var(--border)" />
                       <XAxis dataKey="month" tickLine={false} axisLine={false} tick={{ fill: 'var(--muted)', fontSize: 12 }} />
                       <YAxis tickLine={false} axisLine={false} width={56} tick={{ fill: 'var(--muted)', fontSize: 12 }} tickFormatter={(v: number) => money(v, cur, { compact: true })} />
@@ -162,29 +189,9 @@ export function HomePage() {
           </Card>
         </div>
         <div className="space-y-4">
+          {wide && myDay}
           <TargetsCard scope={scope} />
           <FeedbackCard />
-          <Card title={<span className="flex items-center gap-1.5"><CalendarClock className="size-4 text-brand-600" />My day</span>} padded={false}
-            actions={can('activity', 'create') && <Button size="sm" variant="ghost" icon={<Plus className="size-3.5" />} onClick={() => create.open('activity')}>Add</Button>}>
-            {!q.data ? <div className="p-4"><Skeleton className="h-24" /></div> : q.data.myDay.length ? (
-              <ul className="divide-y divide-[var(--border)]">
-                {q.data.myDay.map((a) => {
-                  const due = dueLabel(a.dueAt);
-                  const Icon = ACTIVITY_ICON[a.kind];
-                  const href = a.link ? `/${a.link.entityType === 'company' ? 'companies' : a.link.entityType + 's'}/${a.link.entityId}` : '/activities';
-                  return (
-                    <li key={a.id} className="flex items-start gap-3 px-4 py-2.5">
-                      <button type="button" aria-label={`Complete ${a.subject}`} onClick={() => complete(a.id)} className="mt-0.5 text-muted hover:text-emerald-600"><Circle className="size-[18px]" /></button>
-                      <Link to={href} className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 text-sm font-medium"><Icon className="size-3.5 shrink-0 text-muted" /><span className="truncate">{a.subject}</span></div>
-                        <div className={cn('text-xs', due.tone === 'overdue' ? 'text-rose-600' : 'text-muted')}>{due.tone === 'overdue' ? `Overdue · ${due.text}` : due.text}</div>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : <p className="px-4 py-6 text-center text-sm text-muted">Nothing due today. 🎉</p>}
-          </Card>
           <Card title="Recent deal activity" padded={false}>
             {!q.data ? <div className="p-4"><Skeleton className="h-24" /></div> : q.data.recent.length ? (
               <ul className="divide-y divide-[var(--border)]">

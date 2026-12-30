@@ -77,7 +77,7 @@ test.describe('tablet', () => {
   test('collapsed icon rail navigation', async ({ page }) => {
     await signUp(page);
     await expect(page.locator('aside')).toBeVisible();
-    await page.locator('aside').getByTitle('Contacts').click();
+    await page.locator('aside').getByRole('link', { name: 'Contacts' }).click();
     await expect(page.getByRole('heading', { name: 'Contacts', exact: true })).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(1);

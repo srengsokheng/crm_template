@@ -51,6 +51,9 @@
   svg.lucide { flex-shrink: 0; }
   :focus-visible { outline: 2px solid var(--color-brand-500); outline-offset: 2px; }
   input, select, textarea, button { font: inherit; color: inherit; }
+  /* What gets the keyboard is not under the top bar, nor under the menu at the bottom of a phone (WCAG 2.4.11). */
+  html { scroll-padding: 4.5rem 0 1rem; }
+  @media (width < 48rem) { html { scroll-padding-bottom: 5.5rem; } }
 
   /*
    * Touch screens (UI-RULES §7): every button, tab and switch gets a tap area of at least 44×44px through an

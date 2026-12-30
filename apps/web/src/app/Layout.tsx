@@ -1,11 +1,12 @@
-import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
-import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
+import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BarChart3, Bell, BellOff, BellRing, Building2, CheckSquare, Handshake, Home, LogOut, Menu as MenuIcon, Moon, Package, Plus, Search, Settings, Sun, Users, Zap, Monitor, X, Mail, FileText, MessageCircle, UserCog, Video, Megaphone, CalendarDays } from 'lucide-react';
 import { toast } from 'sonner';
 import { startCall } from '../features/calls/CallPages.tsx';
 import { api, ApiError, errorMessage } from '../lib/api.ts';
 import { cn } from '../lib/cn.ts';
+import { focusMain } from '../lib/focus.ts';
 import { relative } from '../lib/format.ts';
 import { useCan, useMe } from '../lib/hooks.ts';
 import { latinKey, runShortcut, useShortcut } from '../lib/shortcuts.ts';
@@ -43,15 +44,15 @@ function useNav(): NavItem[] {
 
 function SideLink({ item, compact }: { item: NavItem; compact?: boolean }) {
   return (
-    <NavLink to={item.to} end={item.to === '/'} title={compact ? item.label : undefined}
-      className={({ isActive }) => cn('group flex items-center gap-3 rounded-md px-2.5 py-2 text-[13px] font-medium transition-colors',
-        compact && 'justify-center px-0',
+    <NavLink to={item.to} end={item.to === '/'}
+      className={({ isActive }) => cn('group flex items-center rounded-md font-medium transition-colors',
+        compact ? 'flex-col justify-center gap-0.5 py-1.5 text-[11px]' : 'gap-3 px-2.5 py-2 text-[13px]',
         isActive ? 'bg-brand-50 text-brand-700 dark:bg-brand-600/20 dark:text-brand-100' : 'text-muted hover:bg-[var(--surface-2)] hover:text-[var(--text)]')}>
       <span className="relative">
         {item.icon}
         {compact && !!item.badge && <span className="absolute -right-1.5 -top-1.5 size-2 rounded-full bg-rose-500" />}
       </span>
-      {!compact && <span className="flex-1">{item.label}</span>}
+      <span className={compact ? 'max-w-full truncate' : 'flex-1'}>{item.label}</span>
       {!compact && !!item.badge && <span className="rounded-full bg-rose-500 px-1.5 text-[11px] font-semibold text-white">{item.badge}</span>}
     </NavLink>
   );
@@ -60,7 +61,7 @@ function SideLink({ item, compact }: { item: NavItem; compact?: boolean }) {
 function Sidebar({ items, onSearch }: { items: NavItem[]; onSearch: () => void }) {
   const { data: me } = useMe();
   return (
-    <aside className="sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-base surface md:flex md:w-16 lg:w-60" aria-label="Main navigation">
+    <aside className="sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-base surface md:flex md:w-20 lg:w-60" aria-label="Main navigation">
       <div className="flex h-14 items-center gap-2 px-4 max-lg:justify-center max-lg:px-0">
         <img src="/favicon.svg" alt="" className="size-7" />
         <span className="truncate text-[15px] font-semibold max-lg:hidden">{me?.workspace.name ?? 'Acme CRM'}</span>
@@ -71,11 +72,11 @@ function Sidebar({ items, onSearch }: { items: NavItem[]; onSearch: () => void }
           <kbd className="rounded border border-base px-1 text-[10px] max-lg:hidden">⌘K</kbd>
         </button>
       </div>
-      <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 max-lg:px-2">
+      <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 max-lg:px-1.5">
         <div className="hidden lg:block">{items.map((i) => <SideLink key={i.to} item={i} />)}</div>
         <div className="lg:hidden">{items.map((i) => <SideLink key={i.to} item={i} compact />)}</div>
       </nav>
-      <div className="border-t border-base p-3 max-lg:px-2">
+      <div className="border-t border-base p-3 max-lg:px-1.5">
         <div className="hidden lg:block"><SideLink item={{ to: '/settings', label: 'Settings', icon: <Settings className="size-[18px]" /> }} /></div>
         <div className="lg:hidden"><SideLink compact item={{ to: '/settings', label: 'Settings', icon: <Settings className="size-[18px]" /> }} /></div>
       </div>
@@ -255,18 +256,36 @@ export function AppLayout() {
   );
 }
 
+/**
+ * Another page starts at its top, and the keyboard and screen readers start at its content; "Back" returns to where the
+ * page was (the browser does that). Filters, tabs and other changes on the same page move nothing.
+ */
+function useStartOfPage() {
+  const { pathname } = useLocation();
+  const type = useNavigationType();
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    if (type !== 'POP') window.scrollTo(0, 0);
+    if (!document.activeElement?.closest('main, [role="dialog"]')) focusMain();
+  }, [pathname, type]);
+}
+
 function Shell({ searchOpen, setSearchOpen }: { searchOpen: boolean; setSearchOpen: (v: boolean) => void }) {
   const onSearch = () => setSearchOpen(true);
   useShortcut('/', onSearch, { fallback: true });
   const can = useCan();
   useInboxEvents(can('conversation', 'view'));
   const items = useNav();
+  useStartOfPage();
   return (
     <div className="flex min-h-dvh">
+      <a href="#main" onClick={(e) => { e.preventDefault(); focusMain(); }}
+        className="surface sr-only z-50 rounded-md border border-base px-4 py-2 text-sm font-medium shadow-lg focus:not-sr-only focus:fixed focus:left-3 focus:top-3">Skip to content</a>
       <Sidebar items={items} onSearch={onSearch} />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar onSearch={onSearch} />
-        <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 pb-24 pt-5 md:px-6 md:pb-10">
+        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1600px] flex-1 px-4 pb-24 pt-5 outline-none md:px-6 md:pb-10">
           <Suspense fallback={<div className="flex justify-center py-20"><Spinner /></div>}><Outlet /></Suspense>
         </main>
       </div>

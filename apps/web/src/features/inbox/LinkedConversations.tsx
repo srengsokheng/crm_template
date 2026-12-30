@@ -6,13 +6,13 @@ import { FeedList, useFeed } from '../../components/ui/FeedList.tsx';
 import { ChannelIcon } from './InboxPage.tsx';
 import type { ChannelKind } from '@crm/shared';
 
-interface Item { id: number; channelKind: ChannelKind; title: string; status: string; lastMessageAt: string; lastMessagePreview: string; unread: number }
+export interface LinkedConversation { id: number; channelKind: ChannelKind; title: string; status: string; lastMessageAt: string; lastMessagePreview: string; unread: number }
 
 /** "Conversations" card on contact and lead pages: Inbox conversations linked to the record (open and closed). */
 export function LinkedConversations({ contactId, leadId }: { contactId?: number; leadId?: number }) {
   const can = useCan();
   const enabled = can('conversation', 'view');
-  const feed = useFeed<Item>(['inbox', 'linked'], '/inbox/conversations',
+  const feed = useFeed<LinkedConversation>(['inbox', 'linked'], '/inbox/conversations',
     { status: 'all', ...(contactId ? { contactId } : { leadId }) }, { enabled, limit: 10 });
   // Nothing linked: no empty card on the record page.
   if (!enabled || (feed.isSuccess && feed.items.length === 0)) return null;

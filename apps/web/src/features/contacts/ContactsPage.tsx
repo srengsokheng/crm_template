@@ -34,7 +34,7 @@ export function ContactsPage() {
         <div className="min-w-0"><div className="truncate font-medium">{personName(r.firstName, r.lastName)}</div>{r.jobTitle && <div className="truncate text-xs text-muted">{r.jobTitle}</div>}</div></div>) },
     { key: 'company', header: 'Company', sortKey: 'company', onPhone: (r) => r.companyName, cell: (r) => r.companyName ?? <span className="text-muted">—</span> },
     { key: 'email', header: 'Email', hideOnMobile: true, cell: (r) => r.email ? <a href={`mailto:${r.email}`} onClick={(e) => e.stopPropagation()} className="text-brand-600 hover:underline">{r.email}</a> : <span className="text-muted">—</span> },
-    { key: 'phone', header: 'Phone', hideOnMobile: true, cell: (r) => r.phone ?? <span className="text-muted">—</span> },
+    { key: 'phone', header: 'Phone', hideOnMobile: true, className: 'whitespace-nowrap', cell: (r) => r.phone ?? <span className="text-muted">—</span> },
     { key: 'owner', header: 'Owner', sortKey: 'owner', hideOnMobile: true, cell: (r) => r.ownerName ?? '—' },
     { key: 'created', header: 'Added', sortKey: 'createdAt', hideOnMobile: true, cell: (r) => <span className="text-muted">{relative(r.createdAt)}</span> },
   ];

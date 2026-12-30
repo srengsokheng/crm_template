@@ -39,7 +39,7 @@ See them all, in every state, at **`/dev/components`** (sign in; not in the menu
 | Menus / popovers | `Menu`, `Popover` | `Popover` needs a `label` (what opened, for screen readers). |
 | Pickers | `EntityPicker`, `MultiEntityPicker`, `UserSelect` | Async search; never a `<select>` with every record. A new search box with results uses `useListKeys` (arrows, Enter, screen readers). |
 | Page title row | `PageHeader` | Title, subtitle, actions. Also names the browser tab; a page without it renders `PageTitle`. |
-| Notifications | `toast.success / toast.error` (sonner) | Success after every save; errors with the API message. |
+| Notifications | `toast.success / toast.error` (sonner) | Success after every save; errors with the API message. They appear at the top of the screen, where they cover no Save, Send or phone menu; Alt+T brings the keyboard to them (Undo). |
 
 If a screen needs something that isn't here, add it to `components/ui/` (with its states) instead of styling a
 one-off in the feature.
@@ -136,6 +136,8 @@ one-off in the feature.
 - Touch screens: `styles.css` gives every button, tab, switch and menu item an invisible 44×44px tap area
   (`@media (pointer: coarse)`), and checkboxes/radios 24px — don't override `::after` on controls. New controls must be
   real `<button>`s (or carry one of those roles) to get it; `e2e/touch-targets.spec.ts` checks the main pages at 390px.
+- Phones and tablets show what has to be done before the numbers ("My day" is the first card of Home). A record's phone page
+  has Call, Chat and Email under the name (`ReachButtons`). The tablet menu has a word under every icon.
 - Content max width comes from the layout (`max-w-[1600px]`); forms in dialogs, not full-width pages.
 - Record pages (`RecordShell`) show details or history with a switch below 1024px, so neither is under a long scroll. A page
   without a history (`oneColumn`: quotes and invoices) shows both columns under each other instead.
@@ -148,6 +150,11 @@ one-off in the feature.
 - Every control has an accessible name (label, `aria-label` on icon buttons, `alt` on images; `alt=""` for decoration).
 - Visible focus on everything interactive (the default ring — don't remove outlines). Full keyboard use: Tab order
   follows the layout, Esc closes dialogs and popovers, focus returns to the trigger.
+- `Dialog` and `Drawer` open on their first field (without fields: the first footer button, never the ✕; on touch screens
+  the window itself, so no keyboard pops up) and give the keyboard back to where it was, also when they were opened from a
+  menu (`lib/focus.ts`). A window built on Radix directly needs `useReturnFocus`. A control that has just been used must
+  not become `disabled`: that throws the keyboard to the top of the page; use `aria-disabled`.
+- Another page starts at its top with the focus on `<main>`; "Skip to content" is the first Tab stop.
 - Motion: `styles.css` switches animations and transitions off for people who asked their device for less motion; nothing may
   depend on one being seen.
 - The theme is set by `public/theme.js` before the first paint (dark pages never start light) and changed by `app/theme.ts`.

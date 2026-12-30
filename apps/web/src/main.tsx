@@ -14,8 +14,9 @@ applyTheme(getTheme());
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (getTheme() === 'system') applyTheme('system'); });
 setUpInstall();
 
+// At the top: down there they covered Save, Send, Undo and the menu of a phone.
 function Toasts() {
-  return <Toaster theme={useIsDark() ? 'dark' : 'light'} position="bottom-right" richColors closeButton toastOptions={{ duration: 4000 }} />;
+  return <Toaster theme={useIsDark() ? 'dark' : 'light'} position="top-center" offset={8} mobileOffset={8} richColors closeButton toastOptions={{ duration: 4000 }} />;
 }
 
 createRoot(document.getElementById('root')!).render(

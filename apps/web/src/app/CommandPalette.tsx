@@ -5,6 +5,7 @@ import { Dialog as D } from 'radix-ui';
 import { Building2, Handshake, Search, Users, Zap } from 'lucide-react';
 import { api } from '../lib/api.ts';
 import { cn } from '../lib/cn.ts';
+import { useReturnFocus } from '../lib/focus.ts';
 import { useDebounced } from '../lib/hooks.ts';
 import { useListKeys } from '../components/ui/controls.tsx';
 import { Spinner } from '../components/ui/primitives.tsx';
@@ -16,6 +17,7 @@ export function CommandPalette({ open, onOpenChange, pages: menu }: { open: bool
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 180);
   const nav = useNavigate();
+  const goBack = useReturnFocus(open);
   useEffect(() => { if (!open) setQ(''); }, [open]);
   const { data, isFetching } = useQuery({
     queryKey: ['search', dq], enabled: open && dq.trim().length >= 2,
@@ -33,7 +35,7 @@ export function CommandPalette({ open, onOpenChange, pages: menu }: { open: bool
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
         <D.Overlay className="fixed inset-0 z-50 bg-slate-950/40" />
-        <D.Content className="fixed left-1/2 top-[12vh] z-50 w-[calc(100vw-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-xl border border-base surface shadow-2xl focus:outline-none">
+        <D.Content onCloseAutoFocus={goBack} className="fixed left-1/2 top-[12vh] z-50 w-[calc(100vw-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-xl border border-base surface shadow-2xl focus:outline-none">
           <D.Title className="sr-only">Search</D.Title>
           <D.Description className="sr-only">Search records and pages</D.Description>
           <div className="flex items-center gap-2 border-b border-base px-4">
