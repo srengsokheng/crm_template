@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkCustomValue, contactCreateSchema, dealCreateSchema, fieldErrors, productCreateSchema, workspaceUpdateSchema } from '../src/index.ts';
+import { bookingCreateSchema, checkCustomValue, contactCreateSchema, dealCreateSchema, fieldErrors, productCreateSchema, workspaceUpdateSchema } from '../src/index.ts';
 
 describe('what is wrong per field, in plain words', () => {
   it('names each field once, with rows by number', () => {
@@ -16,6 +16,12 @@ describe('what is wrong per field, in plain words', () => {
   it('refuses a tax rate that is no number from 0 to 100', () => {
     for (const taxRate of ['ten', '10%', '101', -1]) expect(fieldErrors(productCreateSchema, { name: 'Arm', taxRate })).toEqual({ taxRate: 'Enter a number from 0 to 100' });
     for (const taxRate of ['10', 7.5, null, undefined]) expect(fieldErrors(productCreateSchema, { name: 'Arm', taxRate })).toEqual({});
+  });
+  it('reads the details of a booking the way people type them', () => {
+    const b = { start: '2026-12-01T03:00:00Z', name: ' Dara ', email: ' dara@example.com ' };
+    expect(bookingCreateSchema.parse(b)).toMatchObject({ name: 'Dara', email: 'dara@example.com', phone: '' });
+    for (const [typed, kept] of [['012 345 678', '012 345 678'], ['+855 (0)12-345-678', '+855 (0)12-345-678'], ['០១២៣៤៥៦៧៨', '012345678'], ['  ', '']]) expect(bookingCreateSchema.parse({ ...b, phone: typed }).phone).toBe(kept);
+    for (const phone of ['abc', '12', '- - - - -', '012 345 678 ask for Bo']) expect(fieldErrors(bookingCreateSchema, { ...b, phone }), phone).toEqual({ phone: 'Invalid phone number' });
   });
 });
 

@@ -4,7 +4,7 @@
  * meeting, as the customer's link does.
  */
 import { createHash } from 'node:crypto';
-import { ct, customerDate, customerWeekday, dateIn, icsEvent, timeIn, type CustomerLanguage, type WaTemplateSetting } from '@crm/shared';
+import { ct, customerDate, customerWeekday, customerZone, dateIn, icsEvent, timeIn, type CustomerLanguage, type WaTemplateSetting } from '@crm/shared';
 import { config } from '../config.ts';
 import { pool, q, q1, sql, type Db } from '../db/index.ts';
 import { guestUrlOf } from '../calls/calls.ts';
@@ -103,7 +103,7 @@ export async function confirmationMail(db: Db, o: {
       to: o.to, replyTo: o.host?.email, subject: ct(w.lang, !o.news ? 'bookEmailSubject' : moved ? 'bookMovedSubject' : 'bookChangedSubject', { title: o.title, when }),
       lines: [
         ...(team ? [ct(w.lang, moved ? 'bookMovedByTeam' : 'bookChangedByTeam', { name: team.by })] : moved ? [ct(w.lang, 'bookMovedLine')] : []),
-        ct(w.lang, 'bookEmailWhen', { when, tz: w.tz.replace(/_/g, ' '), n: o.durationMinutes }), ct(w.lang, 'bookEmailWith', { host: o.host?.name ?? '', company: w.name }),
+        ct(w.lang, 'bookEmailWhen', { when, tz: customerZone(w.lang, w.tz), n: o.durationMinutes }), ct(w.lang, 'bookEmailWith', { host: o.host?.name ?? '', company: w.name }),
         ...(place ? [ct(w.lang, 'bookEmailWhere', { place })] : []), ...(o.note ? [o.note] : []),
         ct(w.lang, 'bookEmailCalendar'), ...(o.manage ? [ct(w.lang, 'bookCancelLink', { url: o.manage })] : []),
       ],

@@ -79,6 +79,9 @@ one-off in the feature.
 - A field somebody changed is checked when they leave it, never while typing and never when it was only passed through.
   These checks inform; Save always asks the server. Plain words for limits come from `z.config` in
   `packages/shared/src/schemas.ts`, those for a workspace's own fields from `checkCustomValue`.
+- Pages for customers (booking, quote) say what is wrong in the customer's language, from `customerText.ts`, never with
+  the browser's own bubbles (`noValidate` on the form). A main button is never grey without a reason: it can be pressed
+  and says what is missing.
 - A form for a new record asks for what is needed most of the time; seldom-used built-in fields go into `MoreFields`, which
   names them, remembers being open, and opens for a mistake. Required fields and the workspace's own fields stay outside;
   editing shows everything.

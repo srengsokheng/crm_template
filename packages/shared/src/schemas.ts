@@ -70,6 +70,10 @@ export const addressSchema = z
   })
   .nullish();
 
+const PHONE = /^[+()\d\s.-]{5,30}$/;
+/** Numbers typed on a Khmer keyboard (០១២) as 012. */
+const latinDigits = (v: string) => v.replace(/[០-៩]/g, (d) => String(d.charCodeAt(0) - 0x17e0));
+
 export const contactMethodSchema = z.object({
   kind: z.enum(CONTACT_METHOD_KINDS),
   label: trimmed(40).default('work'),
@@ -84,7 +88,7 @@ const methods = z
     arr.forEach((m, i) => {
       if (m.kind === 'email' && !z.email().safeParse(m.value).success)
         ctx.addIssue({ code: 'custom', message: 'Invalid email address', path: [i, 'value'] });
-      if (m.kind === 'phone' && !/^[+()\d\s.-]{5,30}$/.test(m.value))
+      if (m.kind === 'phone' && !PHONE.test(m.value))
         ctx.addIssue({ code: 'custom', message: 'Invalid phone number', path: [i, 'value'] });
     });
   })
@@ -665,8 +669,8 @@ export const bookingTeamCancelSchema = z.object({ reason: z.string().trim().max(
 export const bookingCreateSchema = z.object({
   start: z.iso.datetime({ offset: true }),
   name: trimmed(120).min(1, 'Required'),
-  email: z.email('Use a valid email address').max(200),
-  phone: z.string().trim().max(40).default(''),
+  email: z.string().trim().max(200).pipe(z.email('Use a valid email address')),
+  phone: z.string().trim().max(40).transform(latinDigits).refine((v) => !v || (PHONE.test(v) && v.replace(/\D/g, '').length >= 6), 'Invalid phone number').default(''),
   note: z.string().trim().max(2000).default(''),
 });
 

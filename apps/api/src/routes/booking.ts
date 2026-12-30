@@ -235,7 +235,7 @@ export async function publicBookingRoutes(app: FastifyInstance) {
       const hostId = [...free].sort((a, b) => (last.get(a.id) ?? -Infinity) - (last.get(b.id) ?? -Infinity))[0].id;
       const email = body.email.trim().toLowerCase();
       const mine = await q1<{ n: number }>(sql`SELECT count(*)::int AS n FROM bookings WHERE page_id = ${p.id} AND lower(email) = ${email} AND status = 'booked' AND starts_at > now()`, db);
-      if (mine!.n >= 3) throw new AppError(429, 'TOO_MANY', 'You already have several bookings here. Cancel one first, or contact us.');
+      if (mine!.n >= 3) throw new AppError(429, 'TOO_MANY', ct(w.lang, 'bookTooMany'));
       const end = new Date(start.getTime() + p.duration_minutes * 60_000);
       const host = await q1<{ name: string; email: string }>(sql`SELECT name, email FROM users WHERE id = ${hostId}`, db);
       const ctx: Ctx = { ...systemCtx(p.workspace_id, hostId), userName: 'Online booking' };

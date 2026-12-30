@@ -19,13 +19,14 @@ export function SignatureView({ strokes, className, label }: { strokes: Strokes;
  * Draw a signature with a finger, pen or mouse. Points are kept in SIGNATURE_BOX units (whole numbers), so the
  * result is small and resolution-independent. `onChange(null)` when cleared.
  */
-export function SignaturePad({ value, onChange, label, hint, clearLabel, invalid, id }: {
-  value: Strokes | null; onChange: (v: Strokes | null) => void; label: string; hint: string; clearLabel: string; invalid?: boolean; id: string;
+export function SignaturePad({ value, onChange, label, hint, clearLabel, error, required, id }: {
+  value: Strokes | null; onChange: (v: Strokes | null) => void; label: string; hint: string; clearLabel: string; error?: string; required?: boolean; id: string;
 }) {
   const ref = useRef<SVGSVGElement>(null);
   const drawing = useRef<number[] | null>(null);
   const [, redraw] = useState(0);
   const strokes = value ?? [];
+  const note = `${id}-error`;
   const point = (e: PointerEvent) => {
     const r = ref.current!.getBoundingClientRect();
     const x = Math.round(Math.min(W, Math.max(0, ((e.clientX - r.left) / r.width) * W)));
@@ -56,10 +57,12 @@ export function SignaturePad({ value, onChange, label, hint, clearLabel, invalid
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[13px] font-medium" aria-hidden="true">{label}</span>
+        <span className="text-[13px] font-medium" aria-hidden="true">{label}{required && <span className="text-rose-600"> *</span>}</span>
         {strokes.length > 0 && <Button size="sm" variant="ghost" onClick={() => onChange(null)}>{clearLabel}</Button>}
       </div>
-      <div className={cn('relative rounded-md border bg-white dark:bg-slate-950', invalid ? 'border-rose-500' : 'border-base')}>
+      {/* Focused when the signature is missing, so its message is read out and in view. */}
+      <div tabIndex={-1} role="group" aria-label={label} aria-describedby={error ? note : undefined}
+        className={cn('relative rounded-md border bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 dark:bg-slate-950', error ? 'border-rose-500' : 'border-base')}>
         <svg id={id} ref={ref} viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full cursor-crosshair touch-none select-none text-slate-900 dark:text-slate-100"
           role="img" aria-label={`${label}. ${hint}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} data-testid="signature-pad">
           <line x1={16} x2={W - 16} y1={H - 22} y2={H - 22} className="stroke-slate-300 dark:stroke-slate-700" strokeWidth={1} />
@@ -67,6 +70,7 @@ export function SignaturePad({ value, onChange, label, hint, clearLabel, invalid
         </svg>
         {!strokes.length && <span className="pointer-events-none absolute inset-x-0 bottom-1 text-center text-xs text-muted">{hint}</span>}
       </div>
+      {error && <p id={note} className="text-xs text-rose-600" role="alert">{error}</p>}
     </div>
   );
 }

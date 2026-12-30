@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { ct, ctLabel, customerDate, customerTexts } from '@crm/shared';
+import { ct, ctLabel, customerDate, customerTexts, customerZone } from '@crm/shared';
 import { pool } from '../src/db/pool.ts';
 import { renderDocumentPdf } from '../src/lib/documentPdf.ts';
 import { pdfUnicodeString } from '../src/lib/pdfFonts.ts';
@@ -25,11 +25,22 @@ describe('customer language (English, Khmer, both)', () => {
     expect(ct('km', 'page', { n: 2, total: 3 })).toBe('ទំព័រ 2 នៃ 3');
     expect(customerDate('en', '2026-11-19')).toBe('Nov 19, 2026');
     expect(customerDate('km', '2026-11-19')).toBe('19 វិច្ឆិកា 2026');
+    expect([customerZone('en', 'Asia/Phnom_Penh'), customerZone('km', 'Asia/Phnom_Penh'), customerZone('km', 'Asia/Ho_Chi_Minh'), customerZone('en', 'UTC')]).toEqual(['Phnom Penh', 'នៅភ្នំពេញ', 'Ho Chi Minh', 'UTC']);
     // Every key has a Khmer text, none left in English by mistake (other than shared names).
     const en = customerTexts('en');
     const km = customerTexts('km');
     expect(Object.keys(km).sort()).toEqual(Object.keys(en).sort());
     for (const k of Object.keys(en) as (keyof typeof en)[]) if (!['downloadPdf', 'payWithKhqr'].includes(k)) expect(km[k], k).not.toBe(en[k]);
+  });
+
+  it('addresses a person at a company in the customer’s language', async () => {
+    const { c } = await signup();
+    const company = (await c.post('/companies', { name: 'Umbrella Foods' })).body;
+    const contact = (await c.post('/contacts', { firstName: 'Dara', lastName: 'Sok', language: 'km' })).body;
+    const deal = (await c.post('/deals', { title: 'Rooms', companyId: company.id, contactIds: [contact.id] })).body;
+    expect((await c.post(`/deals/${deal.id}/documents`, { kind: 'quote' })).body.billToDetails).toBe('ជូនចំពោះ៖ Dara Sok');
+    await c.patch(`/contacts/${contact.id}`, { language: 'en' });
+    expect((await c.post(`/deals/${deal.id}/documents`, { kind: 'quote' })).body.billToDetails).toBe('Attn: Dara Sok');
   });
 
   it('PDF labels follow the language', () => {
