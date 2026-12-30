@@ -123,7 +123,7 @@ export function useForm<T extends Record<string, unknown>>(initial: T, rules?: (
     if (!refused || !root.current) return;
     const box = [...root.current.querySelectorAll<HTMLElement>('[data-field]')].find((b) => Object.keys(errors).some((k) => isUnder(k, b.dataset.field!)));
     const wrong = '[aria-invalid="true"]';
-    (box?.querySelector<HTMLElement>(wrong) ?? box?.querySelector<HTMLElement>('input, select, textarea, button') ?? root.current.querySelector<HTMLElement>(wrong))?.focus();
+    (box?.querySelector<HTMLElement>(wrong) ?? box?.querySelector<HTMLElement>('input, select, textarea, button, [tabindex]') ?? root.current.querySelector<HTMLElement>(wrong))?.focus();
   }, [refused]); // eslint-disable-line react-hooks/exhaustive-deps -- only when refused, not while the errors go away
   /** The error of a field that stands for several paths ("emailTo" for "emailTo.1"). */
   const errorOf = (path: string): string | undefined => errors[path] ?? Object.entries(errors).find(([k]) => isUnder(k, path))?.[1];

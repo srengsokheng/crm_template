@@ -61,6 +61,11 @@ describe('online booking', () => {
     expect((await pub('GET', `/book/${p.slug}`)).body.days[1].slots).not.toContain(busySlot);
 
     expect((await pub('POST', `/book/${p.slug}`, { start: slot, name: 'Dara Sok', email: 'bad' })).status).toBe(400);
+    for (const phone of ['abc', '12', '---------']) {
+      const r = await pub('POST', `/book/${p.slug}`, { start: slot, name: 'Dara Sok', email: 'dara@example.test', phone });
+      expect(r.status, phone).toBe(400);
+      expect(r.body.error.fields).toEqual({ phone: 'Invalid phone number' });
+    }
     const before = (await pool.query(`SELECT coalesce(max(id), 0) AS id FROM jobs`)).rows[0].id;
     const b = await pub('POST', `/book/${p.slug}`, { start: slot, name: 'Dara Sok', email: 'Dara@Example-Customer.test', phone: '+855 12 345 678', note: 'Interested in the X2 arm' });
     expect(b.status, JSON.stringify(b.body)).toBe(201);

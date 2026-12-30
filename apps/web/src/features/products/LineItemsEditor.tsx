@@ -1,36 +1,47 @@
-import { useEffect, useState } from 'react';
-import { calcLine, calcTotals } from '@crm/shared';
+import { useEffect, useId, useState, type FocusEvent } from 'react';
+import { toast } from 'sonner';
+import { calcLine, calcTotals, lineItemsSchema } from '@crm/shared';
 import { Package, Plus, Trash2 } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api.ts';
 import { money } from '../../lib/format.ts';
 import type { LineItem } from '../../lib/types.ts';
-import { Button, Card, IconButton, Input, Select } from '../../components/ui/primitives.tsx';
+import { Button, Card, Field, IconButton, Input, Select } from '../../components/ui/primitives.tsx';
 import { EntityPicker } from '../../components/ui/EntityPicker.tsx';
+import { check, useForm } from '../records/form.tsx';
 
 const blank = (): LineItem => ({ productId: null, name: '', unitPrice: '0', quantity: 1, unit: 'pcs', discountType: null, discountValue: null, taxRate: null, taxIncluded: false });
+/** Nothing was filled in: left out when saving. A row with a price but no name is a mistake, not nothing. */
+const isBlank = (r: LineItem) => JSON.stringify({ ...blank(), ...r, name: r.name.trim() }) === JSON.stringify(blank());
+/** As people write it: 3, not the 3.000 of the database. */
+const tidy = (r: LineItem): LineItem => ({ ...r, quantity: Number(r.quantity), discountValue: r.discountType ? Number(r.discountValue) : null, taxRate: r.taxRate === null ? null : Number(r.taxRate) });
+/** What a cell adds to the totals while it is typed: half a number, or none, counts as 0. */
+const num = (v: string | number | null) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
 
 /** Editable product rows with live totals; the server recomputes and stores the authoritative values. */
 export function LineItemsEditor({ items, currency, canEdit, onSave, amountMode, title = 'Products' }: {
   items: LineItem[]; currency: string; canEdit: boolean; onSave: (items: LineItem[]) => Promise<void>; amountMode?: string; title?: string;
 }) {
-  const [rows, setRows] = useState<LineItem[]>(items);
+  const f = useForm({ items }, (v) => check(lineItemsSchema, { items: itemsPayload(v.items) }));
+  const { setValues, setErrors } = f, rows = f.values.items;
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { if (!editing) setRows(items); }, [items, editing]);
-  const norm = (r: LineItem) => ({ unitPrice: r.unitPrice || 0, quantity: r.quantity || 0, discountType: r.discountType, discountValue: r.discountValue, taxRate: r.taxRate, taxIncluded: r.taxIncluded });
+  const id = useId();
+  useEffect(() => { if (!editing) setValues({ items: items.map(tidy) }); }, [items, editing, setValues]);
+  const norm = (r: LineItem) => ({ unitPrice: num(r.unitPrice), quantity: num(r.quantity), discountType: r.discountType, discountValue: num(r.discountValue), taxRate: num(r.taxRate), taxIncluded: r.taxIncluded });
   const totals = calcTotals(rows.map(norm));
-  const update = (i: number, patch: Partial<LineItem>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  /** Typing replaces the number that is there. */
+  const all = { onFocus: (e: FocusEvent<HTMLInputElement>) => e.target.select() };
+  const update = (i: number, patch: Partial<LineItem>) => f.set('items', rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const stop = () => { setEditing(false); setErrors({}); };
   const save = async () => {
-    setSaving(true); setError(null);
-    try {
-      await onSave(rows.filter((r) => r.name.trim()).map((r) => ({ ...r, discountValue: r.discountType ? Number(r.discountValue || 0) : null })));
-      setEditing(false);
-    } catch (e) { setError(errorMessage(e)); } finally { setSaving(false); }
+    const kept = rows.filter((r) => !isBlank(r));
+    setSaving(true); setValues({ items: kept }); setErrors({});
+    try { await onSave(kept); stop(); }
+    catch (e) { if (!f.fromError(e)) toast.error(errorMessage(e)); } finally { setSaving(false); }
   };
   return (
     <Card title={`${title} (${items.length})`} padded={false}
-      actions={canEdit && !editing && <Button size="sm" variant="ghost" icon={<Plus className="size-3.5" />} onClick={() => { setEditing(true); if (!rows.length) setRows([blank()]); }}>{items.length ? 'Edit' : 'Add'}</Button>}>
+      actions={canEdit && !editing && <Button size="sm" variant="ghost" icon={<Plus className="size-3.5" />} onClick={() => { setEditing(true); if (!rows.length) setValues({ items: [blank()] }); }}>{items.length ? 'Edit' : 'Add'}</Button>}>
       {!editing ? (
         items.length ? (
           <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={title}>
@@ -53,39 +64,38 @@ export function LineItemsEditor({ items, currency, canEdit, onSave, amountMode, 
           </div>
         ) : <div className="flex items-center gap-2 px-4 py-4 text-sm text-muted"><Package className="size-4" />No {title.toLowerCase()} added.</div>
       ) : (
-        <div className="space-y-3 p-4">
+        <div {...f.bind} className="@container space-y-3 p-4">
           {rows.map((r, i) => {
-            const line = calcLine(norm(r));
+            const cell = (k: keyof LineItem) => ({ name: `items.${i}.${k}`, htmlFor: `${id}-${i}-${k}`, error: f.errors[`items.${i}.${k}`] });
             return (
-              <div key={i} className="space-y-2 rounded-lg border border-base p-3">
+              <div key={i} role="group" aria-label={`Row ${i + 1}`} className="space-y-3 rounded-lg border border-base p-3">
                 <div className="flex gap-2">
-                  <div className="flex-1">
-                    <EntityPicker entity="products" value={r.name ? { id: r.productId ?? -1, label: r.name } : null}
+                  <Field label="Item" className="min-w-0 flex-1" {...cell('name')}>
+                    <EntityPicker id={`${id}-${i}-name`} entity="products" value={r.name ? { id: r.productId ?? -1, label: r.name } : null}
                       placeholder="Search products or type a name"
                       onChange={(p) => update(i, p ? { productId: p.id, name: p.label, unitPrice: String(p.raw?.unitPrice ?? r.unitPrice), unit: String(p.raw?.unit ?? 'pcs'), taxRate: (p.raw?.taxRate as string) ?? null, taxIncluded: Boolean(p.raw?.taxIncluded) } : { productId: null, name: '' })}
                       onCreate={(text) => update(i, { productId: null, name: text })} />
-                  </div>
-                  <IconButton label="Remove row" onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}><Trash2 className="size-4" /></IconButton>
+                  </Field>
+                  <IconButton label="Remove row" className="mt-6" onClick={() => f.set('items', rows.filter((_, j) => j !== i))}><Trash2 className="size-4" /></IconButton>
                 </div>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                  <label className="text-xs text-muted">Qty<Input type="number" min="0" step="any" value={r.quantity} onChange={(e) => update(i, { quantity: e.target.value })} /></label>
-                  <label className="text-xs text-muted">Unit price<Input inputMode="decimal" value={r.unitPrice} onChange={(e) => update(i, { unitPrice: e.target.value })} /></label>
-                  <label className="text-xs text-muted">Discount
-                    <div className="flex"><Input inputMode="decimal" className="rounded-r-none" value={r.discountValue ?? ''} onChange={(e) => update(i, { discountValue: e.target.value, discountType: r.discountType ?? 'percent' })} />
-                      <Select aria-label="Discount type" className="w-14 rounded-l-none border-l-0 px-1" value={r.discountType ?? 'percent'} onChange={(e) => update(i, { discountType: e.target.value as 'percent' | 'amount' })}><option value="percent">%</option><option value="amount">$</option></Select></div>
-                  </label>
-                  <label className="text-xs text-muted">Tax %<Input inputMode="decimal" value={r.taxRate ?? ''} onChange={(e) => update(i, { taxRate: e.target.value || null })} /></label>
-                  <div className="text-xs text-muted">Line total<div className="flex h-9 items-center justify-end text-sm font-semibold text-[var(--text)] tabular">{money(line.lineTotal, currency)}</div></div>
+                <div className="grid grid-cols-2 items-start gap-3 @xl:grid-cols-[5rem_minmax(0,1fr)_minmax(10.5rem,1.3fr)_4.5rem_minmax(0,0.9fr)]">
+                  <Field label="Qty" {...cell('quantity')}><Input id={`${id}-${i}-quantity`} type="number" min="0" step="any" {...all} value={r.quantity} onChange={(e) => update(i, { quantity: e.target.value })} /></Field>
+                  <Field label="Unit price" {...cell('unitPrice')}><Input id={`${id}-${i}-unitPrice`} inputMode="decimal" {...all} value={r.unitPrice} onChange={(e) => update(i, { unitPrice: e.target.value })} /></Field>
+                  <Field label="Discount" className="col-span-2 @xl:col-span-1" {...cell('discountValue')}>
+                    <div className="flex"><Input id={`${id}-${i}-discountValue`} inputMode="decimal" {...all} className="w-full min-w-0 rounded-r-none" value={r.discountValue ?? ''} onChange={(e) => update(i, { discountValue: e.target.value, discountType: r.discountType ?? 'percent' })} />
+                      <Select aria-label="Discount type" className="w-[4.5rem] shrink-0 rounded-l-none border-l-0 pl-2! pr-1!" value={r.discountType ?? 'percent'} onChange={(e) => update(i, { discountType: e.target.value as 'percent' | 'amount' })}><option value="percent">%</option><option value="amount">{currency}</option></Select></div>
+                  </Field>
+                  <Field label="Tax %" {...cell('taxRate')}><Input id={`${id}-${i}-taxRate`} inputMode="decimal" {...all} value={r.taxRate ?? ''} onChange={(e) => update(i, { taxRate: e.target.value || null })} /></Field>
+                  <div className="space-y-1.5 text-right"><div className="text-[13px] font-medium">Line total</div><div className="flex h-9 items-center justify-end text-sm font-semibold tabular">{money(calcLine(norm(r)).lineTotal, currency)}</div></div>
                 </div>
               </div>
             );
           })}
-          <Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => setRows((rs) => [...rs, blank()])}>Add row</Button>
+          <Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => f.set('items', [...rows, blank()])}>Add row</Button>
           <Totals totals={totals} currency={currency} />
-          {error && <p className="text-sm text-rose-600">{error}</p>}
           <div className="flex justify-end gap-2">
-            <Button onClick={() => { setEditing(false); setRows(items); setError(null); }}>Cancel</Button>
-            <Button variant="primary" loading={saving} onClick={save}>Save products</Button>
+            <Button onClick={stop}>Cancel</Button>
+            <Button variant="primary" loading={saving} onClick={save}>Save {title.toLowerCase()}</Button>
           </div>
         </div>
       )}
@@ -104,7 +114,8 @@ function Totals({ totals, currency }: { totals: ReturnType<typeof calcTotals>; c
   );
 }
 
-export const itemsPayload = (items: LineItem[]) => items.map((r) => ({ productId: r.productId && r.productId > 0 ? r.productId : null, name: r.name, unitPrice: String(r.unitPrice || 0), quantity: Number(r.quantity), unit: r.unit || 'pcs', discountType: r.discountType, discountValue: r.discountValue === null ? null : Number(r.discountValue), taxRate: r.taxRate === null || r.taxRate === '' ? null : Number(r.taxRate), taxIncluded: !!r.taxIncluded }));
+/** The rows as the server takes them; what was typed stays as it is, so the server can refuse what is no number. */
+export const itemsPayload = (items: LineItem[]) => items.map((r) => ({ productId: r.productId && r.productId > 0 ? r.productId : null, name: r.name, unitPrice: String(r.unitPrice || 0), quantity: r.quantity, unit: r.unit || 'pcs', discountType: r.discountType, discountValue: r.discountType ? r.discountValue || 0 : null, taxRate: r.taxRate === '' ? null : r.taxRate, taxIncluded: !!r.taxIncluded }));
 export async function saveLineItems(path: string, items: LineItem[]) {
   await api.put(path, { items: itemsPayload(items) });
 }

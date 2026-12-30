@@ -58,7 +58,7 @@ export const moneySchema = z
   .transform((v) => String(v).trim())
   .refine((v) => /^\d{1,16}(\.\d{1,2})?$/.test(v), 'Enter an amount like 1500 or 1500.50');
 const optMoney = z.union([moneySchema, z.null(), z.literal('').transform(() => null)]).optional();
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { error: (i) => (i.input === '' ? 'Choose a date' : 'Use YYYY-MM-DD') });
 const optDate = z.union([dateSchema, z.null(), z.literal('').transform(() => null)]).optional();
 const currency = z.string().regex(/^[A-Z]{3}$/).optional();
 const visibility = z.enum(['shared', 'private']).optional();
@@ -69,6 +69,10 @@ export const addressSchema = z
     street: optText(200), city: optText(100), region: optText(100), postalCode: optText(20), country: optText(100),
   })
   .nullish();
+
+const PHONE = /^[+()\d\s.-]{5,30}$/;
+/** Numbers typed on a Khmer keyboard (០១២) as 012. */
+const latinDigits = (v: string) => v.replace(/[០-៩]/g, (d) => String(d.charCodeAt(0) - 0x17e0));
 
 export const contactMethodSchema = z.object({
   kind: z.enum(CONTACT_METHOD_KINDS),
@@ -84,7 +88,7 @@ const methods = z
     arr.forEach((m, i) => {
       if (m.kind === 'email' && !z.email().safeParse(m.value).success)
         ctx.addIssue({ code: 'custom', message: 'Invalid email address', path: [i, 'value'] });
-      if (m.kind === 'phone' && !/^[+()\d\s.-]{5,30}$/.test(m.value))
+      if (m.kind === 'phone' && !PHONE.test(m.value))
         ctx.addIssue({ code: 'custom', message: 'Invalid phone number', path: [i, 'value'] });
     });
   })
@@ -226,13 +230,13 @@ export const lineItemSchema = z.object({
   productId: optId,
   name: trimmed(200).min(1, 'Required'),
   unitPrice: moneySchema,
-  quantity: z.coerce.number().positive('Must be > 0').max(1e9),
+  quantity: z.coerce.number().positive('Must be more than 0').max(1e9),
   unit: trimmed(20).default('pcs'),
   discountType: z.enum(['percent', 'amount']).nullish(),
   discountValue: z.coerce.number().min(0).nullish(),
   taxRate: percent.nullish(),
   taxIncluded: z.boolean().optional(),
-});
+}).refine((r) => r.discountType !== 'percent' || !(Number(r.discountValue) > 100), { message: PERCENT, path: ['discountValue'], when: () => true });
 export const lineItemsSchema = z.object({ items: z.array(lineItemSchema).max(200) });
 
 // ───────── Activities & notes ─────────
@@ -500,7 +504,8 @@ export const khqrSettingsSchema = z.object({
   acquiringBank: khqrText(32).default(''),
   /** Days a QR on an invoice stays valid (banks refuse expired ones; a new one is made each time it's shown). */
   validDays: z.coerce.number().int().min(1).max(90).default(14),
-}).refine((k) => !k.enabled || (k.accountId && k.merchantName), { message: 'Enter the Bakong account ID and the name banks show', path: ['accountId'] });
+}).refine((k) => !k.enabled || k.accountId, { message: 'Enter the Bakong account ID', path: ['accountId'] })
+  .refine((k) => !k.enabled || k.merchantName, { message: 'Enter the name banks show', path: ['merchantName'] });
 export type KhqrSettings = z.infer<typeof khqrSettingsSchema>;
 
 /**
@@ -666,8 +671,8 @@ export const bookingTeamCancelSchema = z.object({ reason: z.string().trim().max(
 export const bookingCreateSchema = z.object({
   start: z.iso.datetime({ offset: true }),
   name: trimmed(120).min(1, 'Required'),
-  email: z.email('Use a valid email address').max(200),
-  phone: z.string().trim().max(40).default(''),
+  email: z.string().trim().max(200).pipe(z.email('Use a valid email address')),
+  phone: z.string().trim().max(40).transform(latinDigits).refine((v) => !v || (PHONE.test(v) && v.replace(/\D/g, '').length >= 6), 'Invalid phone number').default(''),
   note: z.string().trim().max(2000).default(''),
 });
 

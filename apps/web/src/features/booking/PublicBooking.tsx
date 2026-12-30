@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarCheck, Clock, MapPin, Video } from 'lucide-react';
-import { ct, customerDate, customerWeekday, dateIn, timeIn, type CustomerLanguage, type TextKey } from '@crm/shared';
+import { bookingCreateSchema, ct, customerDate, customerWeekday, customerZone, dateIn, timeIn, type CustomerLanguage, type TextKey } from '@crm/shared';
 import { cn } from '../../lib/cn.ts';
-import { Button, EmptyState, Field, Input, Skeleton, Spinner, Textarea } from '../../components/ui/primitives.tsx';
+import { Button, EmptyState, Field, Input, Skeleton, Textarea } from '../../components/ui/primitives.tsx';
 import { Dialog } from '../../components/ui/overlays.tsx';
 import { publicError } from '../../lib/api.ts';
 import { PublicProblem } from '../../components/PublicProblem.tsx';
 import { PageTitle } from '../../components/ui/PageTitle.tsx';
+import { check, useForm } from '../records/form.tsx';
 
 interface PageInfo {
   title: string; description: string; durationMinutes: number; host: string; company: string; video: boolean; location: string;
@@ -51,7 +52,7 @@ function SlotPicker({ days, lang, tz, problem, onPick }: { days: SlotDay[]; lang
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-5" aria-label={t('bookPickTime')}>
           {selectedDay.slots.map((s) => <Button key={s} onClick={() => onPick(s)} className="justify-center tabular-nums">{timeIn(s, tz)}</Button>)}
         </div>
-        <p className="mt-2 text-xs text-muted">{t('bookTz', { tz: tz.replace(/_/g, ' ') })}</p>
+        <p className="mt-2 text-xs text-muted">{t('bookTz', { tz: customerZone(lang, tz) })}</p>
       </div>
     </div>
   );
@@ -65,6 +66,14 @@ function Shell({ lang, children }: { lang?: CustomerLanguage; children: React.Re
   );
 }
 
+const details = bookingCreateSchema.omit({ start: true });
+type Details = { name: string; email: string; phone: string; note: string };
+/** What is wrong with the details, in the customer's language. */
+function inWords(lang: CustomerLanguage, v: Details, wrong: Record<string, string>) {
+  const say: Record<string, TextKey> = { name: 'needName', email: v.email.trim() ? 'badEmail' : 'needEmail', phone: 'badPhone' };
+  return Object.fromEntries(Object.entries(wrong).map(([k, message]) => [k, say[k] ? ct(lang, say[k]) : message]));
+}
+
 /** /book/:slug — the customer picks a day and a time, enters their details, and is booked. */
 export function PublicBookingPage() {
   const slug = useParams().slug ?? '';
@@ -74,8 +83,9 @@ export function PublicBookingPage() {
     return (await r.json()) as PageInfo;
   } });
   const [slot, setSlot] = useState<string | null>(null);
-  const [form, setForm] = useState({ name: '', email: '', phone: '', note: '' });
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const lang = info.data?.lang ?? 'en';
+  const f = useForm<Details>({ name: '', email: '', phone: '', note: '' }, (v) => inWords(lang, v, check(details, v)));
+  const { values: form, errors } = f;
   const [state, setState] = useState<'pick' | 'busy' | 'done'>('pick');
   const [problem, setProblem] = useState('');
 
@@ -85,14 +95,14 @@ export function PublicBookingPage() {
   const t = (k: TextKey, vars?: Record<string, string | number>) => ct(p.lang, k, vars);
   const book = async () => {
     if (!slot) return;
-    setState('busy'); setErrors({}); setProblem('');
+    setState('busy'); f.setErrors({}); setProblem('');
     try {
       const r = await fetch(`/api/v1/public/book/${encodeURIComponent(slug)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ start: slot, ...form }) });
       const data = await r.json().catch(() => null);
       if (r.status === 409) { setProblem(t('bookTaken')); setSlot(null); await info.refetch(); setState('pick'); return; }
       if (!r.ok) {
-        if (data?.error?.fields) setErrors(Object.fromEntries(Object.entries(data.error.fields as Record<string, string>).map(([k, v]) => [k, k === 'email' ? t('bookEmail') : v])));
-        setProblem(r.status === 400 ? '' : (data?.error?.message ?? t('somethingWrong')));
+        const said = r.status === 400 && data?.error?.fields && f.refuse(inWords(lang, form, data.error.fields));
+        if (!said) setProblem(data?.error?.message ?? t('somethingWrong'));
         setState('pick'); return;
       }
       setState('done');
@@ -133,7 +143,7 @@ export function PublicBookingPage() {
       {!p.days.length ? <EmptyState title={t('bookNoSlots', { n: p.daysAhead })} /> : !slot ? (
         <SlotPicker days={p.days} lang={p.lang} tz={p.tz} problem={problem} onPick={(iso) => { setSlot(iso); setProblem(''); }} />
       ) : (
-        <form className="space-y-3 p-5 sm:p-6" onSubmit={(e) => { e.preventDefault(); void book(); }}>
+        <form {...f.bind} noValidate className="space-y-3 p-5 sm:p-6" onSubmit={(e) => { e.preventDefault(); if (state !== 'busy') void book(); }}>
           <p className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-[var(--surface-2)] px-3 py-2 text-sm">
             <span className="font-medium">{when(p.lang, slot, p.tz)}</span>
             <Button size="sm" variant="ghost" onClick={() => setSlot(null)}>{t('bookBack')}</Button>
@@ -141,13 +151,13 @@ export function PublicBookingPage() {
           {problem && <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:bg-rose-500/10 dark:text-rose-300" role="alert">{problem}</p>}
           <h2 className="text-sm font-semibold">{t('bookYourDetails')}</h2>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={t('bookName')} htmlFor="bk-name" required error={errors.name}><Input id="bk-name" autoComplete="name" maxLength={120} required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
-            <Field label={t('bookEmail')} htmlFor="bk-email" required error={errors.email}><Input id="bk-email" type="email" autoComplete="email" maxLength={200} required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
-            <Field label={t('bookPhone')} htmlFor="bk-phone" error={errors.phone}><Input id="bk-phone" type="tel" autoComplete="tel" maxLength={40} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
+            <Field label={t('bookName')} htmlFor="bk-name" required name="name" error={errors.name}><Input id="bk-name" autoComplete="name" maxLength={120} required value={form.name} onChange={(e) => f.set('name', e.target.value)} /></Field>
+            <Field label={t('bookEmail')} htmlFor="bk-email" required name="email" error={errors.email}><Input id="bk-email" type="email" autoComplete="email" maxLength={200} required value={form.email} onChange={(e) => f.set('email', e.target.value)} /></Field>
+            <Field label={t('bookPhone')} htmlFor="bk-phone" name="phone" error={errors.phone}><Input id="bk-phone" type="tel" autoComplete="tel" maxLength={40} value={form.phone} onChange={(e) => f.set('phone', e.target.value)} /></Field>
           </div>
-          <Field label={t('bookNote')} htmlFor="bk-note" error={errors.note}><Textarea id="bk-note" rows={3} maxLength={2000} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} /></Field>
+          <Field label={t('bookNote')} htmlFor="bk-note" name="note" error={errors.note}><Textarea id="bk-note" rows={3} maxLength={2000} value={form.note} onChange={(e) => f.set('note', e.target.value)} /></Field>
           <div className="flex justify-end">
-            <Button type="submit" variant="primary" disabled={state === 'busy'} icon={state === 'busy' ? <Spinner className="size-4 text-white" /> : undefined}>{t('bookConfirm', { when: timeIn(slot, p.tz) })}</Button>
+            <Button type="submit" variant="primary" loading={state === 'busy'}>{t('bookConfirm', { when: timeIn(slot, p.tz) })}</Button>
           </div>
         </form>
       )}
