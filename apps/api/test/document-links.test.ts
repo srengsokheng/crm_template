@@ -33,7 +33,8 @@ describe('customer links for quotes and invoices', () => {
     const v = await pub(t);
     expect(v.status).toBe(200);
     expect(v.body).toMatchObject({ kind: 'quote', number: d.number, status: 'sent', total: '2501.00', canRespond: true, expired: false, response: null, khqr: null });
-    expect(v.body.items).toEqual([expect.objectContaining({ name: 'Robot arm X2', quantity: '2.000' })]);
+    expect(v.body.items).toEqual([expect.objectContaining({ name: 'Robot arm X2', quantity: 2, unitPrice: '1250.50', amount: '2501.00' })]);
+    expect(v.body.sums).toEqual([{ key: 'subtotal', amount: '2501.00' }, { key: 'total', amount: '2501.00' }]);
     expect(JSON.stringify(v.body)).not.toMatch(/workspace_id|dealId|deal_id|createdBy/);
     await pub(t); // a second view doesn't notify again
     const notes = (await pool.query(`SELECT title FROM notifications WHERE user_id = $1 AND kind = 'document'`, [me.user.id])).rows;

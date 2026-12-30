@@ -28,7 +28,7 @@ describe('multi-currency reporting', () => {
     const board = (await c.get('/deals/board')).body;
     expect(board.stats.reduce((a: number, s: any) => a + Number(s.sum), 0)).toBe(3100);
     const byStage = (await c.get('/reports/deals-by-stage?preset=year')).body;
-    expect(Number(byStage.totals.amount)).toBe(3100);
+    expect(Number(byStage.totals.openAmount)).toBe(3100);
   });
 
   it('uses the rate valid at the time: today for open deals, the close date for won deals', async () => {
