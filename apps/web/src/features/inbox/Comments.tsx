@@ -7,6 +7,7 @@ import { dateTime, relative } from '../../lib/format.ts';
 import { useMe, useMediaQuery } from '../../lib/hooks.ts';
 import { Button, IconButton, Select, Textarea } from '../../components/ui/primitives.tsx';
 import { DeleteButton } from '../../components/ui/overlays.tsx';
+import { NO_COMMENT, rest, useDraft } from './drafts.ts';
 
 /** A comment between colleagues inside a conversation; the customer never sees it. */
 export interface ThreadComment { comment: true; id: number; body: string; authorName: string | null; notifiedNames: string[]; createdAt: string; canDelete: boolean }
@@ -33,11 +34,14 @@ export function CommentBubble({ c, conversationId, onDeleted }: { c: ThreadComme
 
 interface Person { id: number; name: string }
 /** Writes a comment and picks who should look at it. `active`: it is on screen (it stays mounted, to keep its draft). */
+/** The box for a reply or a comment: one line that grows with the text, where the browser can do that. */
+export const CHAT_BOX = 'field-sizing-content max-h-40 min-h-[2.5rem] min-w-0 flex-1 resize-none! short:max-h-20';
+
 export function CommentForm({ conversationId, assignee, active, onSent }: { conversationId: number; assignee: Person | null; active: boolean; onSent: () => void }) {
   const { data: me } = useMe();
-  const wide = useMediaQuery('(min-width: 768px)');
-  const [body, setBody] = useState('');
-  const [asked, setAsked] = useState<Person[]>([]);
+  const wide = useMediaQuery('(min-width: 1200px)');
+  const [{ body, asked }, setDraft] = useDraft(conversationId, 'comment', NO_COMMENT);
+  const setAsked = (change: (l: Person[]) => Person[]) => setDraft((d) => ({ asked: change(d.asked) }));
   const [saving, setSaving] = useState(false);
   const people = useQuery({ queryKey: ['conversation-colleagues', conversationId, assignee?.id ?? null], enabled: active, queryFn: () => api.get<{ data: Person[] }>(`/inbox/conversations/${conversationId}/colleagues`) });
   const left = (people.data?.data ?? []).filter((p) => !asked.some((a) => a.id === p.id));
@@ -45,16 +49,16 @@ export function CommentForm({ conversationId, assignee, active, onSent }: { conv
     e?.preventDefault();
     if (!body.trim() || saving) return;
     setSaving(true);
-    try { await api.post(`/inbox/conversations/${conversationId}/comments`, { body: body.trim(), notify: asked.map((a) => a.id) }); setBody(''); setAsked([]); onSent(); }
+    try { await api.post(`/inbox/conversations/${conversationId}/comments`, { body: body.trim(), notify: asked.map((a) => a.id) }); setDraft((now) => ({ body: rest(now.body, body.trim()), asked: [] })); onSent(); }
     catch (err) { toast.error(errorMessage(err)); }
     finally { setSaving(false); }
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save(); } };
   return (
-    <form onSubmit={save} className="space-y-2 p-3">
+    <form onSubmit={save} className="space-y-2 p-3 short:py-1.5">
       <div className="flex items-end gap-2">
-        <Textarea aria-label="Comment for your team" rows={2} maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} onKeyDown={onKey}
-          placeholder={wide ? 'Write to your team… (Enter to add, Shift+Enter for a new line)' : 'Write to your team…'} className="min-h-[2.75rem] min-w-0 flex-1 resize-none" />
+        <Textarea aria-label="Comment for your team" rows={2} maxLength={4000} value={body} onChange={(e) => { const text = e.target.value; setDraft(() => ({ body: text })); }} onKeyDown={onKey}
+          placeholder={wide ? 'Write to your team… (Enter to add, Shift+Enter for a new line)' : 'Write to your team…'} className={CHAT_BOX} />
         <Button type="submit" variant="primary" disabled={!body.trim() || saving}>Add comment</Button>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs">

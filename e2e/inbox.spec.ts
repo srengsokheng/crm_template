@@ -46,6 +46,7 @@ test('website chat: a visitor writes from another site, the team replies from th
 
   // Create a contact from the chat, then close the conversation.
   await page.getByRole('button', { name: 'Create contact' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Create contact' }).click(); // with what the chat knows
   await expect(page.getByRole('region', { name: 'Conversation' }).getByRole('link', { name: 'Grace', exact: true })).toHaveAttribute('href', /\/contacts\/\d+/);
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.getByText('Conversation closed')).toBeVisible();

@@ -61,6 +61,7 @@ into `main`.
 | ~~P1~~ | ~~**Figures that agree**~~ — done: the same sums on screen, on the customer's page and in the PDF, always adding up; open, won and lost money are separate in reports; money actions ask first |
 | ~~P1~~ | ~~**Who changed which setting**~~ — done: the audit log has settings, roles, users and channels too, and every entry says the old and the new value; see “Audit log” in `docs/HANDOFF.md` |
 | ~~P1~~ | ~~**Everyday use on phone and keyboard**~~ — done: My day first, Call / Chat / Email on a record, messages at the top, words in the tablet menu; windows open on their first field and give the keyboard back, pages start at the top |
+| ~~P1~~ | ~~**Customers who wait for an answer**~~ — done: “Waiting” in the Inbox (longest first), on Home and on the contact; stays until somebody answers or says that no answer is needed; unsent replies are kept per chat; search finds closed chats; deal, task and contact from a chat |
 
 ## How to verify UI work
 

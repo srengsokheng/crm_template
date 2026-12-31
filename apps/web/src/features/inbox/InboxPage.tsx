@@ -1,21 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { AlertCircle, ArrowLeft, Camera, Clock, FileText, Globe, Inbox, Link2, Lock, MessageCircle, Paperclip, Phone, Video, RotateCcw, Search, Send, UserPlus, Users, X } from 'lucide-react';
+import { AlertCircle, Camera, Clock, FileText, Globe, Inbox, Lock, MessageCircle, Paperclip, Phone, RotateCcw, Search, Send, Users, X } from 'lucide-react';
 import { api, ApiError, errorMessage } from '../../lib/api.ts';
 import { fileSize } from '../records/Attachments.tsx';
 import { cn } from '../../lib/cn.ts';
-import { clockTime, dateTime, relative } from '../../lib/format.ts';
-import { useCan, useDebounced, useMe, useMediaQuery, useMeta } from '../../lib/hooks.ts';
+import { clockTime, dateTime, relative, waited } from '../../lib/format.ts';
+import { useDebounced, useMe, useMediaQuery } from '../../lib/hooks.ts';
 import { Avatar, Badge, Button, EmptyState, ErrorState, IconButton, Input, Segmented, Select, Spinner, Textarea } from '../../components/ui/primitives.tsx';
 import { Dialog } from '../../components/ui/overlays.tsx';
 import { usePollInterval, useTyping } from './live.ts';
-import { CommentBubble, CommentForm, type ThreadComment } from './Comments.tsx';
+import { CHAT_BOX, CommentBubble, CommentForm, type ThreadComment } from './Comments.tsx';
 import { TemplateDialog } from './TemplateDialog.tsx';
-import { startCall } from '../calls/CallPages.tsx';
 import { FeedList, useFeed } from '../../components/ui/FeedList.tsx';
 import { SavedRepliesMenu } from './SavedReplies.tsx';
+import { ChatHeader } from './ChatHeader.tsx';
+import { draftOf, NO_REPLY, rest, useDraft } from './drafts.ts';
 import { EntityPicker, type PickerItem } from '../../components/ui/EntityPicker.tsx';
 
 import type { ChannelKind } from '@crm/shared';
@@ -23,7 +24,7 @@ import { CHANNEL_LABELS, isMetaKind } from '@crm/shared';
 import { PageTitle } from '../../components/ui/PageTitle.tsx';
 interface ConversationItem {
   id: number; channelKind: ChannelKind; channelName: string; kind: 'direct' | 'group'; title: string; status: 'open' | 'closed';
-  unread: number; lastMessageAt: string; lastMessagePreview: string; lastDirection: 'in' | 'out';
+  unread: number; lastMessageAt: string; lastMessagePreview: string; lastDirection: 'in' | 'out'; /** Since when the customer waits for an answer. */ waitingSince: string | null;
   assigneeId: number | null; assigneeName: string | null; contactId: number | null; contactName: string | null; leadId: number | null; leadTitle: string | null;
 }
 interface MessageFile { id: number; fileName: string; contentType: string; sizeBytes: number | null; status: 'pending' | 'stored' | 'too_large' | 'blocked' | 'failed' }
@@ -32,7 +33,7 @@ export interface Message { id: number; direction: 'in' | 'out'; senderName: stri
 type ThreadItem = (Message & { comment?: undefined }) | ThreadComment;
 const keyOf = (m: ThreadItem) => `${m.comment ? 'c' : 'm'}${m.id}`;
 const PREVIEW_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
-interface ConversationDetail extends ConversationItem {
+export interface ConversationDetail extends ConversationItem {
   channelStatus: string; botUsername: string | null; profile: { name?: string; username?: string; email?: string; phone?: string };
   canEdit: boolean; canReply: boolean; hasNotice: boolean; messages: ThreadItem[]; hasOlder: boolean;
 }
@@ -83,14 +84,24 @@ export function InboxPage() {
   );
 }
 
+const NONE = {
+  open: ['No open conversations', 'New messages from customers will show up here.'],
+  waiting: ['Nobody is waiting', 'Chats stay here until someone answers, whoever waits longest first.'],
+  closed: ['No closed conversations', undefined],
+} as const;
+
 function ConversationList({ activeId }: { activeId: number | null }) {
-  const [status, setStatus] = useState<'open' | 'closed'>('open');
+  const [params] = useSearchParams();
+  const [status, setStatus] = useState<'open' | 'waiting' | 'closed'>(params.get('show') === 'waiting' ? 'waiting' : 'open');
   const [assignee, setAssignee] = useState<'all' | 'me' | 'unassigned'>('all');
   const [q, setQ] = useState('');
   const term = useDebounced(q.trim(), 300);
   const listPoll = usePollInterval(5000);
   const { data: me } = useMe();
-  const list = useFeed<ConversationItem>(['inbox', 'list'], '/inbox/conversations', { status, assignee, q: term || undefined }, { refetchInterval: listPoll });
+  const qc = useQueryClient();
+  const { data: counts } = useQuery<{ waiting: number }>({ queryKey: ['inbox-summary'], queryFn: () => api.get('/inbox/summary') });
+  // Somebody who looks for a customer doesn't know whether that chat was closed.
+  const list = useFeed<ConversationItem>(['inbox', 'list'], '/inbox/conversations', { status: term ? 'all' : status, assignee, q: term || undefined }, { refetchInterval: listPoll });
   const channels = useQuery({ queryKey: ['channels'], enabled: !!me?.role.isAdmin, queryFn: () => api.get<{ data: unknown[] }>('/channels') });
   const noChannels = !!me?.role.isAdmin && !!channels.data && channels.data.data.length === 0;
   return (
@@ -98,7 +109,8 @@ function ConversationList({ activeId }: { activeId: number | null }) {
       <div className="space-y-2 border-b border-base p-3">
         <div className="flex items-center justify-between gap-2">
           <h1 className="text-lg font-semibold">Inbox</h1>
-          <Segmented size="sm" value={status} onChange={setStatus} options={[{ value: 'open', label: 'Open' }, { value: 'closed', label: 'Closed' }]} />
+          {term ? <span className="flex h-8 items-center text-xs text-muted">Open and closed</span> : <Segmented size="sm" value={status} onChange={setStatus}
+            options={[{ value: 'open', label: 'Open' }, { value: 'waiting', label: counts?.waiting ? `Waiting ${counts.waiting}` : 'Waiting' }, { value: 'closed', label: 'Closed' }]} />}
         </div>
         <div className="flex gap-2">
           <div className="relative min-w-0 flex-1">
@@ -114,12 +126,15 @@ function ConversationList({ activeId }: { activeId: number | null }) {
         <FeedList feed={list} skeletonRows={4} label="Conversations list"
           empty={noChannels
             ? { icon: <Inbox className="size-5" />, title: 'No channels connected', description: 'Connect your website chat or a Telegram bot, and customer messages will appear here.', action: <Link to="/settings/channels"><Button size="sm" variant="primary">Connect a channel</Button></Link> }
-            : { icon: <Inbox className="size-5" />, title: term ? 'No matching conversations' : status === 'open' ? 'No open conversations' : 'No closed conversations', description: term ? 'Try another name or word.' : status === 'open' ? 'New messages from customers will show up here.' : undefined }}>
-          {(items) => items.map((c) => (
+            : { icon: <Inbox className="size-5" />, title: term ? 'No matching conversations' : NONE[status][0], description: term ? 'Try another name or word.' : NONE[status][1] }}>
+          {(items) => items.map((c) => {
+            const draft = c.id !== activeId && draftOf(qc, c.id);
+            const about = [c.status === 'closed' && status !== 'closed' && 'Closed', c.assigneeName && `→ ${c.assigneeName}`, c.contactName].filter(Boolean).join(' · ');
+            return (
               <li key={c.id}>
                 <Link to={`/inbox/${c.id}`} aria-current={c.id === activeId ? 'page' : undefined}
                   className={cn('flex gap-3 px-3 py-3 hover:bg-[var(--surface-2)]', c.id === activeId && 'bg-brand-50 dark:bg-brand-600/15')}>
-                  <span className="relative shrink-0">
+                  <span className="relative shrink-0 self-start">
                     {c.kind === 'group' ? <span className="grid size-9 place-items-center rounded-full bg-[var(--surface-2)] text-muted"><Users className="size-4" /></span> : <Avatar name={c.title} />}
                     <span className="absolute -bottom-0.5 -right-0.5 grid size-4 place-items-center rounded-full border border-base surface text-muted"><ChannelIcon kind={c.channelKind} className="size-2.5" /></span>
                   </span>
@@ -129,16 +144,20 @@ function ConversationList({ activeId }: { activeId: number | null }) {
                       <span className="shrink-0 text-[11px] text-muted">{relative(c.lastMessageAt)}</span>
                     </span>
                     <span className="flex items-center justify-between gap-2">
-                      <span className={cn('truncate text-xs', c.unread ? 'text-[var(--text)]' : 'text-muted')}>{c.lastDirection === 'out' && 'You: '}{c.lastMessagePreview}</span>
+                      <span className={cn('truncate text-xs', c.unread ? 'text-[var(--text)]' : 'text-muted')}>{draft ? <><span className="font-medium text-amber-800 dark:text-amber-300">Draft: </span>{draft}</> : <>{c.lastDirection === 'out' && 'You: '}{c.lastMessagePreview}</>}</span>
                       {c.unread > 0 && <span className="shrink-0 rounded-full bg-brand-600 px-1.5 text-[11px] font-semibold text-white" aria-label={`${c.unread} unread`}>{c.unread}</span>}
                     </span>
-                    {(c.assigneeName || c.contactName) && (
-                      <span className="mt-0.5 block truncate text-[11px] text-muted">{[c.assigneeName && `→ ${c.assigneeName}`, c.contactName].filter(Boolean).join(' · ')}</span>
+                    {(c.waitingSince || about) && (
+                      <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted">
+                        {c.waitingSince && <span className="flex shrink-0 items-center gap-1 font-medium text-amber-800 dark:text-amber-300"><Clock className="size-3" aria-hidden="true" />Waiting {waited(c.waitingSince)}</span>}
+                        <span className="truncate">{about}</span>
+                      </span>
                     )}
                   </span>
                 </Link>
               </li>
-          ))}
+            );
+          })}
         </FeedList>
       </div>
     </>
@@ -147,9 +166,6 @@ function ConversationList({ activeId }: { activeId: number | null }) {
 
 function Thread({ id }: { id: number }) {
   const qc = useQueryClient();
-  const nav = useNavigate();
-  const can = useCan();
-  const meta = useMeta();
   const threadPoll = usePollInterval(4000);
   const conv = useQuery({ queryKey: ['conversation', id], refetchInterval: threadPoll, queryFn: () => api.get<ConversationDetail>(`/inbox/conversations/${id}`) });
   const d = conv.data;
@@ -205,71 +221,20 @@ function Thread({ id }: { id: number }) {
       api.post(`/inbox/conversations/${id}/read`, {}).then(() => { qc.invalidateQueries({ queryKey: ['inbox'] }); qc.invalidateQueries({ queryKey: ['inbox-summary'] }); qc.invalidateQueries({ queryKey: ['notifications'] }); }, () => {});
     }
   }, [d?.unread, d?.hasNotice, id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [linkOpen, setLinkOpen] = useState(false);
 
-  const refresh = () => { qc.invalidateQueries({ queryKey: ['conversation', id] }); qc.invalidateQueries({ queryKey: ['inbox'] }); };
-  const update = async (body: Record<string, unknown>, ok: string) => {
-    try { await api.patch(`/inbox/conversations/${id}`, body); refresh(); toast.success(ok); } catch (e) { toast.error(errorMessage(e)); }
+  const refresh = () => { for (const queryKey of [['conversation', id], ['inbox'], ['inbox-summary']]) qc.invalidateQueries({ queryKey }); };
+  const update = async (body: Record<string, unknown>, ok?: string, undo?: Record<string, unknown>) => {
+    try {
+      await api.patch(`/inbox/conversations/${id}`, body); refresh();
+      if (ok) toast.success(ok, { action: undo ? { label: 'Undo', onClick: () => update(undo) } : undefined });
+    } catch (e) { toast.error(errorMessage(e)); }
   };
 
   if (conv.isLoading) return <div className="grid flex-1 place-items-center"><Spinner /></div>;
   if (conv.isError || !d) return <div className="flex-1"><ErrorState message={errorMessage(conv.error)} onRetry={() => conv.refetch()} /></div>;
-  const users = (meta.data?.users ?? []).filter((u) => u.status === 'active');
   return (
     <>
-      <header className="flex flex-wrap items-center gap-2 border-b border-base px-3 py-2.5 md:px-4">
-        <PageTitle text={`${d.title} · Inbox`} />
-        <h1 className="sr-only md:hidden">Inbox</h1>
-        <IconButton label="Back to conversations" className="md:hidden" onClick={() => nav('/inbox')}><ArrowLeft className="size-4" /></IconButton>
-        <div className="min-w-[10rem] flex-1">
-          <h2 className="truncate text-[15px] font-semibold">{d.title}</h2>
-          <p className="flex items-center gap-1.5 truncate text-xs text-muted">
-            <ChannelIcon kind={d.channelKind} /><span className="truncate">{d.channelName}</span>
-            {d.kind === 'group' && <Badge>Group</Badge>}
-            {d.profile.username && <span>@{d.profile.username}</span>}
-            {d.profile.email && <span className="truncate">{d.profile.email}</span>}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {d.canEdit ? (
-            <Select aria-label="Assignee" className="h-8 w-40 text-sm" value={d.assigneeId ?? ''}
-              onChange={(e) => update({ assigneeId: e.target.value ? Number(e.target.value) : null }, e.target.value ? 'Assigned' : 'Unassigned')}>
-              <option value="">Unassigned</option>
-              {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-            </Select>
-          ) : d.assigneeName && <span className="text-xs text-muted">Assigned to {d.assigneeName}</span>}
-          {d.canEdit && (d.status === 'open'
-            ? <Button size="sm" onClick={() => update({ status: 'closed' }, 'Conversation closed')}>Close</Button>
-            : <Button size="sm" onClick={() => update({ status: 'open' }, 'Conversation reopened')}>Reopen</Button>)}
-        </div>
-      </header>
-      <div className="flex flex-wrap items-center gap-2 border-b border-base px-3 py-2 text-xs md:px-4">
-        {d.contactId ? (
-          <span className="flex items-center gap-1">Contact: {d.contactName ? <Link className="font-medium text-brand-600 hover:underline dark:text-brand-200" to={`/contacts/${d.contactId}`}>{d.contactName}</Link> : <span className="text-muted">a contact you can’t see</span>}
-            {d.canEdit && <IconButton size="sm" label="Unlink contact" onClick={() => update({ contactId: null }, 'Contact unlinked')}><X className="size-3" /></IconButton>}</span>
-        ) : <span className="text-muted">No contact linked</span>}
-        {d.leadId && (
-          <span className="flex items-center gap-1">· Lead: {d.leadTitle ? <Link className="font-medium text-brand-600 hover:underline dark:text-brand-200" to={`/leads/${d.leadId}`}>{d.leadTitle}</Link> : <span className="text-muted">a lead you can’t see</span>}
-            {d.canEdit && <IconButton size="sm" label="Unlink lead" onClick={() => update({ leadId: null }, 'Lead unlinked')}><X className="size-3" /></IconButton>}</span>
-        )}
-        {d.canEdit && <Button size="sm" variant="ghost" icon={<Link2 className="size-3.5" />} onClick={() => setLinkOpen(true)}>Link…</Button>}
-        {d.canReply && d.kind === 'direct' && (
-          <Button size="sm" variant="ghost" icon={<Video className="size-3.5" />} onClick={async () => {
-            // Start a call and send the customer its link in this conversation, then open the call.
-            try {
-              const c = await startCall({ conversationId: id });
-              await api.post(`/inbox/conversations/${id}/messages`, { body: `Join our video call: ${c.guestUrl}` });
-              nav(`/calls/${c.id}`);
-            } catch (e) { toast.error(errorMessage(e)); }
-          }}>Video call</Button>
-        )}
-        {d.canEdit && !d.contactId && d.kind === 'direct' && can('contact', 'create') && (
-          <Button size="sm" variant="ghost" icon={<UserPlus className="size-3.5" />} onClick={async () => {
-            try { const r = await api.post<{ id: number }>(`/inbox/conversations/${id}/contact`, {}); refresh(); toast.success('Contact created', { action: { label: 'Open', onClick: () => nav(`/contacts/${r.id}`) } }); }
-            catch (e) { toast.error(errorMessage(e)); }
-          }}>Create contact</Button>
-        )}
-      </div>
+      <ChatHeader d={d} refresh={refresh} update={update} />
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-3 py-4 md:px-6" aria-live="polite" role="log" aria-label="Messages" tabIndex={0}
         onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
         {hasOlder && (
@@ -284,12 +249,17 @@ function Thread({ id }: { id: number }) {
               : <Bubble key={keyOf(m)} m={m} group={d.kind === 'group'} conversationId={id} canRetry={d.canReply} onRetried={refresh} />)}
           </ol>
         )}
+        {d.waitingSince && (
+          <p className="mt-3 flex flex-wrap items-center gap-x-2 text-xs text-amber-800 dark:text-amber-300">
+            <Clock className="size-3.5 shrink-0" aria-hidden="true" /><span title={dateTime(d.waitingSince)}>Waiting for an answer: {waited(d.waitingSince)}</span>
+            {d.canEdit && <button type="button" className="py-1 font-medium text-brand-600 hover:underline dark:text-brand-200" onClick={() => update({ waiting: false }, 'Taken off the waiting list', { waiting: true })}>No answer needed</button>}
+          </p>
+        )}
         <div ref={bottom} />
       </div>
       <TypingLine conversationId={id} />
       <ReplyWindowNotice kind={d.channelKind} messages={d.messages} conversationId={id} canReply={d.canReply} customerName={d.profile.name || d.title} onSent={refresh} />
       <Composer conversationId={id} assignee={d.assigneeId ? { id: d.assigneeId, name: d.assigneeName ?? '' } : null} canReply={d.canReply} reason={!d.canEdit ? 'You can read this conversation but your role can’t reply.' : d.channelStatus !== 'active' ? 'This channel is disabled or disconnected, so replies can’t be sent.' : ''} onSent={refresh} customerName={d.profile.name || d.title} />
-      <LinkDialog open={linkOpen} onOpenChange={setLinkOpen} conversationId={id} onLinked={refresh} />
     </>
   );
 }
@@ -365,23 +335,24 @@ function Composer({ conversationId, assignee, canReply, reason, onSent, customer
   const [mode, setMode] = useState<'reply' | 'comment'>('reply');
   const commenting = mode === 'comment' || !canReply;
   return (
-    <div className={cn('border-t border-base', commenting && 'bg-amber-50 text-amber-950 dark:bg-amber-500/10 dark:text-amber-50')}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pt-2 text-xs">
+    <div className={cn('border-t border-base short:flex short:items-end', commenting && 'bg-amber-50 text-amber-950 dark:bg-amber-500/10 dark:text-amber-50')}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pt-2 text-xs short:shrink-0 short:pb-2 short:pr-0">
         {canReply ? <Segmented size="sm" value={mode} onChange={setMode} options={[{ value: 'reply', label: 'Reply' }, { value: 'comment', label: 'Comment', icon: <Lock className="size-3" /> }]} /> : <span>{reason}</span>}
-        {commenting && <span className="font-medium">Only your team sees comments.</span>}
+        {commenting && <span className="font-medium short:sr-only">Only your team sees comments.</span>}
       </div>
-      {canReply && <div hidden={commenting}><ReplyForm conversationId={conversationId} customerName={customerName} onSent={onSent} /></div>}
-      <div hidden={!commenting}><CommentForm conversationId={conversationId} assignee={assignee} active={commenting} onSent={onSent} /></div>
+      {canReply && <div className="min-w-0 short:flex-1" hidden={commenting}><ReplyForm conversationId={conversationId} customerName={customerName} onSent={onSent} /></div>}
+      <div className="min-w-0 short:flex-1" hidden={!commenting}><CommentForm conversationId={conversationId} assignee={assignee} active={commenting} onSent={onSent} /></div>
     </div>
   );
 }
 
 function ReplyForm({ conversationId, onSent, customerName }: { conversationId: number; onSent: () => void; customerName: string }) {
-  const [body, setBody] = useState('');
-  const [file, setFile] = useState<File | null>(null);
+  const [{ body, file }, setDraft] = useDraft(conversationId, 'reply', NO_REPLY);
   const [sending, setSending] = useState(false);
+  const [saved, setSaved] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
-  const wide = useMediaQuery('(min-width: 768px)');
+  const box = useRef<HTMLTextAreaElement>(null);
+  const wide = useMediaQuery('(min-width: 1100px)');
   const lastTyping = useRef(0);
   const send = async (e?: FormEvent) => {
     e?.preventDefault();
@@ -391,7 +362,7 @@ function ReplyForm({ conversationId, onSent, customerName }: { conversationId: n
     try {
       if (file) await uploadReply(conversationId, file, text);
       else await api.post(`/inbox/conversations/${conversationId}/messages`, { body: text });
-      setBody(''); setFile(null); onSent();
+      setDraft((now) => ({ body: rest(now.body, text), file: now.file === file ? null : now.file })); onSent();
     }
     catch (err) { toast.error(errorMessage(err)); }
     finally { setSending(false); }
@@ -405,24 +376,24 @@ function ReplyForm({ conversationId, onSent, customerName }: { conversationId: n
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
   return (
-    <form onSubmit={send} className="flex flex-wrap items-end gap-2 p-3">
+    <form onSubmit={send} className="@container flex flex-wrap items-end gap-1.5 p-3 md:gap-2 short:py-1.5">
       {file && (
         <div className="flex w-full items-center gap-2 rounded-md bg-[var(--surface-2)] px-3 py-1.5 text-sm">
           <FileText className="size-4 shrink-0 text-muted" /><span className="min-w-0 flex-1 truncate">{file.name}</span><span className="text-xs text-muted">{fileSize(file.size)}</span>
-          <IconButton size="sm" label="Remove file" onClick={() => setFile(null)}><X className="size-3.5" /></IconButton>
+          <IconButton size="sm" label="Remove file" onClick={() => setDraft(() => ({ file: null }))}><X className="size-3.5" /></IconButton>
         </div>
       )}
-      <input ref={picker} type="file" className="hidden" aria-label="File to send" onChange={(e) => { setFile(e.target.files?.[0] ?? null); e.target.value = ''; }} />
+      <input ref={picker} type="file" className="hidden" aria-label="File to send" onChange={(e) => { const chosen = e.target.files?.[0] ?? null; setDraft(() => ({ file: chosen })); e.target.value = ''; }} />
       <IconButton label="Attach a file" onClick={() => picker.current?.click()}><Paperclip className="size-4" /></IconButton>
-      <SavedRepliesMenu name={customerName} onInsert={(t) => setBody((b) => (b.trim() ? `${b.trimEnd()}\n${t}` : t))} />
-      <Textarea aria-label="Reply" rows={2} maxLength={4000} placeholder={file ? 'Add a caption (optional)' : wide ? 'Write a reply… (Enter to send, Shift+Enter for a new line)' : 'Write a reply…'} value={body}
-        onChange={(e) => { setBody(e.target.value); typed(e.target.value); }} onKeyDown={onKey} className="min-h-[2.75rem] min-w-0 flex-1 resize-none" />
-      <Button type="submit" variant="primary" disabled={(!body.trim() && !file) || sending} icon={sending ? <Spinner className="size-4 text-white" /> : <Send className="size-4" />}>Send</Button>
+      <SavedRepliesMenu name={customerName} open={saved} onOpenChange={setSaved} box={box} onInsert={(t) => setDraft(({ body: b }) => ({ body: b.trim() && b.trim() !== '/' ? `${b.trimEnd()}\n${t}` : t }))} />
+      <Textarea ref={box} aria-label="Reply" rows={2} maxLength={4000} placeholder={file ? 'Add a caption (optional)' : wide ? 'Write a reply… (Enter to send, / for saved replies)' : 'Write a reply…'} value={body}
+        onChange={(e) => { const text = e.target.value; if (text === '/' && !body) setSaved(true); setDraft(() => ({ body: text })); typed(text); }} onKeyDown={onKey} className={CHAT_BOX} />
+      <Button type="submit" variant="primary" aria-label="Send" disabled={(!body.trim() && !file) || sending} icon={sending ? <Spinner className="size-4 text-white" /> : <Send className="size-4" />}><span className="@max-md:hidden">Send</span></Button>
     </form>
   );
 }
 
-function LinkDialog({ open, onOpenChange, conversationId, onLinked }: { open: boolean; onOpenChange: (v: boolean) => void; conversationId: number; onLinked: () => void }) {
+export function LinkDialog({ open, onOpenChange, conversationId, onLinked }: { open: boolean; onOpenChange: (v: boolean) => void; conversationId: number; onLinked: () => void }) {
   const { data: me } = useMe();
   const [contact, setContact] = useState<PickerItem | null>(null);
   const [lead, setLead] = useState<PickerItem | null>(null);

@@ -373,7 +373,8 @@ created_at, updated_at, deleted_at`. Index `(entity_type, entity_id, created_at 
 Index `(workspace_id, entity_type, entity_id, created_at desc)`; BRIN on `created_at`.
 
 Comments between colleagues inside a chat are in `conversation_comments`, apart from `messages`, so that nothing that
-shows or sends messages to customers can pick one up (migration 0048).
+shows or sends messages to customers can pick one up (migration 0048). `conversations.waiting_since` says since when a
+customer waits for an answer, `messages.automatic` marks what the CRM sent by itself (migration 0062, `inbox/waiting.ts`).
 
 The **timeline** merges `notes`, `activities` (through `activity_links`), selected `audit_events`, `messages` (grouped
 by conversation and day), `conversation_comments` and `calls` for the record (and, for a contact/company, for its related deals/leads the

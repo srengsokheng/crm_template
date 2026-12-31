@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type RefObject } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { MessageSquareText, Pencil, Plus, Trash2 } from 'lucide-react';
@@ -12,9 +12,10 @@ import { check, useForm } from '../records/form.tsx';
 interface SavedReply { id: number; title: string; body: string; shared: boolean; ownerName: string; canEdit: boolean }
 
 /** Composer button: pick a saved reply (placeholders filled in), or create / edit / delete them. */
-export function SavedRepliesMenu({ name, onInsert }: { name: string; onInsert: (text: string) => void }) {
+export function SavedRepliesMenu({ name, onInsert, open, onOpenChange: setOpen, box }: {
+  name: string; onInsert: (text: string) => void; /** Also opened by "/" in the reply box. */ open: boolean; onOpenChange: (v: boolean) => void; box: RefObject<HTMLTextAreaElement | null>;
+}) {
   const { data: me } = useMe();
-  const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState<SavedReply | 'new' | null>(null);
   const [deleting, setDeleting] = useState<SavedReply | null>(null);
@@ -25,9 +26,9 @@ export function SavedRepliesMenu({ name, onInsert }: { name: string; onInsert: (
   const pick = (r: SavedReply) => { onInsert(fillPlaceholders(r.body, { name, agent: me?.user.name })); setOpen(false); setQ(''); };
   return (
     <>
-      <Popover label="Saved replies" open={open} onOpenChange={setOpen} align="start" className="w-[min(22rem,calc(100vw-2rem))] p-0"
+      <Popover label="Saved replies" open={open} onOpenChange={setOpen} align="start" onCloseAutoFocus={(e) => { if (!editing && !deleting) { e.preventDefault(); box.current?.focus(); } }} className="w-[min(22rem,calc(100vw-2rem))] p-0"
         trigger={<IconButton label="Saved replies"><MessageSquareText className="size-4" /></IconButton>}>
-        <div className="border-b border-base p-2"><Input autoFocus aria-label="Search saved replies" placeholder="Search saved replies" value={q} onChange={(e) => setQ(e.target.value)} className="h-8 text-sm" /></div>
+        <div className="border-b border-base p-2"><Input autoFocus aria-label="Search saved replies" placeholder="Search saved replies" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (items[0]) pick(items[0]); } }} className="h-8 text-sm" /></div>
         <div className="max-h-72 overflow-y-auto">
           {list.isLoading ? <div className="space-y-2 p-3"><Skeleton className="h-10" /><Skeleton className="h-10" /></div>
             : list.isError ? <ErrorState message={errorMessage(list.error)} onRetry={() => list.refetch()} />

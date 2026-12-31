@@ -95,7 +95,8 @@ export const telegramLoginSchema = z.union([
 ]);
 
 export const conversationListSchema = z.object({
-  status: z.enum(['open', 'closed', 'all']).default('open'),
+  /** waiting = open, and the customer's last message has no answer yet (who waits longest first). */
+  status: z.enum(['open', 'waiting', 'closed', 'all']).default('open'),
   /** me = assigned to me, unassigned, all = everything I may see. */
   assignee: z.enum(['me', 'unassigned', 'all']).default('all'),
   channelId: id.optional(),
@@ -112,6 +113,8 @@ export const conversationUpdateSchema = z.object({
   assigneeId: id.nullable().optional(),
   contactId: id.nullable().optional(),
   leadId: id.nullable().optional(),
+  /** false: what the customer wrote needs no answer; true: it does after all. */
+  waiting: z.boolean().optional(),
 });
 
 export const messageCreateSchema = z.object({ body: text(4000).min(1, 'Write a message') });

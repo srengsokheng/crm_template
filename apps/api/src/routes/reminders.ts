@@ -88,8 +88,8 @@ async function sendReminder(db: Db, doc: InvoiceRow, step: string, by: Ctx | nul
   }
   for (const c of chats) {
     const text = [hello(c.contact_name), what, ct(lang, 'reminderLink', { url: link }), ct(lang, 'reminderThanks')].filter(Boolean).join('\n\n');
-    const m = await q1<{ id: number }>(sql`INSERT INTO messages (workspace_id, conversation_id, direction, sender_name, author_id, body, status)
-      VALUES (${doc.workspace_id}, ${c.id}, 'out', ${by?.userName ?? s.sellerName}, ${by?.userId ?? null}, ${text}, 'pending') RETURNING id`, db);
+    const m = await q1<{ id: number }>(sql`INSERT INTO messages (workspace_id, conversation_id, direction, sender_name, author_id, body, status, automatic)
+      VALUES (${doc.workspace_id}, ${c.id}, 'out', ${by?.userName ?? s.sellerName}, ${by?.userId ?? null}, ${text}, 'pending', true) RETURNING id`, db);
     await q(sql`INSERT INTO jobs (type, payload) VALUES ('inbox.send', ${JSON.stringify({ messageId: m!.id })})`, db);
   }
   const wa = waReach ? await sendWaTemplate(db, {

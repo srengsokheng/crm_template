@@ -133,7 +133,7 @@ describe('inbox: Telegram', () => {
     const detail = (await c.get(`/inbox/conversations/${direct.id}`)).body;
     expect(detail.profile).toMatchObject({ name: 'Ada Lovelace', username: 'ada_l', platformId: '111' });
     expect(detail.messages).toMatchObject([{ direction: 'in', senderName: 'Ada Lovelace', body: 'Hi, do you ship to Siem Reap?' }]);
-    expect((await c.get('/inbox/summary')).body).toEqual({ unread: 2, canView: true });
+    expect((await c.get('/inbox/summary')).body).toEqual({ unread: 2, waiting: 1, canView: true });
     await c.post(`/inbox/conversations/${direct.id}/read`);
     expect((await c.get('/inbox/summary')).body.unread).toBe(1);
 
@@ -306,7 +306,7 @@ describe('inbox: permissions and links', () => {
     // Someone who can't answer doesn't mark it as read for those who can.
     const unread = async () => (await pool.query('SELECT unread FROM conversations WHERE id = $1', [byTitle('Admin visitor').id])).rows[0].unread;
     expect(await unread()).toBeGreaterThan(0);
-    expect((await viewer.c.get('/inbox/summary')).body).toEqual({ unread: 0, canView: true });
+    expect((await viewer.c.get('/inbox/summary')).body).toEqual({ unread: 0, waiting: 0, canView: true });
     expect((await viewer.c.post(`/inbox/conversations/${byTitle('Admin visitor').id}/read`)).status).toBe(200);
     expect(await unread()).toBeGreaterThan(0);
     expect((await c.get('/inbox/summary')).body.unread).toBeGreaterThan(0);
@@ -318,7 +318,7 @@ describe('inbox: permissions and links', () => {
     const none = await inviteUser(c, 'No inbox', 'Nora');
     expect(role.id).toBeTruthy();
     expect((await none.c.get('/inbox/conversations')).status).toBe(403);
-    expect((await none.c.get('/inbox/summary')).body).toEqual({ unread: 0, canView: false });
+    expect((await none.c.get('/inbox/summary')).body).toEqual({ unread: 0, waiting: 0, canView: false });
     expect((await none.c.get('/auth/me')).body.permissions.conversation.view).toBe('none');
 
     // Another workspace.

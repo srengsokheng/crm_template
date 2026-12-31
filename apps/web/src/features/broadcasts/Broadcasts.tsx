@@ -200,7 +200,7 @@ function BroadcastEditor({ initial, onDone }: { initial?: Broadcast; onDone?: ()
               </Select>
             </Field>
             {channels.isSuccess && usable.length === 0 && (
-              <p className="text-xs text-muted">To broadcast on Telegram or WhatsApp, connect them in <Link className={linkCls} to="/settings/channels">Settings → Channels</Link>. Messenger and Instagram can’t be used: Meta doesn’t allow marketing messages there.</p>
+              <p className="text-xs text-muted">{(channels.data?.data ?? []).some((c) => c.kind === 'telegram_user') ? 'Your connected Telegram account can’t send broadcasts: Telegram blocks accounts that write to many people. ' : ''}To broadcast on Telegram or WhatsApp, connect a Telegram bot or a WhatsApp number in <Link className={linkCls} to="/settings/channels">Settings → Channels</Link>. Messenger and Instagram can’t be used: Meta doesn’t allow marketing messages there.</p>
             )}
             {kind === 'email' && (
               <>

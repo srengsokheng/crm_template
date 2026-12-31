@@ -222,6 +222,7 @@ function describeChatEvent(d: Record<string, any>, userName: Names['user']): { i
     else if (Number(to) === Number(d.actorId)) { did.push('took'); if (ch.via === 'reply') end = ' by answering'; }
     else { did.push('assigned'); end = ` to ${userName(Number(to))}`; }
   }
+  if (ch.needs_answer && !did.length) return { icon: MessageSquare, text: ch.needs_answer[1] ? 'Said that the customer still waits for an answer' : 'Said that no answer is needed' };
   const text = `${did.join(' and ') || 'changed'} ${chat}${end}`;
   return { icon: MessageSquare, text: text[0].toUpperCase() + text.slice(1) };
 }
