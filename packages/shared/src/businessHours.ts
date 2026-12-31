@@ -67,3 +67,10 @@ export function addBusinessMinutes(start: Date, minutes: number, wh: WorkingHour
   }
   return new Date(t);
 }
+
+/** "Due the same day": at the end of that day's working hours, but never sooner than in an hour. */
+export function sameDay(start: Date, wh: WorkingHours, tz: string): Date {
+  const l = local(start.getTime(), tz);
+  const [h, m] = hm(wh.end);
+  return new Date(Math.max(utcOf(l.y, l.m, l.d, h, m, tz), start.getTime() + 3_600_000));
+}

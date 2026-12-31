@@ -38,7 +38,7 @@ export async function authRoutes(app: FastifyInstance) {
     if (exists) throw badRequest('An account with this email already exists', { email: 'Already registered — sign in instead' });
     const passwordHash = await hashPassword(body.password);
     const { token, userId } = await tx(async (db) => {
-      const ws = await q1<{ id: number }>(sql`INSERT INTO workspaces (name) VALUES (${body.workspaceName}) RETURNING id`, db);
+      const ws = await q1<{ id: number }>(sql`INSERT INTO workspaces (name, timezone) VALUES (${body.workspaceName}, ${body.timezone ?? 'UTC'}) RETURNING id`, db);
       const adminRole = await createWorkspaceDefaults(db, ws!.id);
       const user = await q1<{ id: number }>(sql`INSERT INTO users (email, password_hash, name, last_login_at)
         VALUES (${body.email}, ${passwordHash}, ${body.name}, now()) RETURNING id`, db);

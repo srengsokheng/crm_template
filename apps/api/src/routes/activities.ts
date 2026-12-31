@@ -14,6 +14,7 @@ import { assertMembers, camel, camelAll } from '../lib/records.ts';
 import { withNames } from '../lib/changeNames.ts';
 import { redactChanges } from '../lib/fieldAccess.ts';
 import { parse } from '../lib/validate.ts';
+import { readersDay } from '../lib/day.ts';
 
 type IdParams = { Params: { id: string } };
 export const TABLE: Record<RecordType, string> = { lead: 'leads', deal: 'deals', contact: 'contacts', company: 'companies' };
@@ -142,8 +143,8 @@ export async function activityRoutes(app: FastifyInstance) {
         ...await narrowed(ctx, query),
         bucket === 'done' ? sql`a.status = 'done'` : sql`a.status = 'open'`,
         bucket === 'overdue' ? sql`a.due_at < now()` : null,
-        bucket === 'today' ? sql`a.due_at >= date_trunc('day', now()) AND a.due_at < date_trunc('day', now()) + interval '1 day'` : null,
-        bucket === 'upcoming' ? sql`a.due_at >= date_trunc('day', now()) + interval '1 day'` : null,
+        bucket === 'today' ? sql`a.due_at >= ${readersDay(ctx)} AND a.due_at < ${readersDay(ctx, 1)}` : null,
+        bucket === 'upcoming' ? sql`a.due_at >= ${readersDay(ctx, 1)}` : null,
         bucket === 'nodate' ? sql`a.due_at IS NULL` : null,
       ],
       search: inWords,
@@ -199,8 +200,8 @@ export async function activityRoutes(app: FastifyInstance) {
     const term = qs.str(query.q);
     const row = await q1(sql`SELECT
       count(*) FILTER (WHERE due_at < now())::int AS overdue,
-      count(*) FILTER (WHERE due_at >= date_trunc('day', now()) AND due_at < date_trunc('day', now()) + interval '1 day')::int AS today,
-      count(*) FILTER (WHERE due_at >= date_trunc('day', now()) + interval '1 day')::int AS upcoming,
+      count(*) FILTER (WHERE due_at >= ${readersDay(ctx)} AND due_at < ${readersDay(ctx, 1)})::int AS today,
+      count(*) FILTER (WHERE due_at >= ${readersDay(ctx, 1)})::int AS upcoming,
       count(*) FILTER (WHERE due_at IS NULL)::int AS nodate
       FROM activities a WHERE ${and([...await narrowed(ctx, query), term ? inWords(term) : null])} AND a.status = 'open'`);
     return row;

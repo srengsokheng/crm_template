@@ -32,7 +32,7 @@ export function WorkspaceSettings() {
             <Checkbox checked={f.values.useLeads} onChange={(v) => f.set('useLeads', v)} label={<span className="font-medium">Use leads</span>} />
             <p className="pl-6 text-xs text-muted">Qualify new inquiries as leads before creating deals. Turn off to work with deals and contacts only.</p>
           </div>
-          <Field label="Time zone" htmlFor="ws-tz" hint="Used for reminders and working hours" error={f.errors.timezone} name="timezone">
+          <Field label="Time zone" htmlFor="ws-tz" hint="Decides when a day starts: due dates, invoice dates, reports, reminders and working hours" error={f.errors.timezone} name="timezone">
             <Select id="ws-tz" value={f.values.timezone} onChange={(e) => f.set('timezone', e.target.value)}>
               {(zones.includes(f.values.timezone) ? zones : [f.values.timezone, ...zones]).map((z) => <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>)}
             </Select>

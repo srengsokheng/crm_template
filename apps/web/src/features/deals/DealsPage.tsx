@@ -4,7 +4,7 @@ import { Menu } from '../../components/ui/overlays.tsx';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Handshake, KanbanSquare, List, MoreHorizontal, Plus, Upload } from 'lucide-react';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
-import { date, money, relative } from '../../lib/format.ts';
+import { date, localDay, money, relative } from '../../lib/format.ts';
 import { useCan, useMe, usePipelines } from '../../lib/hooks.ts';
 import { useShortcut } from '../../lib/shortcuts.ts';
 import type { ListResponse, NextActivity } from '../../lib/types.ts';
@@ -64,7 +64,7 @@ export function DealsPage() {
     { key: 'stage', header: 'Stage', sortKey: 'stage', cell: (r) => <StageBadge name={r.stageName} color={r.stageColor} /> },
     { key: 'amount', header: 'Amount', sortKey: 'amount', align: 'right', cell: (r) => money(r.amount, r.currency) },
     { key: 'next', header: 'Next step', hideOnMobile: true, className: 'max-w-[16rem]', cell: (r) => r.nextActivity ? <span className="flex gap-1 text-[13px]"><span className="truncate" title={r.nextActivity.subject}>{r.nextActivity.subject}</span> <span className="shrink-0 text-muted">· {relative(r.nextActivity.dueAt)}</span></span> : r.status === 'open' ? <Badge tone="amber">None</Badge> : <span className="text-muted">—</span> },
-    { key: 'close', header: 'Expected close', sortKey: 'expectedCloseDate', hideOnMobile: true, cell: (r) => <span className={r.status === 'open' && r.expectedCloseDate && r.expectedCloseDate < new Date().toISOString().slice(0, 10) ? 'text-rose-600' : ''}>{date(r.expectedCloseDate)}</span> },
+    { key: 'close', header: 'Expected close', sortKey: 'expectedCloseDate', hideOnMobile: true, cell: (r) => <span className={r.status === 'open' && r.expectedCloseDate && r.expectedCloseDate < localDay() ? 'text-rose-600' : ''}>{date(r.expectedCloseDate)}</span> },
     { key: 'owner', header: 'Owner', sortKey: 'owner', hideOnMobile: true, className: 'whitespace-nowrap', cell: (r) => r.ownerName ?? '—' },
   ];
   const colChoice = columnChoice(lp, cols);

@@ -36,6 +36,7 @@ import { recorded } from '../lib/settingsLog.ts';
 import { parse } from '../lib/validate.ts';
 import { invoiceKhqr } from '../lib/invoiceKhqr.ts';
 import { billedDeals } from '../lib/billing.ts';
+import { today, todayText } from '../lib/day.ts';
 
 type Kind = 'quote' | 'invoice';
 interface Doc {
@@ -160,7 +161,7 @@ export const customerMethod = (method: string) => (method === MARKED_PAID ? '' :
 async function addPayment(db: Db, ctx: Ctx, docId: number, p: { amount: string; paidOn: string | null; method: string; note?: string }) {
   const receiptNo = await takeNumber(db, ctx.workspaceId, 'receipt', (await documentSettings(ctx.workspaceId, db)).receiptPrefix);
   await q(sql`INSERT INTO document_payments (workspace_id, document_id, amount, paid_on, method, note, created_by, receipt_no)
-    VALUES (${ctx.workspaceId}, ${docId}, ${p.amount}, coalesce(${p.paidOn}::date, current_date), ${p.method}, ${p.note ?? ''}, ${ctx.userId}, ${receiptNo})`, db);
+    VALUES (${ctx.workspaceId}, ${docId}, ${p.amount}, coalesce(${p.paidOn}::date, ${today(ctx.workspaceId)}), ${p.method}, ${p.note ?? ''}, ${ctx.userId}, ${receiptNo})`, db);
 }
 
 /** Recompute paid_amount from the payments; an invoice is paid exactly when the payments cover the total. */
@@ -178,8 +179,7 @@ async function syncPayments(db: Db, docId: number): Promise<Doc> {
 /** A quote that is no longer valid can't be saved or sent: once sent, its date can't be changed. */
 async function assertStillValid(db: Db, ctx: Ctx, kind: string, validUntil: string | null | undefined) {
   if (kind !== 'quote' || !validUntil) return;
-  const { today } = (await q1<{ today: string }>(sql`SELECT to_char(now() AT TIME ZONE timezone, 'YYYY-MM-DD') AS today FROM workspaces WHERE id = ${ctx.workspaceId}`, db))!;
-  if (validUntil < today) throw badRequest('Valid until: Choose today or later', { dueDate: 'Choose today or later' });
+  if (validUntil < await todayText(ctx.workspaceId, db)) throw badRequest('Valid until: Choose today or later', { dueDate: 'Choose today or later' });
 }
 
 /** Status change (also used when a draft is emailed: it is sent first). Numbers are taken when first sent. */
@@ -193,8 +193,8 @@ export async function changeStatus(db: Db, ctx: Ctx, doc: Doc, status: string): 
     const s = await documentSettings(ctx.workspaceId, db);
     const number = await takeNumber(db, ctx.workspaceId, doc.kind, doc.kind === 'quote' ? s.quotePrefix : s.invoicePrefix);
     const days = doc.kind === 'quote' ? s.quoteValidDays : s.paymentTermsDays;
-    await q(sql`UPDATE documents SET number = ${number}, issue_date = coalesce(issue_date, current_date),
-      due_date = coalesce(due_date, coalesce(issue_date, current_date) + ${days}::int) WHERE id = ${doc.id}`, db);
+    await q(sql`UPDATE documents SET number = ${number}, issue_date = coalesce(issue_date, ${today(ctx.workspaceId)}),
+      due_date = coalesce(due_date, coalesce(issue_date, ${today(ctx.workspaceId)}) + ${days}::int) WHERE id = ${doc.id}`, db);
   }
   if (status === 'sent') await ensureLink(db, doc); // the customer's link (view, accept, pay)
   if (status === 'paid') {
@@ -265,7 +265,7 @@ export async function documentRoutes(app: FastifyInstance) {
     const ctx = ctxOf(req);
     const deal = await loadDeal(pool, ctx, Number(req.params.id), 'view');
     const rows = await q(sql`SELECT id, kind, number, status, currency, total, paid_amount, issue_date, due_date, source_quote_id, created_at,
-      (kind = 'invoice' AND status = 'sent' AND due_date < current_date) AS overdue
+      (kind = 'invoice' AND status = 'sent' AND due_date < ${today(ctx.workspaceId)}) AS overdue
       FROM documents WHERE workspace_id = ${ctx.workspaceId} AND deal_id = ${deal.id} ORDER BY created_at DESC, id DESC`);
     return { data: camelAll(rows) };
   });
@@ -325,11 +325,11 @@ export async function documentRoutes(app: FastifyInstance) {
     const spec: ListSpec = {
       select: sql`d.id, d.kind, d.number, d.status, d.currency, d.total, d.paid_amount, (d.total - d.paid_amount)::text AS balance,
         d.issue_date, d.due_date, d.bill_to_name, d.deal_id, dl.title AS deal_title, d.created_at, d.last_emailed_at,
-        (d.kind = 'invoice' AND d.status = 'sent' AND d.due_date < current_date) AS overdue`,
+        (d.kind = 'invoice' AND d.status = 'sent' AND d.due_date < ${today(ctx.workspaceId)}) AS overdue`,
       from: sql`documents d JOIN deals dl ON dl.id = d.deal_id`,
       where: [...visible,
         kind === 'quote' || kind === 'invoice' ? sql`d.kind = ${kind}` : null,
-        status === 'overdue' ? sql`d.kind = 'invoice' AND d.status = 'sent' AND d.due_date < current_date`
+        status === 'overdue' ? sql`d.kind = 'invoice' AND d.status = 'sent' AND d.due_date < ${today(ctx.workspaceId)}`
           : status === 'unpaid' ? sql`d.kind = 'invoice' AND d.status = 'sent'`
             : status && ['draft', 'sent', 'accepted', 'declined', 'paid', 'void'].includes(status) ? sql`d.status = ${status}` : null,
         await recordFilters(ctx, 'document', 'd', query.filter),
@@ -342,7 +342,7 @@ export async function documentRoutes(app: FastifyInstance) {
       // Only invoices that were sent have a balance; a draft or voided one isn't owed.
       // The status is the one on the screen ("Partially paid", "Overdue"), and amounts add up: before tax + tax = total.
       return exportCsv(reply, ctx, 'document', { ...spec, select: sql`${spec.select}, d.discount, d.tax, d.total - d.tax AS before_tax,
-          CASE WHEN d.kind = 'invoice' AND d.status = 'sent' AND d.due_date < current_date THEN 'overdue'
+          CASE WHEN d.kind = 'invoice' AND d.status = 'sent' AND d.due_date < ${today(ctx.workspaceId)} THEN 'overdue'
             WHEN d.kind = 'invoice' AND d.status = 'sent' AND d.paid_amount > 0 THEN 'partially paid' ELSE d.status END AS shown_status,
           CASE WHEN d.status = 'paid' THEN (SELECT max(paid_on) FROM document_payments WHERE document_id = d.id) END AS paid_on,
           CASE WHEN d.kind = 'invoice' THEN d.paid_amount END AS paid, CASE WHEN d.kind = 'invoice' AND d.status IN ('sent', 'paid') THEN d.total - d.paid_amount END AS owed` },
@@ -353,10 +353,10 @@ export async function documentRoutes(app: FastifyInstance) {
     const r = await runList(spec, query);
     // Money owed across all unpaid invoices (not just this page or filter), in the base currency.
     const owed = await q1<{ outstanding: string; overdue: string; overdue_count: number; missing: string[] }>(sql`SELECT
-        coalesce(sum(crm_to_base(d.total - d.paid_amount, d.currency, ${ctx.baseCurrency}, ${ctx.workspaceId}, current_date)), 0)::text AS outstanding,
-        coalesce(sum(crm_to_base(d.total - d.paid_amount, d.currency, ${ctx.baseCurrency}, ${ctx.workspaceId}, current_date)) FILTER (WHERE d.due_date < current_date), 0)::text AS overdue,
-        count(*) FILTER (WHERE d.due_date < current_date)::int AS overdue_count,
-        coalesce(array_agg(DISTINCT d.currency) FILTER (WHERE crm_to_base(1, d.currency, ${ctx.baseCurrency}, ${ctx.workspaceId}, current_date) IS NULL), '{}') AS missing
+        coalesce(sum(crm_to_base(d.total - d.paid_amount, d.currency, ${ctx.baseCurrency}, ${ctx.workspaceId}, ${today(ctx.workspaceId)})), 0)::text AS outstanding,
+        coalesce(sum(crm_to_base(d.total - d.paid_amount, d.currency, ${ctx.baseCurrency}, ${ctx.workspaceId}, ${today(ctx.workspaceId)})) FILTER (WHERE d.due_date < ${today(ctx.workspaceId)}), 0)::text AS overdue,
+        count(*) FILTER (WHERE d.due_date < ${today(ctx.workspaceId)})::int AS overdue_count,
+        coalesce(array_agg(DISTINCT d.currency) FILTER (WHERE crm_to_base(1, d.currency, ${ctx.baseCurrency}, ${ctx.workspaceId}, ${today(ctx.workspaceId)}) IS NULL), '{}') AS missing
       FROM documents d JOIN deals dl ON dl.id = d.deal_id WHERE ${and(visible)} AND d.kind = 'invoice' AND d.status = 'sent'`);
     return { ...r, data: camelAll(r.data as Record<string, unknown>[]), baseCurrency: ctx.baseCurrency,
       totals: { outstanding: owed?.outstanding ?? '0', overdue: owed?.overdue ?? '0', overdueCount: owed?.overdue_count ?? 0, missingRates: owed?.missing ?? [] } };

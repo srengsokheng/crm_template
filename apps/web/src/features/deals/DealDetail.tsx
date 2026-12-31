@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { dealUpdateSchema } from '@crm/shared';
 import { Building2, CheckCircle2, MoreHorizontal, RotateCcw, Trash2, XCircle } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api.ts';
-import { date, money, personName } from '../../lib/format.ts';
+import { date, localDay, money, personName } from '../../lib/format.ts';
 import { useCan, useDictLabel, usePipelines, useUserName, useFieldLock } from '../../lib/hooks.ts';
 import type { LineItem, Method } from '../../lib/types.ts';
 import { Avatar, Badge, Button, Card, IconButton, Input, Select, Textarea } from '../../components/ui/primitives.tsx';
@@ -93,7 +93,7 @@ export function DealDetail() {
               renderEditor={(v, s) => <div className="space-y-1.5"><Input autoFocus inputMode="decimal" value={v} onChange={(e) => s(e.target.value)} />{d.amountMode === 'manual' && d.lineItems.length > 0 && <button type="button" className="text-xs font-medium text-brand-600" onClick={() => patch({ amountMode: 'auto' })}>Calculate from products instead</button>}</div>}
               onSave={(v) => patch({ amount: v || '0' })} />
             <EditRow name="expectedCloseDate" rules={(v) => check(dealUpdateSchema, { expectedCloseDate: v || null })} label="Expected close" value={d.expectedCloseDate ?? ''} canEdit={edit} locked={locked('deal', 'expectedCloseDate')}
-              display={<span className={d.status === 'open' && d.expectedCloseDate && d.expectedCloseDate < new Date().toISOString().slice(0, 10) ? 'text-rose-600' : ''}>{date(d.expectedCloseDate)}</span>}
+              display={<span className={d.status === 'open' && d.expectedCloseDate && d.expectedCloseDate < localDay() ? 'text-rose-600' : ''}>{date(d.expectedCloseDate)}</span>}
               renderEditor={(v, s) => <Input type="date" autoFocus value={v} onChange={(e) => s(e.target.value)} />} onSave={(v) => patch({ expectedCloseDate: v || null })} />
             <EditRow name="probability" rules={(v) => check(dealUpdateSchema, { probability: v === '' ? null : v })} label="Probability" value={d.probability ?? ''} canEdit={edit} locked={locked('deal', 'probability')} display={d.probability != null ? `${d.probability}%` : '—'}
               renderEditor={(v, s) => <Input type="number" min={0} max={100} value={v} onChange={(e) => s(e.target.value === '' ? '' : Number(e.target.value))} />} onSave={(v) => patch({ probability: v === '' ? null : v })} />

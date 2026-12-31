@@ -101,6 +101,8 @@ export const signupSchema = z.object({
   name: trimmed(100).min(1, 'Required'),
   email: emailAddress,
   password: z.string().min(8, 'At least 8 characters').max(200),
+  /** The browser's, for the new workspace; one this server doesn't know is left out. */
+  timezone: z.string().max(60).refine(isValidTimeZone).optional().catch(undefined),
 });
 /** Two-step sign-in: a code from the app or a recovery code (sent with the password), and "don't ask again on this browser". */
 const secondStep = { code: z.string().trim().max(40).optional(), trust: z.boolean().optional() };

@@ -13,6 +13,7 @@ import { requireAdmin } from '../lib/permissions.ts';
 import { camelAll } from '../lib/records.ts';
 import { parse } from '../lib/validate.ts';
 import { redactEvents } from './activities.ts';
+import { fromDay, untilDay } from '../lib/day.ts';
 
 const TITLE = sql`CASE e.entity_type
   WHEN 'deal' THEN (SELECT title FROM deals WHERE id = e.entity_id)
@@ -43,8 +44,8 @@ function filters(ctx: { workspaceId: number }, query: Record<string, unknown>) {
     qs.str(query.entityType) === 'settings' ? sql`e.entity_type = ANY(${[...SETTING_TYPES]})` : qs.str(query.entityType) ? sql`e.entity_type = ${qs.str(query.entityType)}` : null,
     qs.str(query.action) ? sql`e.action = ${qs.str(query.action)}` : null,
     actor === 'automation' ? sql`e.actor_type = 'automation'` : qs.id(actor) ? sql`e.actor_id = ${qs.id(actor)}` : null,
-    qs.date(query.from) ? sql`e.created_at >= ${qs.date(query.from)}::date` : null,
-    qs.date(query.to) ? sql`e.created_at < ${qs.date(query.to)}::date + 1` : null,
+    qs.date(query.from) ? fromDay(ctx.workspaceId, 'e.created_at', qs.date(query.from)!) : null,
+    qs.date(query.to) ? untilDay(ctx.workspaceId, 'e.created_at', qs.date(query.to)!) : null,
   ];
 }
 

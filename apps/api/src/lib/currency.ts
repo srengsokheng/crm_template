@@ -5,15 +5,16 @@
  */
 import { q, raw, sql, type Fragment } from '../db/index.ts';
 import type { Ctx } from './context.ts';
+import { onItsClock, today } from './day.ts';
 
 /** SQL: `${alias}.${col}` in the base currency, converted at `at` (default: today; closed deals use close date). */
 export function inBase(ctx: Ctx, alias: string, opts: { col?: string; at?: Fragment } = {}): Fragment {
-  const at = opts.at ?? sql`current_date`;
+  const at = opts.at ?? today(ctx.workspaceId);
   return sql`crm_to_base(${raw(`${alias}.${opts.col ?? 'amount'}`)}, ${raw(`${alias}.currency`)}, ${ctx.baseCurrency}::char(3), ${ctx.workspaceId}::bigint, ${at})`;
 }
 
 /** Deals are valued at their close date once closed, otherwise today. */
-export const dealInBase = (ctx: Ctx, alias = 'd') => inBase(ctx, alias, { at: sql`coalesce(${raw(`${alias}.closed_at`)}, now())::date` });
+export const dealInBase = (ctx: Ctx, alias = 'd') => inBase(ctx, alias, { at: sql`${onItsClock(ctx.workspaceId, `coalesce(${alias}.closed_at, now())`)}::date` });
 
 /** Currencies used by live deals/leads that have no rate to the base currency yet. */
 export async function missingRates(ctx: Ctx): Promise<string[]> {

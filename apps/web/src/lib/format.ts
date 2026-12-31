@@ -49,6 +49,11 @@ export function relative(v: string | Date | null | undefined): string {
   return 'just now';
 }
 
+/** Today on this device, YYYY-MM-DD (not the day it is in London). */
+export function localDay(d = new Date()): string {
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+}
+
 /** How long ago, for something that lasts: "5 min", "3 h", "2 days". */
 export function waited(since: string): string {
   const min = Math.floor((Date.now() - new Date(since).getTime()) / 6e4);

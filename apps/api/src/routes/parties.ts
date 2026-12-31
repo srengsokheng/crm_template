@@ -18,6 +18,7 @@ import { parse } from '../lib/validate.ts';
 import { assertCanChange, assertCreateFields, changedCustomKeys, fieldRule, fieldsFromChanges } from '../lib/fieldAccess.ts';
 import { exportCsv } from '../lib/exportList.ts';
 import { mergedOr404 } from './merge.ts';
+import { fromDay, untilDay } from '../lib/day.ts';
 
 type IdParams = { Params: { id: string } };
 
@@ -186,8 +187,8 @@ export async function partyRoutes(app: FastifyInstance) {
         owner ? sql`c.owner_id = ${owner}` : null, await recordFilters(ctx, 'contact', 'c', query.filter),
         qs.id(query.typeId) ? sql`c.type_id = ${qs.id(query.typeId)}` : null,
         qs.id(query.companyId) ? sql`EXISTS (SELECT 1 FROM contact_companies cc WHERE cc.contact_id = c.id AND cc.company_id = ${qs.id(query.companyId)})` : null,
-        qs.date(query.createdFrom) ? sql`c.created_at >= ${qs.date(query.createdFrom)}::date` : null,
-        qs.date(query.createdTo) ? sql`c.created_at < ${qs.date(query.createdTo)}::date + 1` : null,
+        qs.date(query.createdFrom) ? fromDay(ctx.workspaceId, 'c.created_at', qs.date(query.createdFrom)!) : null,
+        qs.date(query.createdTo) ? untilDay(ctx.workspaceId, 'c.created_at', qs.date(query.createdTo)!) : null,
       ],
       search: (t) => sql`(
         (coalesce(c.first_name,'') || ' ' || coalesce(c.last_name,'')) ILIKE ${likeTerm(t)}

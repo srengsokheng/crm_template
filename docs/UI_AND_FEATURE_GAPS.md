@@ -62,6 +62,7 @@ into `main`.
 | ~~P1~~ | ~~**Who changed which setting**~~ — done: the audit log has settings, roles, users and channels too, and every entry says the old and the new value; see “Audit log” in `docs/HANDOFF.md` |
 | ~~P1~~ | ~~**Everyday use on phone and keyboard**~~ — done: My day first, Call / Chat / Email on a record, messages at the top, words in the tablet menu; windows open on their first field and give the keyboard back, pages start at the top |
 | ~~P1~~ | ~~**Customers who wait for an answer**~~ — done: “Waiting” in the Inbox (longest first), on Home and on the contact; stays until somebody answers or says that no answer is needed; unsent replies are kept per chat; search finds closed chats; deal, task and contact from a chat |
+| ~~P1~~ | ~~**The shop's own day**~~ — done: today, overdue, invoice dates, reports and targets follow the workspace's time zone, not the server's; a new workspace takes the browser's; see “The shop's day” in `docs/HANDOFF.md` |
 
 ## How to verify UI work
 

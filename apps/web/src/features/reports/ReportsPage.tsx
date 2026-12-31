@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { BarChart3, Download } from 'lucide-react';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
 import { cn } from '../../lib/cn.ts';
-import { date, money } from '../../lib/format.ts';
+import { date, localDay, money } from '../../lib/format.ts';
 import { useCan, useCurrentInView, useMe, usePipelines } from '../../lib/hooks.ts';
 import { Card, EmptyState, ErrorState, Input, PageHeader, Select, Skeleton } from '../../components/ui/primitives.tsx';
 import { MissingRates } from '../settings/MissingRates.tsx';
@@ -40,13 +40,12 @@ const human = (k: string) => k.replace(/([A-Z])/g, (c) => ` ${c.toLowerCase()}`)
 function presetRange(p: string): { from: string; to: string } {
   const now = new Date();
   const y = now.getFullYear(); const m = now.getMonth();
-  const iso = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   switch (p) {
-    case 'last-month': return { from: iso(new Date(y, m - 1, 1)), to: iso(new Date(y, m, 0)) };
-    case 'quarter': { const qs = Math.floor(m / 3) * 3; return { from: iso(new Date(y, qs, 1)), to: iso(new Date(y, qs + 3, 0)) }; }
+    case 'last-month': return { from: localDay(new Date(y, m - 1, 1)), to: localDay(new Date(y, m, 0)) };
+    case 'quarter': { const qs = Math.floor(m / 3) * 3; return { from: localDay(new Date(y, qs, 1)), to: localDay(new Date(y, qs + 3, 0)) }; }
     case 'year': return { from: `${y}-01-01`, to: `${y}-12-31` };
-    case 'next-quarter': { const qs = Math.floor(m / 3) * 3 + 3; return { from: iso(new Date(y, qs, 1)), to: iso(new Date(y, qs + 3, 0)) }; }
-    default: return { from: iso(new Date(y, m, 1)), to: iso(new Date(y, m + 1, 0)) };
+    case 'next-quarter': { const qs = Math.floor(m / 3) * 3 + 3; return { from: localDay(new Date(y, qs, 1)), to: localDay(new Date(y, qs + 3, 0)) }; }
+    default: return { from: localDay(new Date(y, m, 1)), to: localDay(new Date(y, m + 1, 0)) };
   }
 }
 

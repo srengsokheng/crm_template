@@ -25,6 +25,7 @@ import { camelAll, getActive } from '../lib/records.ts';
 import { renderStatementPdf, type StatementAccount } from '../lib/statementPdf.ts';
 import { parse } from '../lib/validate.ts';
 import { customerMethod, documentSettings, sendPdf } from './documents.ts';
+import { today } from '../lib/day.ts';
 
 type PartyRow = { id: number; owner_id: number; visibility: string };
 const TABLES: Record<Party, string> = { company: 'companies', contact: 'contacts' };
@@ -72,7 +73,7 @@ async function accounts(db: Db, ctx: Ctx, party: Party, id: number, period: Stat
   if (rows.length > MAX_LINES) throw badRequest(`More than ${MAX_LINES.toLocaleString('en-US')} lines — choose a shorter period`, { from: 'Choose a later date' });
   const before = await q<{ currency: string; opening: string; overdue: string; now: boolean }>(sql`SELECT d.currency,
       (coalesce(sum(d.total) FILTER (WHERE d.issue_date < ${from ?? null}::date), 0) - coalesce(sum((SELECT sum(p.amount) FROM document_payments p WHERE p.document_id = d.id AND p.paid_on < ${from ?? null}::date)), 0))::text AS opening,
-      coalesce(sum(d.total - d.paid_amount) FILTER (WHERE d.status = 'sent' AND d.due_date < current_date), 0)::text AS overdue, ${until}::date >= current_date AS now
+      coalesce(sum(d.total - d.paid_amount) FILTER (WHERE d.status = 'sent' AND d.due_date < ${today(ctx.workspaceId)}), 0)::text AS overdue, ${until}::date >= ${today(ctx.workspaceId)} AS now
     FROM ${invoices} GROUP BY d.currency ORDER BY (d.currency = ${ctx.baseCurrency}) DESC, d.currency`, db);
   const all = before.map((b) => {
     let balance = b.opening, invoiced = '0.00', paid = '0.00';
@@ -114,10 +115,10 @@ export async function statementRoutes(app: FastifyInstance) {
       const mine = sql`${invoicesOf(ctx, party, id)} AND ${scopeWhere(ctx, 'deal', 'view', 'dl')}`;
       const [currencies, unpaid, hidden] = await Promise.all([
         q(sql`SELECT d.currency, sum(d.total)::text AS invoiced, sum(d.paid_amount)::text AS paid, sum(d.total - d.paid_amount)::text AS balance,
-            coalesce(sum(d.total - d.paid_amount) FILTER (WHERE d.status = 'sent' AND d.due_date < current_date), 0)::text AS overdue,
+            coalesce(sum(d.total - d.paid_amount) FILTER (WHERE d.status = 'sent' AND d.due_date < ${today(ctx.workspaceId)}), 0)::text AS overdue,
             count(*) FILTER (WHERE d.status = 'sent')::int AS unpaid_count, count(*)::int AS invoice_count
           FROM ${mine} GROUP BY d.currency ORDER BY (d.currency = ${ctx.baseCurrency}) DESC, d.currency`),
-        q(sql`SELECT d.id, d.number, d.currency, (d.total - d.paid_amount)::text AS balance, d.due_date, (d.due_date < current_date) AS overdue
+        q(sql`SELECT d.id, d.number, d.currency, (d.total - d.paid_amount)::text AS balance, d.due_date, (d.due_date < ${today(ctx.workspaceId)}) AS overdue
           FROM ${mine} AND d.status = 'sent' ORDER BY d.due_date NULLS LAST, d.id LIMIT ${SHOWN}`),
         someHidden(pool, ctx, party, id),
       ]);

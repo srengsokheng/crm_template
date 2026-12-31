@@ -219,7 +219,7 @@ function RuleForm({ rule, pipeline, onClose }: { rule: Partial<Rule>; pipeline: 
         {r.action === 'create_activity' && <>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Type" htmlFor="ra-kind"><Select id="ra-kind" value={cfg.kind ?? 'task'} onChange={(e) => setCfg({ kind: e.target.value })}>{KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
-            <Field label="Due in (days)" htmlFor="ra-due" name="config.dueInDays" error={errorOf('config.dueInDays')} hint="0 is the same day"><Input id="ra-due" inputMode="numeric" value={cfg.dueInDays ?? 1} onChange={(e) => { const t = e.target.value.trim(); setCfg({ dueInDays: /^\d+$/.test(t) ? Number(t) : t }); }} /></Field>
+            <Field label="Due in (days)" htmlFor="ra-due" name="config.dueInDays" error={errorOf('config.dueInDays')} hint="0 is the same day, by the end of your working hours"><Input id="ra-due" inputMode="numeric" value={cfg.dueInDays ?? 1} onChange={(e) => { const t = e.target.value.trim(); setCfg({ dueInDays: /^\d+$/.test(t) ? Number(t) : t }); }} /></Field>
           </div>
           <Field label="Subject" htmlFor="ra-subj" name="config.subject" required error={errorOf('config.subject')} hint={RULE_BLANKS_HINT}><Input id="ra-subj" maxLength={200} value={cfg.subject ?? ''} onChange={(e) => setCfg({ subject: e.target.value })} placeholder="Follow up on {{title}}" /></Field>
           <Field label="Assign to" htmlFor="ra-user"><Select id="ra-user" value={cfg.assignTo ?? 'owner'} onChange={(e) => setCfg({ assignTo: e.target.value })}><option value="owner">Record owner</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></Field>

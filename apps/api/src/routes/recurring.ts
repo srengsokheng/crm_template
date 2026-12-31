@@ -17,6 +17,7 @@ import { canOnRecord, scopeWhere } from '../lib/permissions.ts';
 import { camel, camelAll } from '../lib/records.ts';
 import { parse } from '../lib/validate.ts';
 import { asItems, changeStatus, docLanguage, ensureLink, loadDeal, renderPdf, writeItems, type Doc } from './documents.ts';
+import { today, todayText } from '../lib/day.ts';
 
 interface Schedule {
   id: number; workspace_id: number; deal_id: number; source_id: number | null; every_months: number; start_on: string; next_run: string;
@@ -73,10 +74,11 @@ async function runOnce(db: Db, s: Schedule): Promise<Doc> {
 }
 
 /** Worker: runs every due schedule (catching up missed months, at most 12 per schedule per round). */
-export async function runRecurringInvoices(today?: string): Promise<number> {
+export async function runRecurringInvoices(on?: string): Promise<number> {
   let made = 0;
   for (let guard = 0; guard < 12; guard++) {
-    const due = await q<{ id: number }>(sql`SELECT id FROM recurring_invoices WHERE status = 'active' AND next_run <= coalesce(${today ?? null}::date, current_date) ORDER BY next_run, id LIMIT 50`);
+    const due = await q<{ id: number }>(sql`SELECT r.id FROM recurring_invoices r JOIN workspaces w ON w.id = r.workspace_id
+      WHERE r.status = 'active' AND r.next_run <= coalesce(${on ?? null}::date, (now() AT TIME ZONE w.timezone)::date) ORDER BY r.next_run, r.id LIMIT 50`);
     if (!due.length) break;
     for (const { id } of due) {
       try {
@@ -120,7 +122,7 @@ export async function recurringRoutes(app: FastifyInstance) {
       if (src.status === 'void') throw conflict('A void invoice can’t be repeated');
       const items = asItems(await q(sql`SELECT * FROM document_items WHERE document_id = ${src.id} ORDER BY sort, id`, db));
       if (!items.length) throw badRequest('Add at least one item to the invoice first');
-      if (body.startOn < new Date().toISOString().slice(0, 10)) throw badRequest('Start today or later', { startOn: 'Start today or later' });
+      if (body.startOn < await todayText(ctx.workspaceId, db)) throw badRequest('Start today or later', { startOn: 'Start today or later' });
       const r = await q1<{ id: number }>(sql`INSERT INTO recurring_invoices (workspace_id, deal_id, source_id, every_months, start_on, next_run, ends_after, mode,
           email_to, message, currency, bill_to_name, bill_to_details, notes, items, created_by)
         VALUES (${ctx.workspaceId}, ${src.deal_id}, ${src.id}, ${body.everyMonths}, ${body.startOn}, ${body.startOn}, ${body.endsAfter}, ${body.mode},
@@ -145,7 +147,7 @@ export async function recurringRoutes(app: FastifyInstance) {
       if (body.status === 'active') {
         // Next date on or after today, on the schedule's rhythm.
         const k = await q1<{ k: number }>(sql`SELECT min(k)::int AS k FROM generate_series(${s.period}, ${s.period} + 1200) k
-          WHERE (${s.start_on}::date + make_interval(months => ${s.every_months} * k))::date >= current_date`, db);
+          WHERE (${s.start_on}::date + make_interval(months => ${s.every_months} * k))::date >= ${today(ctx.workspaceId)}`, db);
         await q(sql`UPDATE recurring_invoices SET status = 'active', last_error = NULL, period = ${k!.k},
             next_run = (start_on + make_interval(months => every_months * ${k!.k}))::date WHERE id = ${s.id}`, db);
       } else {

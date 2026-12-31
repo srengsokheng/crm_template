@@ -14,6 +14,7 @@ import { ct, lineAmount, moneyMinus, signatureSchema, sumRows } from '@crm/share
 import { invoiceKhqr } from '../lib/invoiceKhqr.ts';
 import { parse } from '../lib/validate.ts';
 import { asItems, customerMethod, docLanguage, documentSettings, loadItems, renderPdf, renderReceipt, sendPdf, type Doc } from './documents.ts';
+import { todayText } from '../lib/day.ts';
 
 type TokenParams = { Params: { token: string } };
 const acceptSchema = z.object({
@@ -34,7 +35,8 @@ async function byToken(token: string, db: Db = pool, lock = false): Promise<Doc>
   return d;
 }
 
-const expired = (d: Doc) => d.kind === 'quote' && !!d.due_date && d.due_date < new Date().toISOString().slice(0, 10);
+/** Valid until the end of its last day, where the shop is. */
+const expired = async (d: Doc) => d.kind === 'quote' && !!d.due_date && d.due_date < await todayText(d.workspace_id);
 
 /** Tells the deal's owner (and whoever created the document) in the app. */
 async function notifyTeam(db: Db, d: Doc, title: string, body: string) {
@@ -58,6 +60,7 @@ export async function publicDocumentRoutes(app: FastifyInstance) {
         await notifyTeam(db, d, `${d.bill_to_name || 'The customer'} opened ${label(d)}`, 'Opened from the link in your email.');
       });
     }
+    const late = await expired(d);
     const s = await documentSettings(d.workspace_id);
     const balance = moneyMinus(d.total, d.paid_amount ?? 0), items = asItems(await loadItems(d.id));
     const k = d.kind === 'invoice' ? invoiceKhqr(d, s.khqr) : null;
@@ -73,7 +76,7 @@ export async function publicDocumentRoutes(app: FastifyInstance) {
       payments: payments.map((p) => ({ id: p.id, receiptNo: p.receipt_no, amount: p.amount, paidOn: p.paid_on, method: customerMethod(p.method) })),
       seller: { name: s.sellerName, details: s.companyDetails },
       lang: await docLanguage(d),
-      expired: expired(d), canRespond: d.kind === 'quote' && d.status === 'sent' && !expired(d),
+      expired: late, canRespond: d.kind === 'quote' && d.status === 'sent' && !late,
       response: d.responded_at ? { at: d.responded_at, by: d.responded_by_name, note: d.customer_note, signature: d.signature ?? null } : null,
       requireSignature: s.requireSignature,
       khqr: k?.available ? { payload: k.payload, amount: k.amount, currency: k.currency, expiresAt: k.expiresAt, merchantName: k.merchantName, accountId: k.accountId } : null,
@@ -96,7 +99,7 @@ export async function publicDocumentRoutes(app: FastifyInstance) {
       const d = await byToken(req.params.token, db, true);
       if (d.kind !== 'quote') throw new AppError(409, 'NOT_A_QUOTE', 'Only quotes can be accepted');
       if (d.status !== 'sent') throw new AppError(409, 'ALREADY_ANSWERED', d.status === 'accepted' ? 'This quote has already been accepted.' : 'This quote is no longer open.');
-      if (expired(d)) throw new AppError(409, 'EXPIRED', 'This quote has expired. Please contact us for a new one.');
+      if (await expired(d)) throw new AppError(409, 'EXPIRED', 'This quote has expired. Please contact us for a new one.');
       const settings = await documentSettings(d.workspace_id, db);
       if (settings.requireSignature && !body.signature) { const msg = ct(await docLanguage(d, db), 'signNeeded'); throw badRequest(msg, { signature: msg }); }
       const signature = body.signature ?? null;
