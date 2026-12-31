@@ -1,32 +1,39 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { isHostPattern, wrongHost } from '@crm/shared';
 import { Copy, Eye, EyeOff, RefreshCw, Send, Webhook } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api.ts';
 import { Badge, Button, Card, ErrorState, Field, IconButton, Skeleton, Textarea } from '../../components/ui/primitives.tsx';
 import { relative } from '../../lib/format.ts';
 import { ConfirmDialog } from '../../components/ui/overlays.tsx';
+import { useForm } from '../records/form.tsx';
 
+const lines = (text: string) => text.split('\n').map((h) => h.trim()).filter(Boolean);
 interface Hooks { allowedHosts: string[]; secret: string }
 
 /** Admin card: which hosts automation rules may call, and the secret that signs each request. */
 export function WebhookSettings() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['webhook-settings'], queryFn: () => api.get<Hooks>('/settings/webhooks') });
-  const [hosts, setHosts] = useState('');
+  const form = useForm({ allowedHosts: '' }, (v): Record<string, string> => {
+    const bad = lines(v.allowedHosts).find((h) => !isHostPattern(h.toLowerCase()));
+    return bad ? { allowedHosts: wrongHost(bad) } : {};
+  });
+  const hosts = lines(form.values.allowedHosts);
   const [show, setShow] = useState(false);
   const [saving, setSaving] = useState(false);
   const [rotating, setRotating] = useState(false);
-  useEffect(() => { if (q.data) setHosts(q.data.allowedHosts.join('\n')); }, [q.data]);
-  const dirty = q.data && hosts.split('\n').map((h) => h.trim()).filter(Boolean).join('\n') !== q.data.allowedHosts.join('\n');
+  useEffect(() => { if (q.data) form.reset({ allowedHosts: q.data.allowedHosts.join('\n') }); }, [q.data]); // eslint-disable-line react-hooks/exhaustive-deps -- only when the saved list changed
+  const dirty = q.data && hosts.join('\n') !== q.data.allowedHosts.join('\n');
 
   const save = async () => {
     setSaving(true);
     try {
-      await api.put('/settings/webhooks', { allowedHosts: hosts.split('\n') });
+      await api.put('/settings/webhooks', { allowedHosts: hosts });
       await qc.invalidateQueries({ queryKey: ['webhook-settings'] });
       toast.success('Allow-list saved');
-    } catch (e) { toast.error(errorMessage(e)); } finally { setSaving(false); }
+    } catch (e) { if (!form.fromError(e)) toast.error(errorMessage(e)); } finally { setSaving(false); }
   };
   const rotate = async () => {
     try { await api.post('/settings/webhooks/rotate-secret', {}); await qc.invalidateQueries({ queryKey: ['webhook-settings'] }); setShow(true); toast.success('New signing secret created'); }
@@ -41,13 +48,13 @@ export function WebhookSettings() {
       {q.isLoading ? <div className="space-y-2"><Skeleton className="h-16" /><Skeleton className="h-8" /></div>
         : q.error ? <ErrorState message={errorMessage(q.error)} onRetry={() => q.refetch()} />
         : (
-          <div className="space-y-4">
+          <div {...form.bind} className="space-y-4">
             <p className="text-sm text-muted">
               The “Call a webhook” action sends a signed JSON POST to another system (Zapier, Make, your own server). For safety it can
               only call <strong>https</strong> addresses on hosts listed here, never private network addresses, and it doesn’t follow redirects.
             </p>
-            <Field label="Allowed hosts" htmlFor="wh-hosts" hint="One per line, e.g. hooks.zapier.com or *.example.com for all subdomains">
-              <Textarea id="wh-hosts" rows={4} value={hosts} onChange={(e) => setHosts(e.target.value)} placeholder="hooks.zapier.com" />
+            <Field label="Allowed hosts" htmlFor="wh-hosts" name="allowedHosts" error={form.errors.allowedHosts} hint="One per line, e.g. hooks.zapier.com or *.example.com for all subdomains">
+              <Textarea id="wh-hosts" rows={4} value={form.values.allowedHosts} onChange={(e) => form.set('allowedHosts', e.target.value)} placeholder="hooks.zapier.com" />
             </Field>
             <div className="flex justify-end"><Button size="sm" variant="primary" loading={saving} disabled={!dirty} onClick={save}>Save allow-list</Button></div>
             <Field label="Signing secret" htmlFor="wh-secret" hint="Each request carries X-CRM-Signature: sha256=HMAC-SHA256(secret, body). Verify it on the receiving side.">

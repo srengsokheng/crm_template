@@ -319,7 +319,7 @@ export async function authRoutes(app: FastifyInstance) {
     if (!m?.is_active) throw inviteInvalid();
     // The admin who invited them has the link too. For someone who already has an account it is not enough to sign in as them.
     if (m.password_hash && !(await tryPassword(req, m.email, body.password, m))) {
-      throw new AppError(400, 'VALIDATION_FAILED', 'This is not the password of your account', { password: 'Not the password of your account' });
+      throw new AppError(400, 'VALIDATION_FAILED', 'This is not the password of your account', { password: 'This is not the password of your account' });
     }
     if (!m.password_hash && (!body.name || body.password.length < 8)) {
       throw new AppError(400, 'VALIDATION_FAILED', 'Enter your name and choose a password', { ...(!body.name && { name: 'Required' }), ...(body.password.length < 8 && { password: 'At least 8 characters' }) });

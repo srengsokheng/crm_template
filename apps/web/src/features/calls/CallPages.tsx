@@ -8,6 +8,7 @@ import { Button, EmptyState, ErrorState, Field, Input, Skeleton } from '../../co
 import { CallRoom } from './CallRoom.tsx';
 import { PublicProblem } from '../../components/PublicProblem.tsx';
 import { PageTitle } from '../../components/ui/PageTitle.tsx';
+import { useForm } from '../records/form.tsx';
 import type { Transport } from './useCallRoom.ts';
 import { ct, type CustomerLanguage } from '@crm/shared';
 
@@ -45,13 +46,14 @@ export function CallPage() {
 /** The customer's page (/join/:token): no account needed, just a name. */
 export function GuestCallPage() {
   const token = useParams().token ?? '';
-  const [name, setName] = useState('');
   const info = useQuery({ queryKey: ['guest-call', token], retry: false, queryFn: async () => {
     const r = await fetch(`/api/v1/public/calls/${encodeURIComponent(token)}`);
     if (!r.ok) throw new Error(r.status === 404 ? 'bad' : 'error');
     return (await r.json()) as { title: string; status: 'open' | 'ended'; host: string; lang: CustomerLanguage };
   } });
   const lang = info.data?.lang ?? 'en';
+  const form = useForm({ name: '' }, (v): Record<string, string> => (v.name.trim() ? {} : { name: ct(lang, 'callEnterName') }));
+  const { name } = form.values;
   const transport = useMemo<Transport>(() => {
     const post = async (path: string, body: unknown) => {
       const failed = ct(lang, 'somethingWrong');
@@ -77,7 +79,8 @@ export function GuestCallPage() {
             <p className="mb-2 text-sm text-muted" lang={info.data!.lang === 'en' ? 'en' : 'km'}>{ct(info.data!.lang, 'callWith', { host: info.data!.host })}</p>
             <PageTitle text={info.data!.title} company={info.data!.host} />
             <CallRoom transport={transport} title={info.data!.title} myName={name.trim() || '…'} lang={info.data!.lang}
-              extra={<Field label={ct(info.data!.lang, 'callYourName')} htmlFor="guest-name" required><Input id="guest-name" autoComplete="name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} /></Field>}
+              mayJoin={() => { const wrong = form.check(); if (wrong.name) form.refuse(wrong); return !wrong.name; }}
+              extra={<div {...form.bind}><Field label={ct(info.data!.lang, 'callYourName')} htmlFor="guest-name" name="name" required error={form.errors.name}><Input id="guest-name" autoComplete="name" maxLength={80} value={name} onChange={(e) => form.set('name', e.target.value)} /></Field></div>}
               joinLabel={name.trim() ? ct(info.data!.lang, 'callJoin') : ct(info.data!.lang, 'callEnterName')} />
           </>
         )}

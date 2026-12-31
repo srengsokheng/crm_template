@@ -1,16 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Mail, Megaphone, MessageCircle, Send } from 'lucide-react';
 import { toast } from 'sonner';
-import { ct, personalize, type CustomerLanguage } from '@crm/shared';
+import { broadcastSchema, ct, personalize, type CustomerLanguage } from '@crm/shared';
 import { api, ApiError, errorMessage } from '../../lib/api.ts';
 import { cn } from '../../lib/cn.ts';
-import { dateTime, fromLocalInput, number, relative } from '../../lib/format.ts';
+import { dateTime, fromLocalInput, number, relative, toLocalInput } from '../../lib/format.ts';
 import { useDebounced, useDict, useMe } from '../../lib/hooks.ts';
 import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, PageHeader, Segmented, Select, Skeleton, Spinner, Textarea } from '../../components/ui/primitives.tsx';
 import { ConfirmDialog, Dialog } from '../../components/ui/overlays.tsx';
 import { FeedList, useFeed } from '../../components/ui/FeedList.tsx';
+import { check, useForm } from '../records/form.tsx';
 import { PublicProblem } from '../../components/PublicProblem.tsx';
 import { PageTitle } from '../../components/ui/PageTitle.tsx';
 
@@ -91,7 +92,8 @@ export function BroadcastRoute() {
   return <BroadcastDetail b={b} onEdit={() => setEditing(true)} />;
 }
 
-const blank = { name: '', channel: 'email', subject: '', body: '', contactTypeId: '', template: '', params: [] as string[] };
+interface Values extends Record<string, unknown> { name: string; channelId: string; subject: string; body: string; contactTypeId: string; template: string; params: { value: string }[] }
+const blank: Values = { name: '', channelId: 'email', subject: '', body: '', contactTypeId: '', template: '', params: [] };
 
 function BroadcastEditor({ initial, onDone }: { initial?: Broadcast; onDone?: () => void }) {
   const nav = useNavigate();
@@ -99,42 +101,43 @@ function BroadcastEditor({ initial, onDone }: { initial?: Broadcast; onDone?: ()
   const types = useDict('contact_type');
   const channels = useQuery({ queryKey: ['channels'], queryFn: () => api.get<{ data: Channel[] }>('/channels') });
   const usable = (channels.data?.data ?? []).filter((c) => c.kind === 'telegram_bot' || c.kind === 'whatsapp');
-  const [f, setF] = useState(() => initial ? {
-    name: initial.name, channel: initial.channelKind === 'email' ? 'email' : String(initial.channelId), subject: initial.subject, body: initial.body,
+  const form = useForm<Values>(initial ? {
+    name: initial.name, channelId: initial.channelKind === 'email' ? 'email' : String(initial.channelId), subject: initial.subject, body: initial.body,
     contactTypeId: initial.contactTypeId ? String(initial.contactTypeId) : '', template: initial.template ? `${initial.template.name}|${initial.template.language}` : '',
-    params: initial.template?.params ?? [],
-  } : blank);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+    params: (initial.template?.params ?? []).map((value) => ({ value })),
+  } : blank, (v): Record<string, string> => ({ ...check(broadcastSchema, payload(v)), ...(kind === 'whatsapp' && tpl && Object.fromEntries(v.params.flatMap((p, i) => (p.value.trim() ? [] : [[`params.${i}`, 'Fill in this blank']])))) }));
+  const { values: f, errors, set } = form;
   const [busy, setBusy] = useState<'' | 'save' | 'send'>('');
   const [sendOpen, setSendOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const ch = usable.find((c) => String(c.id) === f.channel);
-  const kind: Kind = f.channel === 'email' ? 'email' : (ch?.kind as Kind | undefined) ?? 'telegram_bot';
+  const ch = usable.find((c) => String(c.id) === f.channelId);
+  const kind: Kind = f.channelId === 'email' ? 'email' : (ch?.kind as Kind | undefined) ?? 'telegram_bot';
 
   const templates = useQuery({ queryKey: ['broadcast-templates', ch?.id], enabled: kind === 'whatsapp' && !!ch, retry: false,
     queryFn: () => api.get<{ data: Template[] }>(`/broadcasts/templates?channelId=${ch!.id}`) });
   const tpl = templates.data?.data.find((t) => `${t.name}|${t.language}` === f.template);
-  useEffect(() => { if (tpl && f.params.length !== tpl.params) setF((v) => ({ ...v, params: Array.from({ length: tpl.params }, (_, i) => v.params[i] ?? '') })); }, [tpl, f.params.length]);
+  useEffect(() => { if (tpl && f.params.length !== tpl.params) form.setValues((v) => ({ ...v, params: Array.from({ length: tpl.params }, (_, i) => v.params[i] ?? { value: '' }) })); }, [tpl, f.params.length]); // eslint-disable-line react-hooks/exhaustive-deps -- only when the template has other blanks
 
   const audKey = useDebounced(`${kind}|${ch?.id ?? ''}|${f.contactTypeId}`, 200);
   const audience = useQuery({ queryKey: ['broadcast-audience', audKey], enabled: kind === 'email' || !!ch, staleTime: 0, refetchOnMount: 'always',
     queryFn: () => { const [k, c, t] = audKey.split('|'); return api.get<{ count: number; optedOut: number }>(`/broadcasts/audience?channelKind=${k}&channelId=${c}&contactTypeId=${t}`); } });
 
-  const payload = () => ({
-    name: f.name, channelKind: kind, channelId: kind === 'email' ? null : Number(f.channel), subject: kind === 'email' ? f.subject : '',
-    body: kind === 'whatsapp' ? '' : f.body, contactTypeId: kind === 'email' && f.contactTypeId ? Number(f.contactTypeId) : null,
-    template: kind === 'whatsapp' && tpl ? { name: tpl.name, language: tpl.language, params: f.params } : null,
+  const payload = (v: Values) => ({
+    name: v.name, channelKind: kind, channelId: kind === 'email' ? null : Number(v.channelId), subject: kind === 'email' ? v.subject : '',
+    body: kind === 'whatsapp' ? '' : v.body, contactTypeId: kind === 'email' && v.contactTypeId ? Number(v.contactTypeId) : null,
+    template: kind === 'whatsapp' && tpl ? { name: tpl.name, language: tpl.language, params: v.params.map((p) => p.value) } : null,
   });
+  /** Is there something missing? Shows it and says no: before "Send to 40 people?", not after it. */
+  const complete = () => { const wrong = form.check(); if (!Object.keys(wrong).length) return true; form.refuse(wrong); return false; };
   const save = async (): Promise<Broadcast | null> => {
-    setErrors({});
+    if (!complete()) return null;
     try {
-      const saved = initial ? await api.put<Broadcast>(`/broadcasts/${initial.id}`, payload()) : await api.post<Broadcast>('/broadcasts', payload());
+      const saved = initial ? await api.put<Broadcast>(`/broadcasts/${initial.id}`, payload(f)) : await api.post<Broadcast>('/broadcasts', payload(f));
       qc.invalidateQueries({ queryKey: ['broadcasts'] });
       qc.setQueryData(['broadcast', saved.id], saved);
       return saved;
     } catch (e) {
-      if (e instanceof ApiError && e.fields) setErrors(Object.fromEntries(Object.entries(e.fields).map(([k, v]) => [k.split('.')[0], v])));
-      toast.error(errorMessage(e));
+      if (!form.fromError(e)) toast.error(errorMessage(e));
       return null;
     }
   };
@@ -147,7 +150,12 @@ function BroadcastEditor({ initial, onDone }: { initial?: Broadcast; onDone?: ()
     onDone?.();
     if (!initial) nav(`/broadcasts/${saved.id}`, { replace: true });
   };
-  const send = async (sendAt: string | null) => {
+  const openSend = () => {
+    if (!complete()) return;
+    if (audience.data?.count) setSendOpen(true); else toast.error('Nobody would get this broadcast yet.');
+  };
+  /** Gives back what is wrong with the time, to show it next to it. */
+  const send = async (sendAt: string | null): Promise<string | undefined> => {
     setBusy('send');
     try {
       const saved = await save();
@@ -160,14 +168,14 @@ function BroadcastEditor({ initial, onDone }: { initial?: Broadcast; onDone?: ()
       onDone?.();
       nav(`/broadcasts/${out.id}`, { replace: true });
     } catch (e) {
-      if (e instanceof ApiError && e.fields) setErrors(Object.fromEntries(Object.entries(e.fields).map(([k, v]) => [k.split('.')[0], v])));
+      if (e instanceof ApiError && e.fields?.sendAt) return e.fields.sendAt;
       toast.error(errorMessage(e));
     } finally { setBusy(''); }
   };
 
   const sampleName = 'Dara Sok';
   const preview = kind === 'whatsapp'
-    ? (tpl ? [tpl.header, tpl.body.replace(/\{\{(\d+)\}\}/g, (m, n) => personalize(f.params[Number(n) - 1] || m, sampleName)), tpl.footer].filter(Boolean).join('\n\n') : '')
+    ? (tpl ? [tpl.header, tpl.body.replace(/\{\{(\d+)\}\}/g, (m, n) => personalize(f.params[Number(n) - 1]?.value || m, sampleName)), tpl.footer].filter(Boolean).join('\n\n') : '')
     : personalize(f.body, sampleName);
 
   return (
@@ -176,17 +184,17 @@ function BroadcastEditor({ initial, onDone }: { initial?: Broadcast; onDone?: ()
         actions={<>
           {initial && <Button variant="ghost" onClick={() => setDeleting(true)}>Delete</Button>}
           <Button disabled={!!busy} onClick={saveDraft}>{busy === 'save' ? 'Saving…' : 'Save draft'}</Button>
-          <Button variant="primary" icon={<Send className="size-4" />} disabled={!!busy || !audience.data?.count} onClick={() => setSendOpen(true)}>Send…</Button>
+          <Button variant="primary" icon={<Send className="size-4" />} disabled={!!busy} onClick={openSend}>Send…</Button>
         </>} />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         <Card>
-          <div className="space-y-4">
-            <Field label="Name (only your team sees it)" htmlFor="bc-name" required error={errors.name}>
-              <Input id="bc-name" maxLength={120} value={f.name} placeholder="e.g. November offer" onChange={(e) => setF({ ...f, name: e.target.value })} />
+          <div {...form.bind} className="space-y-4">
+            <Field label="Name (only your team sees it)" htmlFor="bc-name" name="name" required error={errors.name}>
+              <Input id="bc-name" maxLength={120} value={f.name} placeholder="e.g. November offer" onChange={(e) => set('name', e.target.value)} />
             </Field>
-            <Field label="Send through" htmlFor="bc-channel" error={errors.channelId}
+            <Field label="Send through" htmlFor="bc-channel" name="channelId" error={errors.channelId}
               hint={kind === 'telegram_bot' ? 'Everyone who chatted with this bot privately.' : kind === 'whatsapp' ? 'Everyone who messaged this WhatsApp number. Meta only allows approved templates here.' : 'Contacts with an email address. Each email has an unsubscribe link.'}>
-              <Select id="bc-channel" value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value, template: '', params: [] })}>
+              <Select id="bc-channel" value={f.channelId} onChange={(e) => { set('channelId', e.target.value); set('template', ''); set('params', []); }}>
                 <option value="email">Email</option>
                 {usable.map((c) => <option key={c.id} value={c.id} disabled={c.status !== 'active'}>{KIND_LABEL[c.kind as Kind]} · {c.name}{c.status !== 'active' ? ' (disabled)' : ''}</option>)}
               </Select>
@@ -196,28 +204,28 @@ function BroadcastEditor({ initial, onDone }: { initial?: Broadcast; onDone?: ()
             )}
             {kind === 'email' && (
               <>
-                <Field label="Contacts" htmlFor="bc-type" error={errors.contactTypeId}>
-                  <Select id="bc-type" value={f.contactTypeId} onChange={(e) => setF({ ...f, contactTypeId: e.target.value })}>
+                <Field label="Contacts" htmlFor="bc-type" name="contactTypeId" error={errors.contactTypeId}>
+                  <Select id="bc-type" value={f.contactTypeId} onChange={(e) => set('contactTypeId', e.target.value)}>
                     <option value="">All contacts with an email address</option>
                     {types.map((t) => <option key={t.id} value={t.id}>Only {t.label}</option>)}
                   </Select>
                 </Field>
-                <Field label="Subject" htmlFor="bc-subject" required error={errors.subject}>
-                  <Input id="bc-subject" maxLength={200} value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} />
+                <Field label="Subject" htmlFor="bc-subject" name="subject" required error={errors.subject}>
+                  <Input id="bc-subject" maxLength={200} value={f.subject} onChange={(e) => set('subject', e.target.value)} />
                 </Field>
               </>
             )}
             {kind !== 'whatsapp' ? (
-              <Field label="Message" htmlFor="bc-body" required error={errors.body} hint="{{first_name}} and {{name}} are replaced with each person’s name.">
-                <Textarea id="bc-body" rows={8} maxLength={4000} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} />
+              <Field label="Message" htmlFor="bc-body" name="body" required error={errors.body} hint="{{first_name}} and {{name}} are replaced with each person’s name.">
+                <Textarea id="bc-body" rows={8} maxLength={4000} value={f.body} onChange={(e) => set('body', e.target.value)} />
               </Field>
             ) : templates.isLoading ? <Skeleton className="h-10" />
               : templates.isError ? <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-100" role="alert">{errorMessage(templates.error)} <Link className={linkCls} to="/settings/channels">Open channel settings</Link></p>
               : (
                 <>
-                  <Field label="Approved template" htmlFor="bc-tpl" required error={errors.template}
+                  <Field label="Approved template" htmlFor="bc-tpl" name="template" required error={errors.template}
                     hint={templates.data?.data.length ? 'Templates are written and approved in WhatsApp Manager.' : 'No approved templates yet. Create one in WhatsApp Manager; approval usually takes minutes.'}>
-                    <Select id="bc-tpl" value={f.template} onChange={(e) => setF({ ...f, template: e.target.value, params: [] })}>
+                    <Select id="bc-tpl" value={f.template} onChange={(e) => { set('template', e.target.value); set('params', []); }}>
                       <option value="">Pick a template…</option>
                       {templates.data?.data.map((t) => <option key={`${t.name}|${t.language}`} value={`${t.name}|${t.language}`}>{t.name} ({t.language}){t.category ? ` · ${t.category.toLowerCase()}` : ''}</option>)}
                     </Select>
@@ -225,8 +233,8 @@ function BroadcastEditor({ initial, onDone }: { initial?: Broadcast; onDone?: ()
                   {tpl && tpl.params > 0 && (
                     <div className="grid gap-3 sm:grid-cols-2">
                       {f.params.map((p, i) => (
-                        <Field key={i} label={`Blank {{${i + 1}}}`} htmlFor={`bc-p${i}`} required hint={i === 0 ? 'Use {{first_name}} for each person’s name' : undefined}>
-                          <Input id={`bc-p${i}`} maxLength={1000} value={p} onChange={(e) => setF({ ...f, params: f.params.map((x, j) => (j === i ? e.target.value : x)) })} />
+                        <Field key={i} label={`Blank {{${i + 1}}}`} htmlFor={`bc-p${i}`} name={`params.${i}`} required error={errors[`params.${i}`]} hint={i === 0 ? 'Use {{first_name}} for each person’s name' : undefined}>
+                          <Input id={`bc-p${i}`} maxLength={1000} value={p.value} onChange={(e) => set('params', f.params.map((x, j) => (j === i ? { value: e.target.value } : x)))} />
                         </Field>
                       ))}
                     </div>
@@ -256,7 +264,7 @@ function BroadcastEditor({ initial, onDone }: { initial?: Broadcast; onDone?: ()
           </Card>
         </div>
       </div>
-      <SendDialog open={sendOpen} onOpenChange={setSendOpen} people={audience.data?.count ?? 0} busy={busy === 'send'} onSend={send} />
+      {sendOpen && <SendDialog onClose={() => setSendOpen(false)} people={audience.data?.count ?? 0} busy={busy === 'send'} onSend={send} />}
       {initial && (
         <ConfirmDialog open={deleting} onOpenChange={setDeleting} title="Delete this draft?" description="It was never sent, so nobody is affected." danger confirmLabel="Delete"
           onConfirm={async () => {
@@ -268,21 +276,29 @@ function BroadcastEditor({ initial, onDone }: { initial?: Broadcast; onDone?: ()
   );
 }
 
-function SendDialog({ open, onOpenChange, people, busy, onSend }: { open: boolean; onOpenChange: (v: boolean) => void; people: number; busy: boolean; onSend: (sendAt: string | null) => void }) {
+function SendDialog({ onClose, people, busy, onSend }: { onClose: () => void; people: number; busy: boolean; onSend: (sendAt: string | null) => Promise<string | undefined> }) {
   const [when, setWhen] = useState<'now' | 'later'>('now');
-  const [at, setAt] = useState('');
-  const soon = new Date(Date.now() + 5 * 60_000);
-  const min = new Date(soon.getTime() - soon.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
   const later = when === 'later';
+  const f = useForm({ sendAt: '' }, (v): Record<string, string> => {
+    const at = later ? new Date(v.sendAt).getTime() : Infinity;
+    return Number.isNaN(at) ? { sendAt: 'Choose a day and a time' } : at < Date.now() ? { sendAt: 'Pick a time in the future' } : {};
+  });
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const wrong = f.check();
+    if (wrong.sendAt) { f.refuse(wrong); return; }
+    const problem = await onSend(later ? fromLocalInput(f.values.sendAt) : null);
+    if (problem) f.refuse({ sendAt: problem });
+  };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={`Send to ${number(people)} ${people === 1 ? 'person' : 'people'}?`}
+    <Dialog open onOpenChange={(v) => !v && onClose()} title={`Send to ${number(people)} ${people === 1 ? 'person' : 'people'}?`}
       description="Once it’s sent it can’t be taken back. You can stop it while it’s still going out."
-      footer={<><Button onClick={() => onOpenChange(false)}>Cancel</Button>
-        <Button variant="primary" disabled={busy || (later && !at)} onClick={() => onSend(later ? fromLocalInput(at) : null)}>{busy ? 'Working…' : later ? 'Schedule' : 'Send now'}</Button></>}>
-      <div className="space-y-3">
+      footer={<><Button onClick={onClose}>Cancel</Button>
+        <Button type="submit" form="bc-send" variant="primary" disabled={busy}>{busy ? 'Working…' : later ? 'Schedule' : 'Send now'}</Button></>}>
+      <form id="bc-send" {...f.bind} onSubmit={submit} className="space-y-3" noValidate>
         <Segmented value={when} onChange={setWhen} options={[{ value: 'now', label: 'Now' }, { value: 'later', label: 'Later' }]} />
-        {later && <Field label="Send at" htmlFor="bc-at" hint="Your local time"><Input id="bc-at" type="datetime-local" min={min} value={at} onChange={(e) => setAt(e.target.value)} /></Field>}
-      </div>
+        {later && <Field label="Send at" htmlFor="bc-at" name="sendAt" required error={f.errors.sendAt} hint="Your local time"><Input id="bc-at" type="datetime-local" min={toLocalInput(new Date().toISOString())} value={f.values.sendAt} onChange={(e) => f.set('sendAt', e.target.value)} /></Field>}
+      </form>
     </Dialog>
   );
 }

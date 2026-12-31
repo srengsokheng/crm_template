@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Combine, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
 import { CompanyForm } from './CompanyForm.tsx';
+import { companyUpdateSchema } from '@crm/shared';
 import { api } from '../../lib/api.ts';
 import { money, personName } from '../../lib/format.ts';
 import { useCan, useDictLabel, useUserName, useFieldLock } from '../../lib/hooks.ts';
@@ -10,7 +11,7 @@ import type { Method } from '../../lib/types.ts';
 import { Avatar, Button, Card, IconButton, Input, Select, Textarea } from '../../components/ui/primitives.tsx';
 import { Menu } from '../../components/ui/overlays.tsx';
 import { useCreate } from '../../app/create.tsx';
-import { AddressEditor, addressPayload, DictSelect, formatAddress, LANGUAGE_DEFAULT, languageLabel, LanguageSelect, MethodsEditor, methodsPayload, UserSelect, type Address } from '../records/form.tsx';
+import { AddressEditor, addressPayload, DictSelect, formatAddress, LANGUAGE_DEFAULT, languageLabel, LanguageSelect, MethodsEditor, methodsPayload, UserSelect, type Address, check } from '../records/form.tsx';
 import { CustomFieldsRows, EditButton, EditRow, RecordError, RecordShell, RecordSkeleton, useDeleteWithUndo } from '../records/record.tsx';
 import { MethodsView } from '../records/MethodsView.tsx';
 import { RelatedDeals, type RelatedDeal } from '../records/RelatedDeals.tsx';
@@ -68,17 +69,17 @@ export function CompanyDetail() {
         <MergeUndoBanner entity="company" id={id} canEdit={edit} />
         <Card title="Details">
           <div className="divide-y divide-[var(--border)]">
-            <EditRow label="Name" required value={c.name} canEdit={edit} locked={locked('company', 'name')} display={c.name} renderEditor={(v, s) => <Input autoFocus value={v} onChange={(e) => s(e.target.value)} />} onSave={(v) => patch({ name: v, version: c.version })} />
-            <EditRow label="Contact details" value={c.methods} canEdit={edit} display={<MethodsView methods={c.methods} />} renderEditor={(v, s) => <MethodsEditor value={v} onChange={s} kinds={['website', 'phone', 'email']} />} onSave={(v) => patch({ methods: methodsPayload(v) })} />
+            <EditRow name="name" rules={(v) => check(companyUpdateSchema, { name: v })} label="Name" required value={c.name} canEdit={edit} locked={locked('company', 'name')} display={c.name} renderEditor={(v, s) => <Input autoFocus value={v} onChange={(e) => s(e.target.value)} />} onSave={(v) => patch({ name: v, version: c.version })} />
+            <EditRow name="methods" rules={(v) => check(companyUpdateSchema, { methods: methodsPayload(v) })} label="Contact details" value={c.methods} canEdit={edit} display={<MethodsView methods={c.methods} />} renderEditor={(v, s, errors) => <MethodsEditor value={v} onChange={s} errors={errors} kinds={['website', 'phone', 'email']} />} onSave={(v) => patch({ methods: methodsPayload(v) })} />
             <EditRow label="Type" value={c.typeId} canEdit={edit} locked={locked('company', 'typeId')} display={label(c.typeId)} renderEditor={(v, s) => <DictSelect kind="company_type" value={v} onChange={s} />} onSave={(v) => patch({ typeId: v })} />
             <EditRow label="Industry" value={c.industryId} canEdit={edit} locked={locked('company', 'industryId')} display={label(c.industryId)} renderEditor={(v, s) => <DictSelect kind="industry" value={v} onChange={s} />} onSave={(v) => patch({ industryId: v })} />
             <EditRow label="Size" value={c.sizeId} canEdit={edit} locked={locked('company', 'sizeId')} display={label(c.sizeId)} renderEditor={(v, s) => <DictSelect kind="company_size" value={v} onChange={s} />} onSave={(v) => patch({ sizeId: v })} />
-            <EditRow label="Annual revenue" value={c.annualRevenue ?? ''} canEdit={edit} locked={locked('company', 'annualRevenue')} display={money(c.annualRevenue, c.currency)} renderEditor={(v, s) => <Input inputMode="decimal" value={v} onChange={(e) => s(e.target.value)} />} onSave={(v) => patch({ annualRevenue: v || null })} />
+            <EditRow name="annualRevenue" rules={(v) => check(companyUpdateSchema, { annualRevenue: v || null })} label="Annual revenue" value={c.annualRevenue ?? ''} canEdit={edit} locked={locked('company', 'annualRevenue')} display={money(c.annualRevenue, c.currency)} renderEditor={(v, s) => <Input inputMode="decimal" value={v} onChange={(e) => s(e.target.value)} />} onSave={(v) => patch({ annualRevenue: v || null })} />
             <EditRow label="Address" value={(c.address ?? {}) as Address} canEdit={edit} locked={locked('company', 'address')} display={formatAddress(c.address) || <span className="text-muted">—</span>} renderEditor={(v, s) => <AddressEditor value={v} onChange={s} />} onSave={(v) => patch({ address: addressPayload(v) })} />
             <EditRow label="Language" value={c.language} canEdit={edit} locked={locked('company', 'language')} display={languageLabel(c.language) ?? <span className="text-muted">{LANGUAGE_DEFAULT.company}</span>} renderEditor={(v, s) => <LanguageSelect entity="company" value={v} onChange={s} />} onSave={(v) => patch({ language: v })} />
             <EditRow label="Owner" value={c.ownerId} canEdit={edit} locked={locked('company', 'ownerId')} display={userName(c.ownerId)} renderEditor={(v, s) => <UserSelect value={v} onChange={(x) => s(x ?? v)} />} onSave={(v) => patch({ ownerId: v })} />
             <EditRow label="Visibility" value={c.visibility} canEdit={edit} locked={locked('company', 'visibility')} display={c.visibility === 'private' ? 'Private (owner & admins)' : 'Shared'} renderEditor={(v, s) => <Select value={v} onChange={(e) => s(e.target.value)}><option value="shared">Shared</option><option value="private">Private</option></Select>} onSave={(v) => patch({ visibility: v })} />
-            <EditRow label="About" value={c.description ?? ''} canEdit={edit} locked={locked('company', 'description')} display={c.description ? <span className="whitespace-pre-wrap">{c.description}</span> : <span className="text-muted">—</span>} renderEditor={(v, s) => <Textarea autoFocus value={v} onChange={(e) => s(e.target.value)} />} onSave={(v) => patch({ description: v || null })} />
+            <EditRow name="description" rules={(v) => check(companyUpdateSchema, { description: v })} label="About" value={c.description ?? ''} canEdit={edit} locked={locked('company', 'description')} display={c.description ? <span className="whitespace-pre-wrap">{c.description}</span> : <span className="text-muted">—</span>} renderEditor={(v, s) => <Textarea autoFocus value={v} onChange={(e) => s(e.target.value)} />} onSave={(v) => patch({ description: v || null })} />
             <CustomFieldsRows entity="company" custom={c.custom} canEdit={edit} onSave={(p) => patch({ custom: p })} />
           </div>
         </Card>

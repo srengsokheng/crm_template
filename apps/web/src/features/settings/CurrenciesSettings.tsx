@@ -1,13 +1,14 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Plus } from 'lucide-react';
-import { CURRENCIES } from '@crm/shared';
-import { api, ApiError, errorMessage } from '../../lib/api.ts';
+import { CURRENCIES, exchangeRateSchema } from '@crm/shared';
+import { api, errorMessage } from '../../lib/api.ts';
 import { date } from '../../lib/format.ts';
 import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, Select, Skeleton } from '../../components/ui/primitives.tsx';
 import { DeleteButton } from '../../components/ui/overlays.tsx';
 import { AdminOnly } from './SettingsLayout.tsx';
+import { check, useForm } from '../records/form.tsx';
 
 interface Rate { id: number; currency: string; rate: string; validFrom: string; current: boolean; createdByName: string | null }
 
@@ -18,15 +19,14 @@ export function CurrenciesSettings() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['exchange-rates'], queryFn: () => api.get<{ baseCurrency: string; data: Rate[]; missing: string[] }>('/exchange-rates') });
   const base = q.data?.baseCurrency ?? 'USD';
-  const [form, setForm] = useState({ currency: '', rate: '', validFrom: today() });
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const f = useForm({ currency: '', rate: '', validFrom: today() }, (v) => check(exchangeRateSchema, v));
   const [busy, setBusy] = useState(false);
   const refresh = () => { qc.invalidateQueries({ queryKey: ['exchange-rates'] }); qc.invalidateQueries({ queryKey: ['dashboard'] }); qc.invalidateQueries({ queryKey: ['report'] }); };
-  const add = async () => {
-    setBusy(true); setErrors({});
-    try { await api.post('/exchange-rates', form); toast.success(`Rate for ${form.currency.toUpperCase()} saved`); setForm({ currency: '', rate: '', validFrom: today() }); refresh(); }
-    catch (e) { setErrors(e instanceof ApiError ? e.fields ?? { rate: e.message } : { rate: errorMessage(e) }); }
-    finally { setBusy(false); }
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try { await api.post('/exchange-rates', f.values); toast.success(`Rate for ${f.values.currency} saved`); f.reset(); refresh(); }
+    catch (err) { if (!f.fromError(err)) toast.error(errorMessage(err)); } finally { setBusy(false); }
   };
   const remove = async (r: Rate) => {
     try { await api.del(`/exchange-rates/${r.id}`); toast.success('Rate deleted'); refresh(); } catch (e) { toast.error(errorMessage(e)); }
@@ -42,24 +42,24 @@ export function CurrenciesSettings() {
           </p>
           {q.data && q.data.missing.length > 0 && (
             <p className="mb-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
-              Needed: {q.data.missing.map((c) => <button key={c} type="button" className="mr-2 font-medium underline" onClick={() => setForm({ ...form, currency: c })}>{c}</button>)}
+              Needed: {q.data.missing.map((c) => <button key={c} type="button" className="mr-2 font-medium underline" onClick={() => f.set('currency', c)}>{c}</button>)}
               — records in these currencies are left out of totals until a rate exists.
             </p>
           )}
-          <form className="grid gap-3 sm:grid-cols-[8rem_minmax(0,1fr)_10rem_auto] sm:items-end" onSubmit={(e) => { e.preventDefault(); void add(); }}>
-            <Field label="Currency" htmlFor="rate-cur" error={errors.currency}>
-              <Select id="rate-cur" value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} invalid={!!errors.currency}>
+          <form {...f.bind} className="grid gap-3 sm:grid-cols-[8rem_minmax(0,1fr)_10rem_auto] sm:items-start" onSubmit={add} noValidate>
+            <Field label="Currency" htmlFor="rate-cur" name="currency" required error={f.errors.currency}>
+              <Select id="rate-cur" value={f.values.currency} onChange={(e) => f.set('currency', e.target.value)}>
                 <option value="">Choose…</option>
                 {[...new Set([...(q.data?.missing ?? []), ...options])].map((c) => <option key={c} value={c}>{c}</option>)}
               </Select>
             </Field>
-            <Field label={`1 ${form.currency || 'unit'} = ? ${base}`} htmlFor="rate-val" error={errors.rate}>
-              <Input id="rate-val" inputMode="decimal" placeholder="e.g. 1.0850" value={form.rate} onChange={(e) => setForm({ ...form, rate: e.target.value })} invalid={!!errors.rate} />
+            <Field label={`1 ${f.values.currency || 'unit'} = ? ${base}`} htmlFor="rate-val" name="rate" required error={f.errors.rate}>
+              <Input id="rate-val" inputMode="decimal" placeholder="e.g. 1.0850" value={f.values.rate} onChange={(e) => f.set('rate', e.target.value)} />
             </Field>
-            <Field label="Valid from" htmlFor="rate-from" error={errors.validFrom}>
-              <Input id="rate-from" type="date" value={form.validFrom} onChange={(e) => setForm({ ...form, validFrom: e.target.value })} />
+            <Field label="Valid from" htmlFor="rate-from" name="validFrom" required error={f.errors.validFrom}>
+              <Input id="rate-from" type="date" value={f.values.validFrom} onChange={(e) => f.set('validFrom', e.target.value)} />
             </Field>
-            <Button type="submit" variant="primary" icon={<Plus className="size-4" />} loading={busy} disabled={!form.currency || !form.rate}>Add rate</Button>
+            <Button type="submit" variant="primary" className="sm:mt-6" icon={<Plus className="size-4" />} loading={busy}>Add rate</Button>
           </form>
         </Card>
         <Card title="Rates" padded={false}>

@@ -43,13 +43,23 @@ const hasWidth = (c?: string) => !!c && /(^|\s)(max-|min-)?w-/.test(c.replace(/(
 const control = 'rounded-[var(--radius-control)] border border-base surface px-3 text-sm placeholder:text-[var(--muted)]/70 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 disabled:opacity-60';
 
 /** What the Field around an input says about it: is it wrong, and where is the text that explains it. */
-const FieldNote = createContext<{ invalid?: boolean; note?: string }>({});
+const FieldNote = createContext<{ invalid?: boolean; note?: string; label?: string }>({});
 /** For a control of its own inside a Field: is the field wrong, and which text says so. */
 export const useNote = (invalid?: boolean) => {
   const f = useContext(FieldNote);
   const wrong = invalid ?? f.invalid ?? false;
-  return { wrong, aria: { 'aria-invalid': wrong || undefined, 'aria-describedby': f.note } };
+  return { wrong, aria: { 'aria-label': f.label, 'aria-invalid': wrong || undefined, 'aria-describedby': f.note } };
 };
+/** A field whose name is written beside it, as on record pages: gives its input that name, and the error under it. */
+export function InlineField({ label, name, error, children }: { label: string; name: string; error?: string; children: ReactNode }) {
+  const note = useId();
+  return (
+    <div data-field={name} className="space-y-1.5">
+      <FieldNote value={{ label, invalid: !!error, note: error ? note : undefined }}>{children}</FieldNote>
+      {error && <p id={note} className="text-xs text-rose-600 first-letter:uppercase" role="alert">{error}</p>}
+    </div>
+  );
+}
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }>(function Input({ className, invalid, ...rest }, ref) {
   const { wrong, aria } = useNote(invalid);
@@ -65,13 +75,15 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
 });
 
 /** A labelled input with its hint or error. `name` = the field's name in the form (`useForm`), to check it when it is left. */
-export function Field({ label, error, hint, required, children, className, htmlFor, name }: {
+export function Field({ label, hideLabel, error, hint, required, children, className, htmlFor, name }: {
   label: ReactNode; error?: string; hint?: ReactNode; required?: boolean; children: ReactNode; className?: string; htmlFor?: string; name?: string;
+  /** Only for screen readers, where what is around it already names it (a table column, a row). */
+  hideLabel?: boolean;
 }) {
   const note = useId();
   return (
     <div className={cn('space-y-1.5', className)} data-field={name}>
-      <label htmlFor={htmlFor} className="block text-[13px] font-medium">
+      <label htmlFor={htmlFor} className={hideLabel ? 'sr-only' : 'block text-[13px] font-medium'}>
         {label}{required && <span className="text-rose-600"> *</span>}
       </label>
       <FieldNote value={{ invalid: !!error, note: error || hint ? note : undefined }}>{children}</FieldNote>

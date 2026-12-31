@@ -25,8 +25,8 @@ const STATE_NOTE: Partial<Record<RTCPeerConnectionState, string>> = { new: 'conn
  * The call screen: camera preview and "Join", then the video grid and controls. Used by team members (CallPage) and
  * guests with the link (GuestCallPage).
  */
-export function CallRoom({ transport, title, myName, guestUrl, canEnd, onEnd, joinLabel, extra, lang = 'en' }: {
-  transport: Transport; title: string; myName: string; guestUrl?: string | null; canEnd?: boolean; onEnd?: () => Promise<void>; joinLabel?: string; extra?: ReactNode;
+export function CallRoom({ transport, title, myName, guestUrl, canEnd, onEnd, joinLabel, extra, mayJoin, lang = 'en' }: {
+  transport: Transport; title: string; myName: string; guestUrl?: string | null; canEnd?: boolean; onEnd?: () => Promise<void>; joinLabel?: string; extra?: ReactNode; /** Asked before joining: false when something has to be filled in first. */ mayJoin?: () => boolean;
   /** Guests see the host workspace's customer language; team members English. */
   lang?: CustomerLanguage;
 }) {
@@ -62,7 +62,7 @@ export function CallRoom({ transport, title, myName, guestUrl, canEnd, onEnd, jo
           {extra}
           <div className="flex flex-wrap items-center justify-center gap-2">
             <Controls room={room} t={t} />
-            <Button variant="primary" disabled={room.status === 'joining' || !room.local} onClick={() => void room.join()} icon={room.status === 'joining' ? <Spinner className="size-4 text-white" /> : <Video className="size-4" />}>
+            <Button variant="primary" disabled={room.status === 'joining' || !room.local} onClick={() => { if (mayJoin?.() ?? true) void room.join(); }} icon={room.status === 'joining' ? <Spinner className="size-4 text-white" /> : <Video className="size-4" />}>
               {room.status === 'joining' ? t('callJoining') : (joinLabel ?? t('callJoin'))}
             </Button>
           </div>

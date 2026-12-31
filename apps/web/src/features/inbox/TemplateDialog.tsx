@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { FileText } from 'lucide-react';
 import { api, ApiError, errorMessage } from '../../lib/api.ts';
 import { Button, EmptyState, ErrorState, Field, Input, Select, Skeleton } from '../../components/ui/primitives.tsx';
 import { Dialog } from '../../components/ui/overlays.tsx';
+import { useForm } from '../records/form.tsx';
 
 interface Template { name: string; language: string; category: string; header: string | null; body: string; footer: string | null; params: number }
 
@@ -26,44 +27,49 @@ export function TemplateDialog({ conversationId, customerName, open, onOpenChang
     queryFn: () => api.get<{ data: Template[] }>(`/inbox/conversations/${conversationId}/templates`),
   });
   const templates = useMemo(() => list.data?.data ?? [], [list.data]);
-  const [key, setKey] = useState('');
-  const [values, setValues] = useState<string[]>([]);
+  const f = useForm({ key: '', params: [] as { value: string }[] }, (v): Record<string, string> => (v.key
+    ? Object.fromEntries(v.params.flatMap((p, i) => (p.value.trim() ? [] : [[`params.${i}`, 'Fill in this blank']]))) : { key: 'Choose a template' }));
+  const { key, params } = f.values, values = params.map((p) => p.value);
   const [sending, setSending] = useState(false);
-  const t = templates.find((x) => `${x.name}|${x.language}` === key) ?? null;
-  useEffect(() => { if (open) { setKey(''); setValues([]); } }, [open]);
-  useEffect(() => {
+  const find = (k: string) => templates.find((x) => `${x.name}|${x.language}` === k) ?? null;
+  const t = find(key);
+  useEffect(() => { if (open) f.reset(); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- only when it opens
+  const pick = (k: string) => {
+    const next = find(k);
+    f.set('key', k);
     // The first blank is usually the name: start with the customer's first name.
-    if (t) setValues(Array.from({ length: t.params }, (_, i) => (i === 0 && /^\s*(hi|hello|dear|សួស្តី)\b/i.test(t.body) ? customerName.split(' ')[0] : '')));
-  }, [t, customerName]);
-  const ready = !!t && values.every((v) => v.trim());
-  const send = async () => {
-    if (!t) return;
+    f.set('params', Array.from({ length: next?.params ?? 0 }, (_, i) => ({ value: i === 0 && /^\s*(hi|hello|dear|សួស្តី)\b/i.test(next!.body) ? customerName.split(' ')[0] : '' })));
+  };
+  const send = async (e: FormEvent) => {
+    e.preventDefault();
+    const wrong = f.check();
+    if (Object.keys(wrong).length || !t) { f.refuse(wrong); return; }
     setSending(true);
     try {
       await api.post(`/inbox/conversations/${conversationId}/templates`, { name: t.name, language: t.language, params: values.map((v) => v.trim()) });
       onSent(); onOpenChange(false); toast.success('Template sent');
-    } catch (e) { toast.error(errorMessage(e)); } finally { setSending(false); }
+    } catch (err) { toast.error(errorMessage(err)); } finally { setSending(false); }
   };
   const noWaba = list.error instanceof ApiError && list.error.status === 409;
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title="Send a WhatsApp template"
       description="After 24 hours without a message from the customer, WhatsApp only delivers templates that Meta has approved for your business."
-      footer={<><Button onClick={() => onOpenChange(false)}>Cancel</Button><Button variant="primary" disabled={!ready || sending} onClick={send}>{sending ? 'Sending…' : 'Send template'}</Button></>}>
+      footer={<><Button onClick={() => onOpenChange(false)}>Cancel</Button><Button type="submit" form="tpl-form" variant="primary" disabled={!templates.length || sending}>{sending ? 'Sending…' : 'Send template'}</Button></>}>
       {list.isLoading ? <div className="space-y-2"><Skeleton className="h-9" /><Skeleton className="h-24" /></div>
         : noWaba ? <EmptyState icon={<FileText className="size-5" />} title="Templates aren’t set up" description={errorMessage(list.error)} />
         : list.isError ? <ErrorState message={errorMessage(list.error)} onRetry={() => list.refetch()} />
         : templates.length === 0 ? <EmptyState icon={<FileText className="size-5" />} title="No approved templates" description="Create one in WhatsApp Manager → Message templates. Once Meta approves it, it shows up here." />
         : (
-          <div className="space-y-3">
-            <Field label="Template" htmlFor="tpl-pick">
-              <Select id="tpl-pick" value={key} onChange={(e) => setKey(e.target.value)}>
+          <form id="tpl-form" {...f.bind} onSubmit={send} className="space-y-3" noValidate>
+            <Field label="Template" htmlFor="tpl-pick" name="key" required error={f.errors.key}>
+              <Select id="tpl-pick" value={key} onChange={(e) => pick(e.target.value)}>
                 <option value="">Choose…</option>
                 {templates.map((x) => <option key={`${x.name}|${x.language}`} value={`${x.name}|${x.language}`}>{x.name.replace(/_/g, ' ')} · {x.language}{x.category ? ` · ${x.category.toLowerCase()}` : ''}</option>)}
               </Select>
             </Field>
             {t && values.map((v, i) => (
-              <Field key={i} label={`Blank {{${i + 1}}}`} htmlFor={`tpl-v${i}`} required>
-                <Input id={`tpl-v${i}`} maxLength={1024} value={v} onChange={(e) => setValues((vs) => vs.map((x, j) => (j === i ? e.target.value : x)))} />
+              <Field key={i} label={`Blank {{${i + 1}}}`} htmlFor={`tpl-v${i}`} name={`params.${i}`} required error={f.errors[`params.${i}`]}>
+                <Input id={`tpl-v${i}`} maxLength={1024} value={v} onChange={(e) => f.set('params', params.map((x, j) => (j === i ? { value: e.target.value } : x)))} />
               </Field>
             ))}
             {t && (
@@ -72,7 +78,7 @@ export function TemplateDialog({ conversationId, customerName, open, onOpenChang
                 <p className="whitespace-pre-wrap rounded-md bg-[var(--surface-2)] px-3 py-2 text-sm" aria-label="Template preview">{preview(t, values)}</p>
               </div>
             )}
-          </div>
+          </form>
         )}
     </Dialog>
   );

@@ -94,10 +94,13 @@ export function useForm<T extends Record<string, unknown>>(initial: T, rules?: (
       const box = e.target.closest<HTMLElement>('[data-field]');
       if (!rules || !box || box.contains(e.relatedTarget)) return;
       // A message moves what is below it: wait for the end of a click, or the button that was clicked is no longer there.
-      const check = () => { for (const e of RELEASED) window.removeEventListener(e, check); window.setTimeout(() => leave(box)); };
-      if (pressed.current) for (const e of RELEASED) window.addEventListener(e, check); else check();
+      const look = () => { for (const e of RELEASED) window.removeEventListener(e, look); window.setTimeout(() => leave(box)); };
+      if (pressed.current) for (const e of RELEASED) window.addEventListener(e, look); else look();
     },
   };
+
+  /** What the rules say about everything in the form, whether somebody was in it or not. */
+  const check = () => broken(values);
 
   /** Shows these errors and goes to the first field that is wrong. True when each of them is next to a field. */
   const refuse = (found: Errors): boolean => {
@@ -125,7 +128,9 @@ export function useForm<T extends Record<string, unknown>>(initial: T, rules?: (
   /** The error of a field that stands for several paths ("emailTo" for "emailTo.1"). */
   const errorOf = (path: string): string | undefined => errors[path] ?? Object.entries(errors).find(([k]) => isUnder(k, path))?.[1];
   const isChanged = (k: string) => !same(start[k], values[k]);
-  return { values, set, setValues, errors, setErrors, errorOf, refuse, fromError, bind, isChanged };
+  /** Empty again, as if nobody had touched it: for a form that stays on the page after it was sent. */
+  const reset = (to: T = start) => { setValues(to); setErrors({}); edited.current.clear(); };
+  return { values, set, setValues, errors, setErrors, errorOf, check, refuse, fromError, bind, isChanged, reset };
 }
 
 /**
@@ -204,18 +209,18 @@ export function MethodsEditor({ value, onChange, errors = {}, kinds = ['email', 
   const id = useId();
   const update = (i: number, patch: Partial<Method>) => onChange(value.map((m, j) => (j === i ? { ...m, ...patch } : m)));
   return (
-    <div className="space-y-2">
+    <div className="@container space-y-2">
       {value.map((m, i) => (
         <div key={i} className="space-y-1" data-field={`methods.${i}`}>
           <div className="flex gap-2">
-            <Select aria-label="Type" className="w-32 shrink-0" value={m.kind} onChange={(e) => update(i, { kind: e.target.value as Method['kind'], label: LABELS[e.target.value as Method['kind']][0] })}>
+            <Select aria-label="Type" className="w-28 shrink-0 @md:w-32" value={m.kind} onChange={(e) => update(i, { kind: e.target.value as Method['kind'], label: LABELS[e.target.value as Method['kind']][0] })}>
               {(['email', 'phone', 'website', 'messenger'] as const).map((k) => <option key={k} value={k}>{KIND_LABELS[k]}</option>)}
             </Select>
             <Input aria-label={KIND_LABELS[m.kind]} value={m.value} invalid={!!errors[`methods.${i}.value`]} aria-describedby={errors[`methods.${i}.value`] ? `${id}-${i}` : undefined}
               type={m.kind === 'email' ? 'email' : m.kind === 'phone' ? 'tel' : 'text'}
               placeholder={m.kind === 'email' ? 'name@company.com' : m.kind === 'phone' ? '+1 555 010 0199' : m.kind === 'website' ? 'https://' : '@handle'}
               onChange={(e) => update(i, { value: e.target.value })} />
-            <Select aria-label="Label" className="w-28 shrink-0 max-sm:hidden" value={m.label} onChange={(e) => update(i, { label: e.target.value })}>
+            <Select aria-label="Label" className="w-28 shrink-0 @max-md:hidden" value={m.label} onChange={(e) => update(i, { label: e.target.value })}>
               {LABELS[m.kind].map((l) => <option key={l} value={l}>{l}</option>)}
             </Select>
             <IconButton label="Remove" onClick={() => onChange(value.filter((_, j) => j !== i))}><Trash2 className="size-4" /></IconButton>

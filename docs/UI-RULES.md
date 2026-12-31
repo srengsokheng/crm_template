@@ -86,6 +86,15 @@ one-off in the feature.
   the first mistake inside. The message moves with its row, and a row nobody filled in is left out instead of refused.
 - What somebody typed stays in the box until it is right, also a number with a comma or an address that is none. Live
   totals count half a number as 0; money functions throw on it (`calcLine`, `moneyCompare`), so never hand them typed text.
+- A setting in a list that is saved on its own (stage names, list choices) uses `SaveOnLeave` from
+  `features/settings/inline.tsx`: leaving it or Enter saves, Escape brings the saved value back, and what can't be saved
+  stays as typed with the reason under it. A line to add one more uses `AddOne`.
+- Save, Send and Add can be pressed while something is missing and then say what. They are grey only while working, or when
+  nothing has changed. What only this form can know (two passwords that differ) is refused with `f.check()` and `f.refuse(…)`
+  before anything is sent.
+- Checks that are more than the shape of a field are one shared function for form and server (`ruleErrors` for automation
+  rules), so both say the same words. On the server `badRequest(message, { field: message })` puts them next to the field.
+- Messages start with a word, not with what was typed: the first letter is shown as a capital.
 - A button that works with the saved record (Send, Repeat) saves what was typed first, or shows what is wrong with it.
 - A form for a new record asks for what is needed most of the time; seldom-used built-in fields go into `MoreFields`, which
   names them, remembers being open, and opens for a mistake. Required fields and the workspace's own fields stay outside;

@@ -57,7 +57,7 @@ describe('auth', () => {
     expect((await x.get(`/auth/invite/${token}`)).body).toMatchObject({ email: a.email, name: 'Ada', hasAccount: true });
     const refused = await x.post('/auth/accept-invite', { token, name: 'Taken over', password: 'my-own-choice-1' });
     expect(refused.status).toBe(400);
-    expect(refused.body.error.fields).toEqual({ password: 'Not the password of your account' });
+    expect(refused.body.error.fields).toEqual({ password: 'This is not the password of your account' });
     expect((await x.get('/auth/me')).status).toBe(401);
     // With the password it works, and changes neither the name nor the password.
     expect((await x.post('/auth/accept-invite', { token, name: 'Taken over', password: 'password123' })).status).toBe(200);

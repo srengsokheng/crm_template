@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { q, q1, sql, tx, type Db } from '../db/index.ts';
 import { audit, diff } from '../lib/audit.ts';
 import type { Ctx } from '../lib/context.ts';
-import { notFound } from '../lib/errors.ts';
+import { badRequest, notFound } from '../lib/errors.ts';
 import { exportCsv } from '../lib/exportList.ts';
 import { ctxOf } from '../lib/http.ts';
 import { likeTerm, qs, runList, type ListSpec } from '../lib/list.ts';
@@ -100,10 +100,16 @@ export async function productRoutes(app: FastifyInstance) {
 
   // Categories (admin)
   const catSchema = z.object({ name: z.string().trim().min(1, 'Required').max(80) });
+  const assertNewCategory = async (workspaceId: number, name: string, but = 0) => {
+    if (!(await q1(sql`SELECT 1 FROM product_categories WHERE workspace_id = ${workspaceId} AND lower(name) = lower(${name}) AND id <> ${but}`))) return;
+    const message = 'There is already a category with this name';
+    throw badRequest(message, { name: message });
+  };
   app.post('/product-categories', async (req, reply) => {
     const ctx = ctxOf(req);
     requireAdmin(ctx);
     const body = parse(catSchema, req.body);
+    await assertNewCategory(ctx.workspaceId, body.name);
     const row = await q1(sql`INSERT INTO product_categories (workspace_id, name, sort)
       VALUES (${ctx.workspaceId}, ${body.name}, (SELECT coalesce(max(sort),0)+1 FROM product_categories WHERE workspace_id = ${ctx.workspaceId})) RETURNING *`);
     return reply.code(201).send(camel(row));
@@ -112,6 +118,7 @@ export async function productRoutes(app: FastifyInstance) {
     const ctx = ctxOf(req);
     requireAdmin(ctx);
     const body = parse(catSchema, req.body);
+    await assertNewCategory(ctx.workspaceId, body.name, Number(req.params.id));
     const row = await q1(sql`UPDATE product_categories SET name = ${body.name} WHERE id = ${Number(req.params.id)} AND workspace_id = ${ctx.workspaceId} RETURNING *`);
     if (!row) throw notFound('Category');
     return camel(row);

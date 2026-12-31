@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
+import { inviteSchema, teamSchema } from '@crm/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
@@ -8,8 +9,11 @@ import { useMe, useMeta } from '../../lib/hooks.ts';
 import { Avatar, Badge, Button, Card, Checkbox, ErrorState, Field, Input, Select, Skeleton } from '../../components/ui/primitives.tsx';
 import { ConfirmDialog, DeleteButton, Dialog } from '../../components/ui/overlays.tsx';
 import { AdminOnly } from './SettingsLayout.tsx';
+import { check, useForm } from '../records/form.tsx';
+import { roleInWords } from './roleInWords.ts';
 
-interface Role { id: number; name: string; isAdmin: boolean }
+interface Role { id: number; name: string; isAdmin: boolean; grants: Record<string, Record<string, string>> }
+interface Team { id?: number; name: string; memberIds: number[] }
 interface Invite { inviteUrl: string; emailed: boolean; email: string }
 
 /** What happened to an invitation: emailed or not, plus the link to share by hand. */
@@ -49,7 +53,7 @@ export function UsersSettings() {
     try { const r = await api.post<Omit<Invite, 'email'>>('/users/invite', { email: u.email, name: u.name, roleId: u.roleId }); setResent({ ...r, email: u.email }); }
     catch (e) { toast.error(errorMessage(e)); } finally { setResending(null); }
   };
-  const [team, setTeam] = useState<{ id?: number; name: string; memberIds: number[] } | null>(null);
+  const [team, setTeam] = useState<Team | null>(null);
   const call = async (fn: () => Promise<unknown>, ok?: string) => { try { await fn(); qc.invalidateQueries({ queryKey: ['meta'] }); qc.invalidateQueries({ queryKey: ['roles'] }); if (ok) toast.success(ok); return true; } catch (e) { toast.error(errorMessage(e)); return false; } };
   return (
     <AdminOnly>
@@ -105,7 +109,7 @@ export function UsersSettings() {
           ) : <p className="px-4 py-4 text-sm text-muted">Teams let people with “team” access see each other’s records.</p>}
         </Card>
       </div>
-      <InviteDialog open={inviting} onClose={() => setInviting(false)} roles={roles.data?.data ?? []} />
+      {inviting && <InviteDialog onClose={() => setInviting(false)} roles={roles.data?.data ?? []} />}
       <Dialog open={!!resent} onOpenChange={(v) => !v && setResent(null)} title="New invitation created" footer={<Button variant="primary" onClick={() => setResent(null)}>Done</Button>}>
         {resent && <InviteResult invite={resent} />}
       </Dialog>
@@ -115,44 +119,66 @@ export function UsersSettings() {
       <ConfirmDialog open={!!turningOff} onOpenChange={(v) => !v && setTurningOff(null)} danger title={`Turn off two-step sign-in for ${turningOff?.name}?`} confirmLabel="Turn off"
         description="Only do this if they lost their phone and their recovery codes, and you are sure it’s them who asks. Their password alone will be enough until they set it up again. They get an email about it."
         onConfirm={async () => { await call(() => api.post(`/users/${turningOff!.id}/two-step/off`), 'Two-step sign-in turned off'); qc.invalidateQueries({ queryKey: ['users-two-step'] }); setTurningOff(null); }} />
-      {team && (
-        <Dialog open onOpenChange={(v) => !v && setTeam(null)} title={team.id ? 'Edit team' : 'New team'}
-          footer={<><Button onClick={() => setTeam(null)}>Cancel</Button><Button variant="primary" disabled={!team.name.trim()} onClick={() => call(() => team.id ? api.patch(`/teams/${team.id}`, team) : api.post('/teams', team), 'Team saved').then((ok) => ok && setTeam(null))}>Save</Button></>}>
-          <div className="space-y-3">
-            <Field label="Name" htmlFor="t-name"><Input id="t-name" value={team.name} onChange={(e) => setTeam({ ...team, name: e.target.value })} /></Field>
-            <Field label="Members"><div className="grid gap-1.5 sm:grid-cols-2">{(meta?.users ?? []).map((u) => (
-              <Checkbox key={u.id} checked={team.memberIds.includes(u.id)} label={u.name} onChange={(c) => setTeam({ ...team, memberIds: c ? [...team.memberIds, u.id] : team.memberIds.filter((x) => x !== u.id) })} />
-            ))}</div></Field>
-          </div>
-        </Dialog>
-      )}
+      {team && <TeamDialog team={team} onClose={() => setTeam(null)} />}
     </AdminOnly>
   );
 }
 
-function InviteDialog({ open, onClose, roles }: { open: boolean; onClose: () => void; roles: Role[] }) {
+function TeamDialog({ team, onClose }: { team: Team; onClose: () => void }) {
   const qc = useQueryClient();
-  const [form, setForm] = useState({ email: '', name: '', roleId: 0 });
-  const [link, setLink] = useState<Invite | null>(null);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const { data: meta } = useMeta();
+  const f = useForm({ name: team.name, memberIds: team.memberIds }, (v) => check(teamSchema, v));
   const [busy, setBusy] = useState(false);
-  const roleId = form.roleId || roles.find((r) => r.name === 'Sales rep')?.id || roles[0]?.id;
-  const submit = async () => {
-    setBusy(true); setErrors({});
-    try { const r = await api.post<Omit<Invite, 'email'>>('/users/invite', { ...form, roleId }); setLink({ ...r, email: form.email }); qc.invalidateQueries({ queryKey: ['meta'] }); }
-    catch (e) { setErrors((e as { fields?: Record<string, string> }).fields ?? { email: errorMessage(e) }); } finally { setBusy(false); }
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await (team.id ? api.patch(`/teams/${team.id}`, f.values) : api.post('/teams', f.values));
+      qc.invalidateQueries({ queryKey: ['meta'] });
+      toast.success('Team saved');
+      onClose();
+    } catch (err) { if (!f.fromError(err)) toast.error(errorMessage(err)); setBusy(false); }
   };
-  const close = () => { setLink(null); setForm({ email: '', name: '', roleId: 0 }); onClose(); };
+  const members = f.values.memberIds;
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && close()} title="Invite a teammate"
+    <Dialog open onOpenChange={(v) => !v && onClose()} title={team.id ? 'Edit team' : 'New team'}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button type="submit" form="team-form" variant="primary" loading={busy}>Save</Button></>}>
+      <form id="team-form" {...f.bind} onSubmit={save} className="space-y-3" noValidate>
+        <Field label="Name" htmlFor="t-name" name="name" required error={f.errors.name}><Input id="t-name" autoFocus maxLength={60} value={f.values.name} onChange={(e) => f.set('name', e.target.value)} /></Field>
+        <fieldset data-field="memberIds">
+          <legend className="mb-1.5 text-[13px] font-medium">Members</legend>
+          <div className="grid gap-1.5 sm:grid-cols-2">{(meta?.users ?? []).map((u) => (
+            <Checkbox key={u.id} checked={members.includes(u.id)} label={u.name} onChange={(c) => f.set('memberIds', c ? [...members, u.id] : members.filter((x) => x !== u.id))} />
+          ))}</div>
+        </fieldset>
+      </form>
+    </Dialog>
+  );
+}
+
+function InviteDialog({ onClose, roles }: { onClose: () => void; roles: Role[] }) {
+  const qc = useQueryClient();
+  const f = useForm({ email: '', name: '', roleId: 0 }, (v) => check(inviteSchema, v));
+  const [link, setLink] = useState<Invite | null>(null);
+  const [busy, setBusy] = useState(false);
+  const role = roles.find((r) => r.id === f.values.roleId) ?? roles.find((r) => r.name === 'Sales rep') ?? roles[0];
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try { const r = await api.post<Omit<Invite, 'email'>>('/users/invite', { ...f.values, roleId: role?.id }); setLink({ ...r, email: f.values.email }); qc.invalidateQueries({ queryKey: ['meta'] }); }
+    catch (err) { if (!f.fromError(err)) toast.error(errorMessage(err)); } finally { setBusy(false); }
+  };
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()} title="Invite a teammate"
       description={link ? undefined : 'They’ll get a link to set their password.'}
-      footer={link ? <Button variant="primary" onClick={close}>Done</Button> : <><Button onClick={close}>Cancel</Button><Button variant="primary" loading={busy} onClick={submit}>Create invite</Button></>}>
+      footer={link ? <Button variant="primary" onClick={onClose}>Done</Button> : <><Button onClick={onClose}>Cancel</Button><Button type="submit" form="invite-form" variant="primary" loading={busy}>Create invite</Button></>}>
       {link ? <InviteResult invite={link} /> : (
-        <div className="space-y-3">
-          <Field label="Name" htmlFor="i-name" error={errors.name}><Input id="i-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
-          <Field label="Email" htmlFor="i-email" error={errors.email}><Input id="i-email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
-          <Field label="Role" htmlFor="i-role"><Select id="i-role" value={roleId} onChange={(e) => setForm({ ...form, roleId: Number(e.target.value) })}>{roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
-        </div>
+        <form id="invite-form" {...f.bind} onSubmit={submit} className="space-y-3" noValidate>
+          <Field label="Name" htmlFor="i-name" name="name" required error={f.errors.name}><Input id="i-name" autoFocus maxLength={100} value={f.values.name} onChange={(e) => f.set('name', e.target.value)} /></Field>
+          <Field label="Email" htmlFor="i-email" name="email" required error={f.errors.email}><Input id="i-email" type="email" value={f.values.email} onChange={(e) => f.set('email', e.target.value)} /></Field>
+          <Field label="Role" htmlFor="i-role" name="roleId" error={f.errors.roleId} hint={role && roleInWords(role)}>
+            <Select id="i-role" value={role?.id} onChange={(e) => f.set('roleId', Number(e.target.value))}>{roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
+        </form>
       )}
     </Dialog>
   );

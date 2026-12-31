@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { checkCustomValue, isEmptyValue } from '@crm/shared';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -8,9 +9,9 @@ import { useFields, useUserName, useFieldLock } from '../../lib/hooks.ts';
 import { cn } from '../../lib/cn.ts';
 import { useShortcut } from '../../lib/shortcuts.ts';
 import type { FieldDef } from '../../lib/types.ts';
-import { Button, Card, EmptyState, ErrorState, IconButton, Segmented, Skeleton } from '../../components/ui/primitives.tsx';
+import { Button, Card, EmptyState, ErrorState, Field, IconButton, InlineField, Segmented, Skeleton } from '../../components/ui/primitives.tsx';
 import { Dialog } from '../../components/ui/overlays.tsx';
-import { CustomFieldInput, customDisplay, useRequiredAt } from './form.tsx';
+import { CustomFieldInput, customDisplay, useForm, useRequiredAt } from './form.tsx';
 import { PageTitle } from '../../components/ui/PageTitle.tsx';
 
 /** The "Edit" button of a record page; E does the same. */
@@ -83,33 +84,51 @@ export function RecordError({ error, back }: { error: unknown; back: string }) {
   );
 }
 
+type Errors = Record<string, string>;
+interface EditorProps<T> {
+  label: string; value: T; renderEditor: (v: T, set: (v: T) => void, errors: Errors) => ReactNode; onSave: (v: T) => Promise<unknown>;
+  /** What the server calls the field: its errors are shown here. */
+  name?: string;
+  /** Says what is wrong with a value when the field is left; the server checks it again on Save. */
+  rules?: (v: T) => Errors;
+}
+
+/** The input of an EditRow. Its own part, so that it starts from the saved value each time it is opened. */
+function RowEditor<T>({ label, value, renderEditor, onSave, name = 'value', rules, onClose }: EditorProps<T> & { onClose: () => void }) {
+  const f = useForm<Record<string, unknown>>({ [name]: value }, rules && ((v) => rules(v[name] as T)));
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState('');
+  const save = async () => {
+    setSaving(true); setProblem('');
+    try { await onSave(f.values[name] as T); onClose(); }
+    catch (e) { if (!f.fromError(e)) setProblem(errorMessage(e)); setSaving(false); }
+  };
+  return (
+    <div {...f.bind} className={cn('space-y-1.5', name === 'methods' && 'col-span-2')} onKeyDown={(e) => { if (e.key === 'Escape') onClose(); if (e.key === 'Enter' && (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)) { e.preventDefault(); void save(); } }}>
+      {/* Lists of phone numbers and emails say it next to the row that is wrong. */}
+      <InlineField label={label} name={name} error={name === 'methods' ? f.errors.methods : f.errorOf(name)}>{renderEditor(f.values[name] as T, (v) => { f.set(name, v); setProblem(''); }, f.errors)}</InlineField>
+      {problem && <p className="text-xs text-rose-600" role="alert">{problem}</p>}
+      <div className="flex gap-1.5">
+        <Button size="sm" variant="primary" loading={saving} onClick={save}>Save</Button>
+        <Button size="sm" variant="ghost" onClick={onClose}>Cancel</Button>
+      </div>
+    </div>
+  );
+}
+
 /** Editable row whose draft starts from a given value. */
-export function EditRow<T>({ label, value, display, renderEditor, onSave, canEdit = true, required, hint, locked }: {
-  label: string; value: T; display: ReactNode; renderEditor: (v: T, set: (v: T) => void) => ReactNode;
-  onSave: (v: T) => Promise<unknown>; canEdit?: boolean; required?: boolean; hint?: string;
+export function EditRow<T>({ label, value, display, renderEditor, onSave, name, rules, canEdit = true, required, hint, locked }: EditorProps<T> & {
+  display: ReactNode;
+  canEdit?: boolean; required?: boolean; hint?: string;
   /** Read-only for the user's role (field-level permission): shows a lock instead of the edit button. */
   locked?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState<T>(value);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const save = async () => {
-    setSaving(true); setError(null);
-    try { await onSave(draft); setEditing(false); } catch (e) { setError(errorMessage(e)); } finally { setSaving(false); }
-  };
   return (
     <div className="group grid grid-cols-[120px_minmax(0,1fr)] items-start gap-3 py-2 text-sm sm:grid-cols-[140px_minmax(0,1fr)]">
       <div className="pt-1 text-[13px] text-muted">{label}{required && <span className="text-rose-600"> *</span>}</div>
       {editing ? (
-        <div className="space-y-1.5" onKeyDown={(e) => { if (e.key === 'Escape') setEditing(false); if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement)) { e.preventDefault(); save(); } }}>
-          {renderEditor(draft, setDraft)}
-          {error && <p className="text-xs text-rose-600">{error}</p>}
-          <div className="flex gap-1.5">
-            <Button size="sm" variant="primary" loading={saving} onClick={save}>Save</Button>
-            <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
-          </div>
-        </div>
+        <RowEditor {...{ label, value, renderEditor, onSave, name, rules }} onClose={() => setEditing(false)} />
       ) : (
         <div className="flex min-w-0 items-start justify-between gap-2">
           <div className="min-w-0 wrap-anywhere pt-0.5">{display === '—' ? <span className="text-muted">—</span> : display}{hint && <div className="text-xs text-muted">{hint}</div>}</div>
@@ -119,7 +138,7 @@ export function EditRow<T>({ label, value, display, renderEditor, onSave, canEdi
             </span>
           )}
           {canEdit && !locked && (
-            <IconButton size="sm" label={`Edit ${label}`} className="opacity-50 transition-opacity group-hover:opacity-100 focus:opacity-100 max-md:opacity-100" onClick={() => { setDraft(value); setEditing(true); }}>
+            <IconButton size="sm" label={`Edit ${label}`} className="opacity-50 transition-opacity group-hover:opacity-100 focus:opacity-100 max-md:opacity-100" onClick={() => setEditing(true)}>
               <Pencil className="size-3.5" />
             </IconButton>
           )}
@@ -127,6 +146,13 @@ export function EditRow<T>({ label, value, display, renderEditor, onSave, canEdi
       )}
     </div>
   );
+}
+
+/** What is wrong with the value of one of the workspace's own fields. */
+export function wrongCustom(d: FieldDef, v: unknown, required: boolean): Errors {
+  if (isEmptyValue(v)) return required ? { [`custom.${d.key}`]: 'Required' } : {};
+  const r = checkCustomValue(d, v);
+  return r.ok ? {} : { [`custom.${d.key}`]: r.message };
 }
 
 export function CustomFieldsRows({ entity, custom, stageId, canEdit, onSave }: {
@@ -143,6 +169,7 @@ export function CustomFieldsRows({ entity, custom, stageId, canEdit, onSave }: {
         <EditRow<unknown> key={d.id} label={d.label} value={custom?.[d.key] ?? null} canEdit={canEdit} locked={locked(entity as 'deal', `custom.${d.key}`)} required={req.isRequired(d, stageId)}
           hint={d.required === 'from_stage' && !req.isRequired(d, stageId) ? `Required from ${req.fromLabel(d)}` : d.helpText ?? undefined}
           display={<span className={customDisplay(d, custom?.[d.key], userName) === '—' ? 'text-muted' : ''}>{customDisplay(d, custom?.[d.key], userName)}</span>}
+          name={`custom.${d.key}`} rules={(v) => wrongCustom(d, v, req.isRequired(d, stageId))}
           renderEditor={(v, set) => <CustomFieldInput def={d} value={v} onChange={set} />}
           onSave={(v) => onSave({ [d.key]: v })} />
       ))}
@@ -152,29 +179,28 @@ export function CustomFieldsRows({ entity, custom, stageId, canEdit, onSave }: {
 
 /** Ask for the custom fields the server said are missing (422 REQUIRED_FIELDS) and retry. */
 export function RequiredFieldsDialog({ fields, onCancel, onSubmit, title = 'A few details are needed' }: {
-  fields: FieldDef[] | null; onCancel: () => void; onSubmit: (custom: Record<string, unknown>) => Promise<void>; title?: string;
+  fields: FieldDef[]; onCancel: () => void; onSubmit: (custom: Record<string, unknown>) => Promise<void>; title?: string;
 }) {
-  const [values, setValues] = useState<Record<string, unknown>>({});
+  const f = useForm({ custom: {} as Record<string, unknown> }, (v) => Object.assign({}, ...fields.map((d) => wrongCustom(d, v.custom[d.key], true))) as Errors);
+  const { custom } = f.values;
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  if (!fields) return null;
-  const submit = async () => {
-    setSaving(true); setError(null);
-    try { await onSubmit(values); setValues({}); } catch (e) { setError(errorMessage(e)); } finally { setSaving(false); }
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const wrong = f.check();
+    if (Object.keys(wrong).length) { f.refuse(wrong); return; }
+    setSaving(true);
+    try { await onSubmit(custom); } catch (err) { if (!f.fromError(err)) toast.error(errorMessage(err)); } finally { setSaving(false); }
   };
   return (
     <Dialog open onOpenChange={(v) => !v && onCancel()} title={title} description="Fill these in to move to this stage."
-      footer={<><Button onClick={onCancel}>Cancel</Button><Button variant="primary" loading={saving} onClick={submit}>Save and move</Button></>}>
-      <div className="space-y-3">
-        {fields.map((f) => (
-          <div key={f.key} className="space-y-1.5">
-            <label className="block text-[13px] font-medium" htmlFor={`rf-${f.key}`}>{f.label}<span className="text-rose-600"> *</span></label>
-            <CustomFieldInput id={`rf-${f.key}`} def={f} value={values[f.key]} onChange={(v) => setValues((s) => ({ ...s, [f.key]: v }))} />
-            {f.helpText && <p className="text-xs text-muted">{f.helpText}</p>}
-          </div>
+      footer={<><Button onClick={onCancel}>Cancel</Button><Button type="submit" form="rf-form" variant="primary" loading={saving}>Save and move</Button></>}>
+      <form id="rf-form" {...f.bind} onSubmit={submit} className="space-y-3" noValidate>
+        {fields.map((d) => (
+          <Field key={d.key} label={d.label} htmlFor={`rf-${d.key}`} name={`custom.${d.key}`} required error={f.errors[`custom.${d.key}`]} hint={d.helpText ?? undefined}>
+            <CustomFieldInput id={`rf-${d.key}`} def={d} value={custom[d.key]} onChange={(v) => f.set('custom', { ...custom, [d.key]: v })} />
+          </Field>
         ))}
-        {error && <p className="text-sm text-rose-600">{error}</p>}
-      </div>
+      </form>
     </Dialog>
   );
 }

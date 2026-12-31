@@ -1,13 +1,14 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Bookmark, ChevronDown, Pencil, RefreshCw, Trash2, Users } from 'lucide-react';
-import type { SavedViewEntity } from '@crm/shared';
-import { api, ApiError, errorMessage } from '../../lib/api.ts';
+import { savedViewUpdateSchema, type SavedViewEntity } from '@crm/shared';
+import { api, errorMessage } from '../../lib/api.ts';
 import { cn } from '../../lib/cn.ts';
 import { Button, Checkbox, Field, Input } from '../../components/ui/primitives.tsx';
 import { ConfirmDialog, Dialog, Menu } from '../../components/ui/overlays.tsx';
+import { check, useForm } from './form.tsx';
 
 interface View { id: number; name: string; query: Record<string, string>; shared: boolean }
 
@@ -93,27 +94,27 @@ function ViewDialog({ entity, mode, view, canShare, query, onClose, onSaved }: {
   entity: SavedViewEntity; mode: 'create' | 'rename'; view?: View; canShare: boolean; query: Record<string, string>;
   onClose: () => void; onSaved: (v: View) => void;
 }) {
-  const [name, setName] = useState(view?.name ?? '');
-  const [shared, setShared] = useState(view?.shared ?? false);
-  const [error, setError] = useState<string | undefined>();
+  const f = useForm({ name: view?.name ?? '', shared: view?.shared ?? false }, (v) => check(savedViewUpdateSchema, v));
+  const { name, shared } = f.values;
   const [busy, setBusy] = useState(false);
-  const save = async () => {
-    setBusy(true); setError(undefined);
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
     try {
       const v = mode === 'create'
         ? await api.post<View>('/views', { entityType: entity, name, query, shared })
         : await api.patch<View>(`/views/${view!.id}`, { name, ...(canShare ? { shared } : {}) });
       toast.success(mode === 'create' ? 'View saved' : 'View renamed');
       onSaved(v);
-    } catch (e) { setError(e instanceof ApiError ? (e.fields?.name ?? e.message) : errorMessage(e)); setBusy(false); }
+    } catch (err) { if (!f.fromError(err)) toast.error(errorMessage(err)); setBusy(false); }
   };
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()} size="sm" title={mode === 'create' ? 'Save this view' : 'Rename view'}
       description={mode === 'create' ? 'Saves the current search, filters and sorting so you can come back with one click.' : undefined}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} disabled={!name.trim()} onClick={save}>{mode === 'create' ? 'Save view' : 'Save'}</Button></>}>
-      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (name.trim()) void save(); }}>
-        <Field label="Name" htmlFor="view-name" error={error}><Input id="view-name" autoFocus maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. My open deals" invalid={!!error} /></Field>
-        {canShare && <Checkbox checked={shared} onChange={setShared} label="Share with everyone in the workspace" />}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button type="submit" form="view-form" variant="primary" loading={busy}>{mode === 'create' ? 'Save view' : 'Save'}</Button></>}>
+      <form id="view-form" {...f.bind} className="space-y-3" onSubmit={save} noValidate>
+        <Field label="Name" htmlFor="view-name" name="name" required error={f.errors.name}><Input id="view-name" autoFocus maxLength={60} value={name} onChange={(e) => f.set('name', e.target.value)} placeholder="e.g. My open deals" /></Field>
+        {canShare && <Checkbox checked={shared} onChange={(v) => f.set('shared', v)} label="Share with everyone in the workspace" />}
       </form>
     </Dialog>
   );

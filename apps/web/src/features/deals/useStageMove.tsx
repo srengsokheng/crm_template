@@ -37,6 +37,7 @@ export function useStageMove(entity: 'deal' | 'lead', opts: { onOptimistic?: (id
     } catch (e) { toast.error(errorMessage(e)); }
   };
 
+  /** `custom`: the answers from the dialog, which shows by itself what the server says about them. */
   const run = async (p: Pending, custom?: Record<string, unknown>): Promise<void> => {
     opts.onOptimistic?.(p.id, p.to.id);
     try {
@@ -46,9 +47,8 @@ export function useStageMove(entity: 'deal' | 'lead', opts: { onOptimistic?: (id
       toast.success(`${verb}: ${p.title}`, { action: p.from && !(entity === 'lead' && p.to.kind === 'lost') ? { label: 'Undo', onClick: () => undo(p) } : undefined });
     } catch (e) {
       const fields = requiredFromError(e);
-      if (fields) { setRequired({ p, fields }); }
-      else toast.error(errorMessage(e));
-      if (!fields) throw e;
+      if (fields) setRequired({ p, fields });
+      else { if (!custom) toast.error(errorMessage(e)); throw e; }
     } finally {
       qc.invalidateQueries({ queryKey: [entity + 's-board'] });
       qc.invalidateQueries({ queryKey: [entity + 's'] });
@@ -72,8 +72,7 @@ export function useStageMove(entity: 'deal' | 'lead', opts: { onOptimistic?: (id
         kind={entity === 'deal' ? 'lost_reason' : 'disqualify_reason'}
         title={entity === 'deal' ? 'Mark deal as lost' : 'Disqualify lead'} confirmLabel={entity === 'deal' ? 'Mark as lost' : 'Disqualify'}
         onConfirm={async (reason) => { const p = { ...reasonFor!, reason }; await run(p).catch(() => {}); }} />
-      <RequiredFieldsDialog fields={required?.fields ?? null} onCancel={() => setRequired(null)}
-        onSubmit={async (custom) => { await run(required!.p, custom); }} />
+      {required && <RequiredFieldsDialog fields={required.fields} onCancel={() => setRequired(null)} onSubmit={(custom) => run(required.p, custom)} />}
     </>
   );
   return { move, dialogs };

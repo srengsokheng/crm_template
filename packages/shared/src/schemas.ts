@@ -95,15 +95,16 @@ const methods = z
   .optional();
 
 // ───────── Auth ─────────
+const emailAddress = z.email({ error: (i) => (i.input ? 'Invalid email address' : 'Required') }).max(200);
 export const signupSchema = z.object({
   workspaceName: trimmed(100).min(1, 'Required'),
   name: trimmed(100).min(1, 'Required'),
-  email: z.email('Invalid email address').max(200),
+  email: emailAddress,
   password: z.string().min(8, 'At least 8 characters').max(200),
 });
 /** Two-step sign-in: a code from the app or a recovery code (sent with the password), and "don't ask again on this browser". */
 const secondStep = { code: z.string().trim().max(40).optional(), trust: z.boolean().optional() };
-export const loginSchema = z.object({ email: z.email('Invalid email address'), password: z.string().min(1, 'Required'), ...secondStep });
+export const loginSchema = z.object({ email: emailAddress, password: z.string().min(1, 'Required'), ...secondStep });
 export const twoStepStartSchema = z.object({ currentPassword: z.string().min(1, 'Required') });
 /** Compulsory for the whole workspace, or everyone's own choice. */
 export const twoStepRequiredSchema = z.object({ required: z.boolean() });
@@ -117,7 +118,7 @@ export const profileSchema = z.object({
   timezone: z.string().max(60).refine(isValidTimeZone, 'Unknown time zone').nullable().optional(),
 });
 export const emailChangeSchema = z.object({
-  newEmail: z.email('Invalid email address').max(200),
+  newEmail: emailAddress,
   currentPassword: z.string().min(1, 'Required'),
 });
 export const emailConfirmSchema = z.object({ token: z.string().min(20).max(200) });
@@ -187,7 +188,7 @@ const partyChoice = z.discriminatedUnion('mode', [
 export const convertLeadSchema = z.object({
   contact: partyChoice,
   company: partyChoice,
-  deal: z.union([
+  deal: z.discriminatedUnion('create', [
     z.object({
       create: z.literal(true),
       pipelineId: optId, stageId: optId, title: optText(200), amount: optMoney, custom: customSchema,
@@ -322,7 +323,7 @@ export const dictionaryUpdateSchema = z.object({ label: trimmed(100).min(1).opti
 const grantsSchema = z.partialRecord(z.enum(PERMISSION_ENTITIES), z.partialRecord(z.enum(PERMISSION_ACTIONS), z.enum(SCOPES)));
 export const roleCreateSchema = z.object({ name: trimmed(60).min(1, 'Required'), grants: grantsSchema.default({}), fieldRules: z.lazy(() => fieldRulesSchema).optional() });
 export const roleUpdateSchema = z.object({ name: trimmed(60).min(1).optional(), grants: grantsSchema.optional(), fieldRules: z.lazy(() => fieldRulesSchema).optional() });
-export const inviteSchema = z.object({ email: z.email('Invalid email address'), name: trimmed(100).min(1, 'Required'), roleId: idSchema });
+export const inviteSchema = z.object({ email: emailAddress, name: trimmed(100).min(1, 'Required'), roleId: idSchema });
 export const memberUpdateSchema = z.object({ roleId: idSchema.optional(), status: z.enum(['active', 'disabled']).optional() });
 export const teamSchema = z.object({ name: trimmed(60).min(1, 'Required'), memberIds: z.array(idSchema).max(500).default([]) });
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM');
@@ -411,7 +412,7 @@ export const preferencesSchema = z.object({ emailReminders: z.boolean().optional
 export const emailSettingsSchema = z.object({ senderName: z.string().max(60).nullish() });
 
 // ───────── Password reset ─────────
-export const forgotPasswordSchema = z.object({ email: z.email('Invalid email address').max(200) });
+export const forgotPasswordSchema = z.object({ email: emailAddress });
 export const resetPasswordSchema = z.object({
   token: z.string().min(10).max(200),
   password: z.string().min(8, 'At least 8 characters').max(200),
@@ -439,11 +440,11 @@ export const savedViewUpdateSchema = z.object({
 
 // ───────── Exchange rates ─────────
 export const exchangeRateSchema = z.object({
-  currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, 'Use a 3-letter code like EUR'),
+  currency: z.string().trim().toUpperCase().min(1, 'Choose a currency').regex(/^[A-Z]{3}$/, 'Use a 3-letter code like EUR'),
   /** 1 unit of `currency` in the base currency, e.g. "1.0850". */
   rate: z.union([z.string(), z.number()]).transform((v) => String(v).trim())
     .refine((v) => /^\d{1,10}(\.\d{1,8})?$/.test(v) && Number(v) > 0, 'Enter a positive rate like 1.0850'),
-  validFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
+  validFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose a date'),
 });
 
 // ───────── Webhooks ─────────

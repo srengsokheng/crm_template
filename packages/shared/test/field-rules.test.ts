@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bookingCreateSchema, checkCustomValue, contactCreateSchema, dealCreateSchema, documentSettingsSchema, fieldErrors, lineItemsSchema, paymentSchema, productCreateSchema, workspaceUpdateSchema } from '../src/index.ts';
+import { bookingCreateSchema, checkCustomValue, contactCreateSchema, dealCreateSchema, documentSettingsSchema, fieldErrors, isHostPattern, lineItemsSchema, paymentSchema, productCreateSchema, ruleErrors, toOrigin, workspaceUpdateSchema } from '../src/index.ts';
 
 describe('what is wrong per field, in plain words', () => {
   it('names each field once, with rows by number', () => {
@@ -52,5 +52,23 @@ describe('the workspace’s own fields', () => {
     const wrong: [string, unknown][] = [['text', 5], ['text', 'x'.repeat(501)], ['url', 'acme.example'], ['number', 'four'], ['money', '1,500'], ['date', '1/5/2026'], ['datetime', 'soon'],
       ['boolean', 'yes'], ['select', 'c'], ['multiselect', ['a', 'c']], ['multiselect', 'a'], ['user', 0]];
     for (const [type, v] of wrong) expect(run(type, v), `${type} ${JSON.stringify(v)}`).toEqual({ ok: false, message: expect.stringMatching(/^(must|is|contains) /) });
+  });
+});
+
+describe('settings', () => {
+  it('a rule: only what the chosen action needs', () => {
+    expect(ruleErrors({ action: 'create_activity', config: { subject: 'Call {{ title }}', dueInDays: 0 } })).toEqual({});
+    expect(ruleErrors({ action: 'create_activity', config: { subject: 'Call', dueInDays: 'soon' } })).toEqual({ 'config.dueInDays': 'Use a whole number from 0 to 365' });
+    expect(ruleErrors({ action: 'notify', config: { message: 'New: {{name}}' } })).toEqual({ 'config.message': 'There is no {{name}}. Use {{title}}, {{amount}} or {{owner}}' });
+    expect(ruleErrors({ action: 'webhook', config: { url: 'hooks.example.com' } })).toEqual({ 'config.url': 'Enter a full URL, like https://hooks.example.com/crm' });
+    expect(ruleErrors({ action: 'add_note', config: { text: 'x' }, conditions: [{ op: 'empty' }] })).toEqual({});
+    expect(ruleErrors({ action: 'add_note', config: { text: 'x' }, conditions: [{ op: 'eq', value: false }] })).toEqual({});
+  });
+  it('a website is known by its address, also when a page of it was pasted', () => {
+    for (const [typed, origin] of [['www.example.com', 'https://www.example.com'], ['example.com.kh/contact?x=1', 'https://example.com.kh'], [' http://localhost:3000/a ', 'http://localhost:3000'], ['shop', 'shop']]) expect(toOrigin(typed)).toBe(origin);
+  });
+  it('a host of the webhook list, or everything under one', () => {
+    for (const ok of ['hooks.example.com', '*.example.com']) expect(isHostPattern(ok), ok).toBe(true);
+    for (const no of ['https://hooks.example.com', 'localhost', '*', 'a.*.com', 'hooks.example.com/x']) expect(isHostPattern(no), no).toBe(false);
   });
 });
