@@ -24,7 +24,7 @@ export function CompanyForm({ open, onClose, defaults, record }: { open: boolean
   } : {
     name: (defaults?.name as string) ?? '', typeId: null as number | null, industryId: null as number | null, sizeId: null as number | null, language: null as string | null,
     ownerId: me?.user.id ?? null as number | null,
-    methods: [{ kind: 'website', label: 'work', value: '' }, { kind: 'phone', label: 'work', value: '' }] as Method[],
+    methods: [{ kind: 'phone', label: 'work', value: '' }, { kind: 'website', label: 'work', value: '' }] as Method[],
     custom: {} as Record<string, unknown>,
   };
   const payload = (x: typeof initial) => clean({
@@ -66,7 +66,7 @@ export function CompanyForm({ open, onClose, defaults, record }: { open: boolean
       <form {...f.bind} className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(undefined); }}>
         <Field label="Company name" required htmlFor="co-name" error={f.errors.name} name="name"><Input id="co-name" autoFocus value={v.name} onChange={(e) => f.set('name', e.target.value)} /></Field>
         {!record && <DuplicateHint companyName={v.name} phones={v.methods.filter((m) => m.kind === 'phone').map((m) => m.value)} />}
-        <Field label="Website & phone"><MethodsEditor value={v.methods} onChange={(m) => f.set('methods', m)} errors={f.errors} kinds={['website', 'phone', 'email']} /></Field>
+        <Field label="Phone, email & website"><MethodsEditor value={v.methods} onChange={(m) => f.set('methods', m)} errors={f.errors} kinds={['phone', 'email', 'messenger', 'website']} /></Field>
         {record && more}
         {defs.filter((d) => !locked('company', `custom.${d.key}`)).map((d) => (
           <Field key={d.id} label={d.label} required={d.required === 'always'} htmlFor={`cof-${d.key}`} error={f.errors[`custom.${d.key}`]} hint={d.helpText ?? undefined} name={`custom.${d.key}`}>

@@ -198,12 +198,14 @@ export function clean<T extends Record<string, unknown>>(v: T): T {
   return out as T;
 }
 
-const KIND_LABELS: Record<Method['kind'], string> = { phone: 'Phone', email: 'Email', website: 'Website', messenger: 'Messenger' };
+const KIND_LABELS: Record<Method['kind'], string> = { phone: 'Phone', email: 'Email', website: 'Website', messenger: 'Chat app' };
+/** "Messenger" alone is Facebook's to most people. */
+const ADD_LABELS: Record<Method['kind'], string> = { phone: 'phone', email: 'email', website: 'website', messenger: 'Telegram or WhatsApp' };
 const LABELS: Record<Method['kind'], string[]> = {
   phone: ['work', 'mobile', 'home', 'other'], email: ['work', 'personal', 'other'], website: ['work', 'other'], messenger: ['telegram', 'whatsapp', 'other'],
 };
 
-export function MethodsEditor({ value, onChange, errors = {}, kinds = ['email', 'phone'] }: {
+export function MethodsEditor({ value, onChange, errors = {}, kinds = ['phone', 'email'] }: {
   value: Method[]; onChange: (v: Method[]) => void; errors?: Record<string, string>; kinds?: Method['kind'][];
 }) {
   const id = useId();
@@ -218,7 +220,7 @@ export function MethodsEditor({ value, onChange, errors = {}, kinds = ['email', 
             </Select>
             <Input aria-label={KIND_LABELS[m.kind]} value={m.value} invalid={!!errors[`methods.${i}.value`]} aria-describedby={errors[`methods.${i}.value`] ? `${id}-${i}` : undefined}
               type={m.kind === 'email' ? 'email' : m.kind === 'phone' ? 'tel' : 'text'}
-              placeholder={m.kind === 'email' ? 'name@company.com' : m.kind === 'phone' ? '+1 555 010 0199' : m.kind === 'website' ? 'https://' : '@handle'}
+              placeholder={m.kind === 'email' ? 'name@company.com' : m.kind === 'phone' ? '+855 12 345 678' : m.kind === 'website' ? 'https://' : '@name'}
               onChange={(e) => update(i, { value: e.target.value })} />
             <Select aria-label="Label" className="w-28 shrink-0 @max-md:hidden" value={m.label} onChange={(e) => update(i, { label: e.target.value })}>
               {LABELS[m.kind].map((l) => <option key={l} value={l}>{l}</option>)}
@@ -231,7 +233,7 @@ export function MethodsEditor({ value, onChange, errors = {}, kinds = ['email', 
       <div className="flex flex-wrap gap-2">
         {kinds.map((k) => (
           <button key={k} type="button" onClick={() => onChange([...value, { kind: k, label: LABELS[k][0], value: '' }])}
-            className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:underline"><Plus className="size-3" />Add {KIND_LABELS[k].toLowerCase()}</button>
+            className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:underline"><Plus className="size-3" />Add {ADD_LABELS[k]}</button>
         ))}
       </div>
     </div>

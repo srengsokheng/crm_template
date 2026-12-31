@@ -126,6 +126,8 @@ one-off in the feature.
 - Actions the user can't take are hidden (`useCan`), unless knowing they exist matters — then disabled with the reason
   in visible text.
 - What can be taken back is done at once, with **Undo** in the message; only what can't (or costs money) asks first.
+- A form on a page (not in a window) with a Save button calls `useUnsaved(changed)`, so nobody loses work by leaving; something on
+  the same page that would replace the form goes through `leaveSafely`.
 - A text somebody is writing isn't lost when they look at something else: a chat's reply and comment stay (`useDraft`).
 - Labels are verbs in sentence case: "Create invoice", "Mark as paid", not "Submit" or "OK".
 

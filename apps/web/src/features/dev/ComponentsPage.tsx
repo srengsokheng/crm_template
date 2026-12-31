@@ -59,7 +59,7 @@ export function ComponentsPage() {
       </Section>
       <Section title="Form fields" note="Every field has a visible label; errors say how to fix them.">
         <div className="grid w-full gap-3 sm:grid-cols-2">
-          <Field label="Deal name" required htmlFor="g-name"><Input id="g-name" placeholder="e.g. Acme — 3 robotic arms" /></Field>
+          <Field label="Deal name" required htmlFor="g-name"><Input id="g-name" placeholder="e.g. 40 chairs for Mekong Hotel" /></Field>
           <Field label="Amount" htmlFor="g-amt" error="Enter a number, like 1200.50"><Input id="g-amt" invalid defaultValue="12k" /></Field>
           <Field label="Stage" htmlFor="g-stage" hint="Where the deal is now"><Select id="g-stage"><option>New</option><option>Qualified</option></Select></Field>
           <Field label="Notes" htmlFor="g-notes"><Textarea id="g-notes" rows={2} /></Field>

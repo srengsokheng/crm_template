@@ -1,10 +1,11 @@
 import { useEffect, useId, useState, type FocusEvent } from 'react';
 import { toast } from 'sonner';
 import { ct, lineAmount, lineItemsSchema, sumRows, type LineInput } from '@crm/shared';
-import { Package, Plus, Trash2 } from 'lucide-react';
+import { Package, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api.ts';
 import { cn } from '../../lib/cn.ts';
 import { money } from '../../lib/format.ts';
+import { useUnsaved } from '../../lib/unsaved.ts';
 import type { LineItem } from '../../lib/types.ts';
 import { Button, Card, Field, IconButton, Input, Select } from '../../components/ui/primitives.tsx';
 import { EntityPicker } from '../../components/ui/EntityPicker.tsx';
@@ -19,8 +20,10 @@ const tidy = (r: LineItem): LineItem => ({ ...r, quantity: Number(r.quantity), d
 const num = (v: string | number | null) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
 
 /** Editable product rows with live totals; the server recomputes and stores the authoritative values. */
-export function LineItemsEditor({ items, currency, canEdit, onSave, amountMode, title = 'Products' }: {
-  items: LineItem[]; currency: string; canEdit: boolean; onSave: (items: LineItem[]) => Promise<void>; amountMode?: string; title?: string;
+export function LineItemsEditor({ items, currency, canEdit, onSave, onDirty, typedAmount, onFollow, title = 'Products' }: {
+  items: LineItem[]; currency: string; canEdit: boolean; onSave: (items: LineItem[]) => Promise<void>; title?: string;
+  /** Rows were changed and aren't saved yet. */ onDirty?: (dirty: boolean) => void;
+  /** A deal's amount that was typed in instead of added up, and what makes it follow the products. */ typedAmount?: string | null; onFollow?: () => void;
 }) {
   const f = useForm({ items }, (v) => check(lineItemsSchema, { items: itemsPayload(v.items) }));
   const { setValues, setErrors } = f, rows = f.values.items;
@@ -32,7 +35,16 @@ export function LineItemsEditor({ items, currency, canEdit, onSave, amountMode, 
   /** Typing replaces the number that is there. */
   const all = { onFocus: (e: FocusEvent<HTMLInputElement>) => e.target.select() };
   const update = (i: number, patch: Partial<LineItem>) => f.set('items', rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const before = JSON.stringify(items.map(tidy));
+  const dirty = editing && JSON.stringify(rows.filter((r) => !isBlank(r))) !== before;
+  useUnsaved(dirty);
+  useEffect(() => { onDirty?.(dirty); }, [dirty, onDirty]);
   const stop = () => { setEditing(false); setErrors({}); };
+  const cancel = () => {
+    if (dirty) toast('Changes thrown away', { duration: 10_000, action: { label: 'Undo', onClick: () => { setEditing(true); setValues({ items: rows }); } } });
+    stop();
+  };
+  const total = sumRows(items.map(norm)).at(-1)?.amount ?? '0';
   const save = async () => {
     const kept = rows.filter((r) => !isBlank(r));
     setSaving(true); setValues({ items: kept }); setErrors({});
@@ -41,7 +53,7 @@ export function LineItemsEditor({ items, currency, canEdit, onSave, amountMode, 
   };
   return (
     <Card title={`${title} (${items.length})`} padded={false}
-      actions={canEdit && !editing && <Button size="sm" variant="ghost" icon={<Plus className="size-3.5" />} onClick={() => { setEditing(true); if (!rows.length) setValues({ items: [blank()] }); }}>{items.length ? 'Edit' : 'Add'}</Button>}>
+      actions={canEdit && !editing && <Button size="sm" variant="ghost" icon={items.length ? <Pencil className="size-3.5" /> : <Plus className="size-3.5" />} onClick={() => { setEditing(true); if (!rows.length) setValues({ items: [blank()] }); }}>{items.length ? 'Edit' : 'Add'}</Button>}>
       {!editing ? (
         items.length ? (
           <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={title}>
@@ -60,7 +72,12 @@ export function LineItemsEditor({ items, currency, canEdit, onSave, amountMode, 
               </tbody>
             </table>
             <Totals lines={items.map(norm)} currency={currency} />
-            {amountMode === 'manual' && <p className="px-4 pb-3 text-xs text-amber-700 dark:text-amber-300">The deal amount is set manually and doesn’t follow these totals.</p>}
+            {typedAmount != null && Number(typedAmount) !== Number(total) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-3 text-xs text-amber-700 dark:text-amber-300">
+                <span>The deal says {money(typedAmount, currency)}, which was typed in and doesn’t follow these products.</span>
+                {canEdit && onFollow && <Button size="sm" onClick={onFollow}>Use {money(total, currency)}</Button>}
+              </div>
+            )}
           </div>
         ) : <div className="flex items-center gap-2 px-4 py-4 text-sm text-muted"><Package className="size-4" />No {title.toLowerCase()} added.</div>
       ) : (
@@ -94,7 +111,7 @@ export function LineItemsEditor({ items, currency, canEdit, onSave, amountMode, 
           <Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => f.set('items', [...rows, blank()])}>Add row</Button>
           <Totals lines={rows.map(norm)} currency={currency} />
           <div className="flex justify-end gap-2">
-            <Button onClick={stop}>Cancel</Button>
+            <Button onClick={cancel}>Cancel</Button>
             <Button variant="primary" loading={saving} onClick={save}>Save {title.toLowerCase()}</Button>
           </div>
         </div>

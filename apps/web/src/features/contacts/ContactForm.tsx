@@ -28,7 +28,7 @@ export function ContactForm({ open, onClose, defaults, record }: { open: boolean
   } : {
     firstName: (defaults?.firstName as string | undefined) ?? '', lastName: (defaults?.lastName as string | undefined) ?? '', jobTitle: '', typeId: null as number | null, ownerId: me?.user.id ?? null as number | null,
     company: (defaults?.company as PickerItem | undefined) ?? null as PickerItem | null,
-    methods: (defaults?.methods as Method[] | undefined) ?? [{ kind: 'email', label: 'work', value: '' }, { kind: 'phone', label: 'work', value: '' }] as Method[],
+    methods: (defaults?.methods as Method[] | undefined) ?? [{ kind: 'phone', label: 'work', value: '' }, { kind: 'email', label: 'work', value: '' }] as Method[],
     description: '', language: null as string | null, custom: {} as Record<string, unknown>,
   };
   const payload = (x: typeof initial) => clean({
@@ -76,7 +76,7 @@ export function ContactForm({ open, onClose, defaults, record }: { open: boolean
           {!locked('contact', 'lastName') && <Field label="Last name" htmlFor="c-last" error={f.errors.lastName} name="lastName"><Input id="c-last" value={v.lastName} onChange={(e) => f.set('lastName', e.target.value)} /></Field>}
         </div>
         {!locked('contact', 'primaryCompanyId') && <Field label="Company" htmlFor="c-company"><EntityPicker id="c-company" entity="companies" value={v.company} onChange={(x) => f.set('company', x)} placeholder="Search companies" /></Field>}
-        <Field label="Email & phone"><MethodsEditor value={v.methods} onChange={(m) => f.set('methods', m)} errors={f.errors} kinds={['email', 'phone', 'messenger']} /></Field>
+        <Field label="Phone & email"><MethodsEditor value={v.methods} onChange={(m) => f.set('methods', m)} errors={f.errors} kinds={['phone', 'email', 'messenger']} /></Field>
         {!record && <DuplicateHint emails={v.methods.filter((m) => m.kind === 'email').map((m) => m.value)} phones={v.methods.filter((m) => m.kind === 'phone').map((m) => m.value)}
           name={[v.firstName, v.lastName].filter(Boolean).join(' ')} />}
         {record && more}

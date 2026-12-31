@@ -90,14 +90,14 @@ test('a click right after a mistake still lands, and errors stay with their row'
   await page.goto('/contacts');
   await page.getByRole('button', { name: 'New contact' }).first().click();
   const form = page.getByRole('dialog');
-  await form.getByLabel('Phone', { exact: true }).fill('12');
-  await form.getByRole('button', { name: 'Add email' }).click({ delay: 150 }); // the message pushes this button down
-  await expect(form.getByText('Invalid phone number')).toBeVisible();
-  await expect(form.getByLabel('Email', { exact: true })).toHaveCount(2);
-  // The empty first row goes: the phone is now the first one, with its message.
+  await form.getByLabel('Email', { exact: true }).fill('dara@');
+  await form.getByRole('button', { name: 'Add phone' }).click({ delay: 150 }); // the message pushes this button down
+  await expect(form.getByText('Invalid email')).toBeVisible();
+  await expect(form.getByLabel('Phone', { exact: true })).toHaveCount(2);
+  // The empty first row goes: the email is now the first one, with its message.
   await form.getByRole('button', { name: 'Remove' }).first().click();
-  await expect(form.getByLabel('Phone', { exact: true })).toHaveAttribute('aria-invalid', 'true');
-  await expect(form.getByLabel('Email', { exact: true })).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(form.getByLabel('Email', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+  await expect(form.getByLabel('Phone', { exact: true })).not.toHaveAttribute('aria-invalid', 'true');
   await form.getByRole('button', { name: 'Remove' }).first().click();
   await expect(form.getByRole('alert')).toHaveCount(0);
 });

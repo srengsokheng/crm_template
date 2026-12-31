@@ -96,7 +96,7 @@ function EmailDelivery() {
           <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (dirty) saveName.mutate(undefined); }}>
             <Field label="Sender name" htmlFor="ws-sender" hint={<>Emails from this workspace appear as <span className="font-medium text-[var(--text)]">{preview}</span>. The address itself is set by the server administrator.</>}>
               <div className="flex gap-2">
-                <Input id="ws-sender" maxLength={60} value={current} placeholder="e.g. Acme Robotics Sales" onChange={(e) => setName(e.target.value)} />
+                <Input id="ws-sender" maxLength={60} value={current} placeholder="e.g. Mekong Furniture" onChange={(e) => setName(e.target.value)} />
                 <Button type="submit" disabled={!dirty} loading={saveName.isPending}>Save</Button>
               </div>
             </Field>

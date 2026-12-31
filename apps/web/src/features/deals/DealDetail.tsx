@@ -125,7 +125,7 @@ export function DealDetail() {
               renderEditor={(v, s) => <MultiEntityPicker entity="contacts" value={v} onChange={s} placeholder="Add contact" />} onSave={(v) => patch({ contactIds: v.map((x) => x.id) })} />
           </div>
         </Card>
-        <LineItemsEditor items={d.lineItems} currency={d.currency} canEdit={edit && !locked('deal', 'amount')} amountMode={d.amountMode}
+        <LineItemsEditor items={d.lineItems} currency={d.currency} canEdit={edit && !locked('deal', 'amount')} typedAmount={d.amountMode === 'manual' ? d.amount : null} onFollow={() => void patch({ amountMode: 'auto' }).then(() => toast.success('The amount follows the products'), (e) => toast.error(errorMessage(e)))}
           onSave={async (items) => { await saveLineItems(`/deals/${id}/line-items`, items); await refresh(); toast.success('Products saved'); }} />
         <DocumentsCard dealId={id} canEdit={edit} />
         <DealFeedbackCard dealId={id} canEdit={edit} />

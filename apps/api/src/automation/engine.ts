@@ -242,6 +242,10 @@ export async function runAutomation(p: { runId: number; ruleId: number; entityTy
         const ws = minutes ? null : await q1<{ timezone: string; settings: { workingHours?: WorkingHours } }>(sql`SELECT timezone, settings FROM workspaces WHERE id = ${rec.workspace_id}`, db);
         const due = ws ? sameDay(new Date(), ws.settings.workingHours ?? DEFAULT_WORKING_HOURS, ws.timezone) : new Date(Date.now() + minutes * 60_000);
         const subject = render(String(cfg.subject ?? 'Follow up on {{title}}'), rec, ownerName).slice(0, 200);
+        // Back in a stage, or an undo: the same one, still waiting to be done, isn't made twice.
+        const waiting = await q1(sql`SELECT 1 FROM activities a JOIN activity_links l ON l.activity_id = a.id WHERE a.workspace_id = ${rec.workspace_id} AND a.deleted_at IS NULL
+          AND a.status = 'open' AND a.kind = ${cfg.kind ?? 'task'} AND a.subject = ${subject} AND l.entity_type = ${p.entityType} AND l.entity_id = ${p.entityId} LIMIT 1`, db);
+        if (waiting) { message = `“${subject}” is still open, so it wasn’t created again`; break; }
         await createActivity(db, ctx, {
           kind: (cfg.kind as 'task') ?? 'task', subject,
           description: cfg.description ? render(String(cfg.description), rec, ownerName) : null, dueAt: due.toISOString(),

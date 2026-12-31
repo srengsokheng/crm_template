@@ -32,7 +32,7 @@ export function LeadForm({ open, onClose, defaults, record }: { open: boolean; o
     title: '', firstName: '', lastName: '', jobTitle: '', companyName: '', sourceId: null as number | null, sourceDetails: '',
     amount: '', stageId: (defaults?.stageId as number | undefined) ?? openStages[0]?.id ?? null, ownerId: me?.user.id ?? null as number | null,
     description: '',
-    methods: [{ kind: 'email', label: 'work', value: '' }, { kind: 'phone', label: 'work', value: '' }] as Method[],
+    methods: [{ kind: 'phone', label: 'work', value: '' }, { kind: 'email', label: 'work', value: '' }] as Method[],
     custom: {} as Record<string, unknown>,
   };
   const payload = (x: typeof initial) => clean({
@@ -62,7 +62,7 @@ export function LeadForm({ open, onClose, defaults, record }: { open: boolean; o
   /** Seldom needed for a new lead. */
   const more = (
     <MoreFields of="lead" form={f} all={!!record} fields={{ title: 'Lead title', jobTitle: 'Job title', stageId: 'Stage', ownerId: 'Owner' }} without={(k) => locked('lead', k)}>
-      {!locked('lead', 'title') && <Field label="Lead title" htmlFor="l-title" error={f.errors.title} hint="Optional — e.g. “Website inquiry: 3 robotic arms”" name="title"><Input id="l-title" value={v.title} onChange={(e) => f.set('title', e.target.value)} /></Field>}
+      {!locked('lead', 'title') && <Field label="Lead title" htmlFor="l-title" error={f.errors.title} hint="Optional — e.g. “Asks for 40 chairs”" name="title"><Input id="l-title" value={v.title} onChange={(e) => f.set('title', e.target.value)} /></Field>}
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Job title" htmlFor="l-job" name="jobTitle" error={f.errors.jobTitle}><Input id="l-job" value={v.jobTitle} onChange={(e) => f.set('jobTitle', e.target.value)} /></Field>
         {!record && <Field label="Stage" htmlFor="l-stage" name="stageId" error={f.errors.stageId}><Select id="l-stage" value={v.stageId ?? ''} onChange={(e) => f.set('stageId', Number(e.target.value))}>{openStages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>}
@@ -80,7 +80,7 @@ export function LeadForm({ open, onClose, defaults, record }: { open: boolean; o
           <Field label="Last name" htmlFor="l-last" name="lastName" error={f.errors.lastName}><Input id="l-last" value={v.lastName} onChange={(e) => f.set('lastName', e.target.value)} /></Field>
           {!locked('lead', 'companyName') && <Field label="Company" htmlFor="l-co" name="companyName" error={f.errors.companyName}><Input id="l-co" value={v.companyName} onChange={(e) => f.set('companyName', e.target.value)} /></Field>}
         </div>
-        <Field label="Email & phone"><MethodsEditor value={v.methods} onChange={(m) => f.set('methods', m)} errors={f.errors} kinds={['email', 'phone', 'website']} /></Field>
+        <Field label="Phone & email"><MethodsEditor value={v.methods} onChange={(m) => f.set('methods', m)} errors={f.errors} kinds={['phone', 'email', 'messenger', 'website']} /></Field>
         {!record && <DuplicateHint emails={v.methods.filter((m) => m.kind === 'email').map((m) => m.value)} phones={v.methods.filter((m) => m.kind === 'phone').map((m) => m.value)}
           name={[v.firstName, v.lastName].filter(Boolean).join(' ')} companyName={v.companyName} />}
         <div className="grid gap-3 sm:grid-cols-2">

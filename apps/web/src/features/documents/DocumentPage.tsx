@@ -8,6 +8,9 @@ import { api, errorMessage } from '../../lib/api.ts';
 import { localDay, money } from '../../lib/format.ts';
 import { Button, Card, Field, Input, Textarea, IconButton } from '../../components/ui/primitives.tsx';
 import { ConfirmDialog, Menu } from '../../components/ui/overlays.tsx';
+import { useMeta } from '../../lib/hooks.ts';
+import { discardUnsaved, useUnsaved } from '../../lib/unsaved.ts';
+import { useStageMove } from '../deals/useStageMove.tsx';
 import { check, useForm } from '../records/form.tsx';
 import { RecordError, RecordShell, RecordSkeleton } from '../records/record.tsx';
 import { itemsPayload, LineItemsEditor } from '../products/LineItemsEditor.tsx';
@@ -42,6 +45,11 @@ export function DocumentPage() {
   const rules = (x: ReturnType<typeof textsOf>) => ({ ...(d?.kind === 'quote' && x.dueDate && x.dueDate < localDay() ? { dueDate: 'Choose today or later' } : {}), ...check(documentUpdateSchema, textsPayload(x)) });
   const f = useForm(textsOf(d), rules);
   const { setValues, setErrors } = f, v = f.values;
+  const dirty = !!d && d.status === 'draft' && Object.entries(textsOf(d)).some(([k, x]) => v[k as keyof typeof v] !== x);
+  useUnsaved(dirty);
+  const [itemsDirty, setItemsDirty] = useState(false);
+  const { data: meta } = useMeta();
+  const mover = useStageMove('deal', { onSettled: () => void qc.invalidateQueries({ queryKey: key }) });
   /** What the server had last. A field nobody typed in follows it; saving the items must not take away an address half typed. */
   const shown = useRef({ id, texts: textsOf(d) });
   useEffect(() => {
@@ -57,8 +65,6 @@ export function DocumentPage() {
   const draft = d.status === 'draft';
   const editable = draft && d.canEdit;
   const canRepeat = d.kind === 'invoice' && d.canEdit && d.status !== 'void' && d.items.length > 0;
-  const saved = textsOf(d);
-  const dirty = Object.entries(saved).some(([k, x]) => v[k as keyof typeof v] !== x);
   const refresh = async () => {
     await qc.invalidateQueries({ queryKey: key });
     await qc.invalidateQueries({ queryKey: ['documents', d.dealId] });
@@ -74,8 +80,11 @@ export function DocumentPage() {
     try { await saveTexts(); await refresh(); toast.success('Saved'); }
     catch (e) { if (!f.fromError(e)) toast.error(errorMessage(e)); } finally { setBusy(null); }
   };
+  /** The rows have their own Save: sending must not leave out what is still being changed there. */
+  const rowsOpen = () => { if (itemsDirty) toast.error('Save the items first, or cancel your changes to them.'); return itemsDirty; };
   /** For what works with the document as it is saved: what was typed goes in first. */
   const savedFirst = async (name: string, then: () => void) => {
+    if (rowsOpen()) return;
     if (draft) { const wrong = rules(v); if (Object.keys(wrong).length) { f.refuse(wrong); return; } }
     if (!dirty) { then(); return; }
     setBusy(name);
@@ -83,6 +92,7 @@ export function DocumentPage() {
     catch (e) { if (!f.fromError(e)) toast.error(errorMessage(e)); } finally { setBusy(null); }
   };
   const setStatus = async (status: string) => {
+    if (rowsOpen()) return;
     setBusy(status);
     try {
       if (dirty) await saveTexts();
@@ -92,7 +102,7 @@ export function DocumentPage() {
     } catch (e) { if (!f.fromError(e)) toast.error(errorMessage(e)); } finally { setBusy(null); setConfirm(null); }
   };
   const remove = async () => {
-    try { await api.del(`/documents/${id}`); await qc.invalidateQueries({ queryKey: ['documents', d.dealId] }); await qc.invalidateQueries({ queryKey: ['timeline', 'deal', d.dealId] }); toast.success('Draft deleted'); navigate(`/deals/${d.dealId}`); }
+    try { await api.del(`/documents/${id}`); await qc.invalidateQueries({ queryKey: ['documents', d.dealId] }); await qc.invalidateQueries({ queryKey: ['timeline', 'deal', d.dealId] }); toast.success('Draft deleted'); discardUnsaved(); navigate(`/deals/${d.dealId}`); }
     catch (e) { toast.error(errorMessage(e)); setConfirm(null); }
   };
   const toInvoice = async () => {
@@ -102,6 +112,9 @@ export function DocumentPage() {
     catch (e) { toast.error(errorMessage(e)); } finally { setBusy(null); setConfirm(null); }
   };
   const pdf = `/api/v1/documents/${id}/pdf`;
+  const agreed = d.status === 'accepted' || d.status === 'paid';
+  const stages = meta?.pipelines.find((p) => p.stages.some((s) => s.id === d.dealStageId))?.stages ?? [];
+  const won = agreed && d.canEdit && d.dealStatus === 'open' ? stages.find((s) => s.kind === 'won') : undefined;
 
   return (
     <RecordShell oneColumn back={{ to: `/deals/${d.dealId}`, label: d.dealTitle }}
@@ -130,6 +143,12 @@ export function DocumentPage() {
         </span>
       </div>}
       left={<>
+        {won && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
+            <span>{d.status === 'paid' ? 'This invoice is paid' : 'The customer accepted'}, but the deal is still open.</span>
+            <Button size="sm" onClick={() => mover.move(d.dealId, d.dealTitle, stages.find((s) => s.id === d.dealStageId), won)}>Mark deal as won</Button>
+          </div>
+        )}
         {!draft && <p className="flex items-start gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 text-sm text-muted"><FileText className="mt-0.5 size-4 shrink-0" />
           {d.kind === 'invoice' ? 'Sent invoices can’t be changed. Void it and create a new one if something is wrong.' : 'Sent quotes can’t be changed. Create a new quote from the deal for a revised offer.'}</p>}
         <Card title={d.kind === 'quote' ? 'Prepared for' : 'Bill to'}>
@@ -157,7 +176,8 @@ export function DocumentPage() {
         {d.kind === 'invoice' && d.status === 'sent' && <KhqrCard docId={d.id} balance={d.balance} />}
         {d.kind === 'invoice' && d.status !== 'draft' && <PaymentsCard doc={d} onChange={refresh} onRecord={() => setDialog('payment')} onEmailReceipt={(receipt) => setDialog({ receipt })} />}
         {d.kind === 'invoice' && d.status !== 'draft' && <RemindersCard docId={d.id} canEdit={d.canEdit} currency={d.currency} />}
-        <LineItemsEditor title="Items" items={d.items} currency={d.currency} canEdit={editable}
+        {mover.dialogs}
+        <LineItemsEditor title="Items" onDirty={setItemsDirty} items={d.items} currency={d.currency} canEdit={editable}
           onSave={async (items) => { await api.patch(`/documents/${id}`, { items: itemsPayload(items) }); await refresh(); toast.success('Items saved'); }} />
         {d.sourceQuoteId && <p className="text-sm text-muted">Created from <Link className="text-brand-600 hover:underline dark:text-brand-200" to={`/documents/${d.sourceQuoteId}`}>the accepted quote</Link>.</p>}
         {repeat && <RepeatDialog docId={d.id} open onOpenChange={setRepeat} suggestedTo={d.suggestedRecipients} onSaved={() => qc.invalidateQueries({ queryKey: ['recurring'] })} />}
