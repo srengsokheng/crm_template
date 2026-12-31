@@ -23,7 +23,8 @@ test('customer link: the customer opens the quote without signing in, accepts it
   await expect(customer.getByText('$2,501').first()).toBeVisible();
   await customer.getByRole('button', { name: 'Accept quote' }).click();
   const dlg = customer.getByRole('dialog');
-  await expect(dlg.getByRole('button', { name: 'Accept' })).toBeDisabled();
+  await dlg.getByRole('button', { name: 'Accept' }).click();
+  await expect(dlg.getByText('Enter your name')).toBeVisible();
   await dlg.getByLabel('Your full name').fill('Carlos Oliveira');
   await dlg.getByLabel('Note (optional)').fill('PO 4471, deliver before Jan 15');
   await dlg.getByRole('button', { name: 'Accept' }).click();

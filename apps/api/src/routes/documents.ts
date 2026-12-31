@@ -16,7 +16,7 @@ import { openSecret, sealSecret } from '../lib/secrets.ts';
  */
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { z } from 'zod';
-import { calcLine, calcTotals, documentCreateSchema, documentEmailSchema, documentSettingsSchema, documentStatusSchema, documentUpdateSchema, lineItemSchema, listQuerySchema, moneyCompare, moneyMinus, paymentSchema, ctLabel } from '@crm/shared';
+import { ct, calcLine, calcTotals, documentCreateSchema, documentEmailSchema, documentSettingsSchema, documentStatusSchema, documentUpdateSchema, lineItemSchema, listQuerySchema, moneyCompare, moneyMinus, paymentSchema, ctLabel } from '@crm/shared';
 import { config } from '../config.ts';
 import { exportCsv } from '../lib/exportList.ts';
 import { likeTerm, qs, runList, type ListSpec } from '../lib/list.ts';
@@ -107,7 +107,7 @@ export const asItems = (rows: Record<string, unknown>[]): Item[] => rows.map((r)
   taxRate: r.tax_rate === null ? null : Number(r.tax_rate), taxIncluded: Boolean(r.tax_included),
 }));
 
-async function billTo(db: Db, dealId: number, companyId: number | null) {
+async function billTo(db: Db, workspaceId: number, dealId: number, companyId: number | null) {
   const company = companyId ? await q1<{ name: string; address: Record<string, string | null> | null; email: string | null }>(sql`
     SELECT c.name, c.address, (SELECT value FROM contact_methods m WHERE m.party_type = 'company' AND m.party_id = c.id AND m.kind = 'email' ORDER BY is_primary DESC, sort LIMIT 1) AS email
     FROM companies c WHERE c.id = ${companyId} AND c.deleted_at IS NULL`, db) : null;
@@ -117,7 +117,7 @@ async function billTo(db: Db, dealId: number, companyId: number | null) {
     FROM deal_contacts dc JOIN contacts p ON p.id = dc.contact_id AND p.deleted_at IS NULL WHERE dc.deal_id = ${dealId} ORDER BY dc.contact_id LIMIT 1`, db);
   const a = company?.address ?? {};
   const address = [a.street, [a.postalCode, a.city].filter(Boolean).join(' '), a.region, a.country].filter(Boolean) as string[];
-  if (company) return { name: company.name, details: [contact?.name ? `Attn: ${contact.name}` : null, ...address, company.email ?? contact?.email].filter(Boolean).join('\n') };
+  if (company) return { name: company.name, details: [contact?.name ? ct(await customerLanguage(workspaceId, { dealId }, db), 'attn', { name: contact.name }) : null, ...address, company.email ?? contact?.email].filter(Boolean).join('\n') };
   if (contact) return { name: contact.name, details: contact.email ?? '' };
   return { name: '', details: '' };
 }
@@ -275,7 +275,7 @@ export async function documentRoutes(app: FastifyInstance) {
     const doc = await tx(async (db) => {
       const deal = await loadDeal(db, ctx, Number(req.params.id), 'edit');
       let items: Item[];
-      let bill = await billTo(db, deal.id, deal.company_id);
+      let bill = await billTo(db, ctx.workspaceId, deal.id, deal.company_id);
       let notes = '';
       let currency = deal.currency;
       if (body.fromQuoteId) {

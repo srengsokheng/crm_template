@@ -1,15 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, Copy, ExternalLink, Pencil, Plus } from 'lucide-react';
 import { toast } from 'sonner';
-import { BOOKING_DURATIONS } from '@crm/shared';
-import { api, ApiError, errorMessage } from '../../lib/api.ts';
+import { BOOKING_DURATIONS, bookingPageSchema } from '@crm/shared';
+import { api, errorMessage } from '../../lib/api.ts';
 import { dateTime, fromLocalInput, toLocalInput } from '../../lib/format.ts';
 import { useMe, useMeta } from '../../lib/hooks.ts';
 import { WhatsAppTemplateField } from '../settings/WhatsAppTemplateField.tsx';
 import { WA_BOOKING_FIELDS, WA_CANCEL_FIELDS, type WaTemplateSetting } from '@crm/shared';
 import { Badge, Button, Card, Checkbox, EmptyState, ErrorState, Field, IconButton, Input, Select, Skeleton, Textarea } from '../../components/ui/primitives.tsx';
 import { ConfirmDialog, Dialog } from '../../components/ui/overlays.tsx';
+import { check, useForm } from '../records/form.tsx';
 
 export interface BookingPageRow {
   whatsapp: WaTemplateSetting | null;
@@ -69,29 +70,25 @@ export function BookingSettings() {
 function PageDialog({ page, onClose }: { page: BookingPageRow | null; onClose: () => void }) {
   const qc = useQueryClient();
   const { data: me } = useMe();
-  const [f, setF] = useState(() => page ? {
+  const form = useForm(page ? {
     title: page.title, slug: page.slug, description: page.description, hostIds: page.hostIds.map(Number), durationMinutes: page.durationMinutes, days: page.days,
-    start: page.startTime, end: page.endTime, minNoticeHours: page.minNoticeHours, daysAhead: page.daysAhead, video: page.video, location: page.location, active: page.active,
+    start: page.startTime, end: page.endTime, minNoticeHours: page.minNoticeHours as number | string, daysAhead: page.daysAhead as number | string, video: page.video, location: page.location, active: page.active,
     whatsapp: page.whatsapp, whatsappCancel: page.whatsappCancel,
-  } : { title: '', slug: '', description: '', hostIds: me ? [me.user.id] : [], durationMinutes: 30, days: [1, 2, 3, 4, 5], start: '09:00', end: '17:00', minNoticeHours: 4, daysAhead: 30, video: true, location: '', active: true, whatsapp: null as WaTemplateSetting | null, whatsappCancel: null as WaTemplateSetting | null });
+  } : { title: '', slug: '', description: '', hostIds: me ? [me.user.id] : [], durationMinutes: 30, days: [1, 2, 3, 4, 5], start: '09:00', end: '17:00', minNoticeHours: 4, daysAhead: 30, video: true, location: '', active: true, whatsapp: null as WaTemplateSetting | null, whatsappCancel: null as WaTemplateSetting | null }, (v) => check(bookingPageSchema, v));
+  const { values: f, set, errors, errorOf } = form;
   const meta = useMeta();
   const users = (meta.data?.users ?? []).filter((u) => u.status === 'active' || f.hostIds.includes(u.id));
   const [slugTouched, setSlugTouched] = useState(!!page);
-  const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  useEffect(() => { if (!slugTouched) setF((v) => ({ ...v, slug: slugify(v.title) })); }, [f.title, slugTouched]);
   const save = async () => {
-    setBusy(true); setErrors({});
+    setBusy(true); form.setErrors({});
     try {
       if (page) await api.put(`/booking-pages/${page.id}`, f); else await api.post('/booking-pages', f);
       await qc.invalidateQueries({ queryKey: ['booking-pages'] });
       toast.success(page ? 'Booking page saved' : 'Booking page created — copy the link and share it');
       onClose();
-    } catch (e) {
-      if (e instanceof ApiError && e.fields) setErrors(Object.fromEntries(Object.entries(e.fields).map(([k, v]) => [k.split('.')[0], v])));
-      toast.error(errorMessage(e));
-    } finally { setBusy(false); }
+    } catch (e) { if (!form.fromError(e)) toast.error(errorMessage(e)); } finally { setBusy(false); }
   };
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   return (
@@ -100,17 +97,17 @@ function PageDialog({ page, onClose }: { page: BookingPageRow | null; onClose: (
         {page && <Button variant="ghost" className="mr-auto" onClick={() => setDeleting(true)}>Delete</Button>}
         <Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} onClick={save}>{page ? 'Save' : 'Create'}</Button>
       </>}>
-      <div className="space-y-3">
+      <form {...form.bind} noValidate className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (!busy) void save(); }}>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Title" htmlFor="bp-title" required error={errors.title} hint="Customers see it, e.g. Showroom visit"><Input id="bp-title" maxLength={120} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
-          <Field label="Link" htmlFor="bp-slug" required error={errors.slug} hint={`${origin}/book/${f.slug || '…'}`}>
-            <Input id="bp-slug" maxLength={40} value={f.slug} onChange={(e) => { setSlugTouched(true); setF({ ...f, slug: e.target.value.toLowerCase() }); }} /></Field>
-          <fieldset className="sm:col-span-2">
+          <Field label="Title" htmlFor="bp-title" required name="title" error={errors.title} hint="Customers see it, e.g. Showroom visit"><Input id="bp-title" maxLength={120} value={f.title} onChange={(e) => { set('title', e.target.value); if (!slugTouched) set('slug', slugify(e.target.value)); }} /></Field>
+          <Field label="Link" htmlFor="bp-slug" required name="slug" error={errors.slug} hint={`${origin}/book/${f.slug || '…'}`}>
+            <Input id="bp-slug" maxLength={40} value={f.slug} onChange={(e) => { setSlugTouched(true); set('slug', e.target.value.toLowerCase()); }} /></Field>
+          <fieldset className="sm:col-span-2" data-field="hostIds">
             <legend className="mb-1.5 text-[13px] font-medium">With</legend>
             <div className="flex flex-wrap gap-x-4 gap-y-2">
               {users.map((u) => (
                 <Checkbox key={u.id} label={u.name} checked={f.hostIds.includes(u.id)}
-                  onChange={(v) => setF({ ...f, hostIds: v ? [...f.hostIds, u.id] : f.hostIds.filter((x) => x !== u.id) })} />
+                  onChange={(v) => set('hostIds', v ? [...f.hostIds, u.id] : f.hostIds.filter((x) => x !== u.id))} />
               ))}
             </div>
             <p className={errors.hostIds ? 'mt-1 text-xs text-rose-600' : 'mt-1 text-xs text-muted'} role={errors.hostIds ? 'alert' : undefined}>
@@ -119,40 +116,40 @@ function PageDialog({ page, onClose }: { page: BookingPageRow | null; onClose: (
                 : 'Bookings become their meetings.')}
             </p>
           </fieldset>
-          <Field label="Length" htmlFor="bp-len" error={errors.durationMinutes}>
-            <Select id="bp-len" value={f.durationMinutes} onChange={(e) => setF({ ...f, durationMinutes: Number(e.target.value) })}>
+          <Field label="Length" htmlFor="bp-len" name="durationMinutes" error={errors.durationMinutes}>
+            <Select id="bp-len" value={f.durationMinutes} onChange={(e) => set('durationMinutes', Number(e.target.value))}>
               {BOOKING_DURATIONS.map((n) => <option key={n} value={n}>{n < 60 ? `${n} minutes` : `${n / 60} hour${n === 60 ? '' : 's'}`}</option>)}
             </Select></Field>
         </div>
-        <fieldset>
+        <fieldset data-field="days">
           <legend className="mb-1.5 text-[13px] font-medium">Days</legend>
           <div className="flex flex-wrap gap-x-4 gap-y-2">
-            {DAYS.map(([n, label]) => <Checkbox key={n} label={label} checked={f.days.includes(n)} onChange={(v) => setF({ ...f, days: v ? [...f.days, n].sort() : f.days.filter((x) => x !== n) })} />)}
+            {DAYS.map(([n, label]) => <Checkbox key={n} label={label} checked={f.days.includes(n)} onChange={(v) => set('days', v ? [...f.days, n].sort() : f.days.filter((x) => x !== n))} />)}
           </div>
           {errors.days && <p className="mt-1 text-xs text-rose-600" role="alert">{errors.days}</p>}
         </fieldset>
         <div className="grid gap-3 sm:grid-cols-4">
-          <Field label="From" htmlFor="bp-start" error={errors.start}><Input id="bp-start" type="time" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></Field>
-          <Field label="Until" htmlFor="bp-end" error={errors.end}><Input id="bp-end" type="time" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></Field>
-          <Field label="Notice (hours)" htmlFor="bp-notice" error={errors.minNoticeHours}><Input id="bp-notice" type="number" min={0} max={168} value={f.minNoticeHours} onChange={(e) => setF({ ...f, minNoticeHours: Number(e.target.value) })} /></Field>
-          <Field label="Days ahead" htmlFor="bp-ahead" error={errors.daysAhead}><Input id="bp-ahead" type="number" min={1} max={90} value={f.daysAhead} onChange={(e) => setF({ ...f, daysAhead: Number(e.target.value) })} /></Field>
+          <Field label="From" htmlFor="bp-start" name="start" error={errors.start}><Input id="bp-start" type="time" value={f.start} onChange={(e) => set('start', e.target.value)} /></Field>
+          <Field label="Until" htmlFor="bp-end" name="end" error={errors.end}><Input id="bp-end" type="time" value={f.end} onChange={(e) => set('end', e.target.value)} /></Field>
+          <Field label="Notice (hours)" htmlFor="bp-notice" name="minNoticeHours" error={errors.minNoticeHours}><Input id="bp-notice" type="number" min={0} max={168} value={f.minNoticeHours} onChange={(e) => set('minNoticeHours', e.target.value)} /></Field>
+          <Field label="Days ahead" htmlFor="bp-ahead" name="daysAhead" error={errors.daysAhead}><Input id="bp-ahead" type="number" min={1} max={90} value={f.daysAhead} onChange={(e) => set('daysAhead', e.target.value)} /></Field>
         </div>
         <p className="text-xs text-muted">Times use the workspace time zone. Open meetings and calls of the person block their times, and so do the calendars they add in Settings → Your account.</p>
-        <Checkbox checked={f.video} onChange={(v) => setF({ ...f, video: v })} label="Video call (each booking gets its own call link)" />
-        {!f.video && <Field label="Where" htmlFor="bp-loc" hint="Address or phone, shown to the customer" error={errors.location}><Input id="bp-loc" maxLength={200} value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} /></Field>}
-        <Field label="Description (optional)" htmlFor="bp-desc" error={errors.description}><Textarea id="bp-desc" rows={3} maxLength={2000} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="What the meeting is about, what to bring…" /></Field>
-        <WhatsAppTemplateField id="bp-wa" fields={WA_BOOKING_FIELDS} value={f.whatsapp} onChange={(v) => { setF({ ...f, whatsapp: v }); setErrors(({ whatsapp: _, ...rest }) => rest); }} error={errors.whatsapp}
+        <Checkbox checked={f.video} onChange={(v) => set('video', v)} label="Video call (each booking gets its own call link)" />
+        {!f.video && <Field label="Where" htmlFor="bp-loc" hint="Address or phone, shown to the customer" name="location" error={errors.location}><Input id="bp-loc" maxLength={200} value={f.location} onChange={(e) => set('location', e.target.value)} /></Field>}
+        <Field label="Description (optional)" htmlFor="bp-desc" name="description" error={errors.description}><Textarea id="bp-desc" rows={3} maxLength={2000} value={f.description} onChange={(e) => set('description', e.target.value)} placeholder="What the meeting is about, what to bring…" /></Field>
+        <WhatsAppTemplateField id="bp-wa" fields={WA_BOOKING_FIELDS} value={f.whatsapp} name="whatsapp" onChange={(v) => set('whatsapp', v)} error={errorOf('whatsapp')}
           hint="To the number typed when booking: a confirmation, and the new time when it changes. WhatsApp only allows approved templates here."
           samples={{ name: 'Dara Sok', title: f.title || 'Showroom visit', when: 'Fri 20 Nov 2026, 10:30', link: 'https://…/booking/…', company: 'Acme Robotics' }} />
         {(f.whatsapp?.channelId || f.whatsappCancel?.channelId) && (
           <div role="group" aria-label="WhatsApp when your team cancels">
-            <WhatsAppTemplateField id="bp-wac" fields={WA_CANCEL_FIELDS} value={f.whatsappCancel} onChange={(v) => { setF({ ...f, whatsappCancel: v }); setErrors(({ whatsappCancel: _, ...rest }) => rest); }} error={errors.whatsappCancel}
+            <WhatsAppTemplateField id="bp-wac" fields={WA_CANCEL_FIELDS} value={f.whatsappCancel} name="whatsappCancel" onChange={(v) => set('whatsappCancel', v)} error={errorOf('whatsappCancel')}
               label="WhatsApp when your team cancels" hint="Customers who cancel themselves only get the email."
               samples={{ name: 'Dara Sok', title: f.title || 'Showroom visit', when: 'Fri 20 Nov 2026, 10:30', again: `${origin}/book/${f.slug || '…'}`, company: 'Acme Robotics' }} />
           </div>
         )}
-        <Checkbox checked={f.active} onChange={(v) => setF({ ...f, active: v })} label="Taking bookings" />
-      </div>
+        <Checkbox checked={f.active} onChange={(v) => set('active', v)} label="Taking bookings" />
+      </form>
       {page && (
         <ConfirmDialog open={deleting} onOpenChange={setDeleting} danger confirmLabel="Delete" title={`Delete “${page.title}”?`}
           description="The link stops working. Bookings already made stay in Activities."
@@ -165,21 +162,10 @@ function PageDialog({ page, onClose }: { page: BookingPageRow | null; onClose: (
 function BookingsDialog({ page, onClose }: { page: BookingPageRow; onClose: () => void }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['booking-page-bookings', page.id], queryFn: () => api.get<{ data: Booking[] }>(`/booking-pages/${page.id}/bookings`) });
-  const [moving, setMoving] = useState<{ b: Booking; at: string; error: string } | null>(null);
+  const [moving, setMoving] = useState<Booking | null>(null);
   const [canceling, setCanceling] = useState<{ b: Booking; reason: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const refresh = async () => { await qc.invalidateQueries({ queryKey: ['booking-page-bookings', page.id] }); qc.invalidateQueries({ queryKey: ['booking-pages'] }); };
-  const move = async () => {
-    if (!moving) return;
-    const start = fromLocalInput(moving.at);
-    if (!start) { setMoving({ ...moving, error: 'Pick a date and time' }); return; }
-    setBusy(true);
-    try {
-      await api.post(`/bookings/${moving.b.id}/reschedule`, { start });
-      toast.success(`Moved — ${moving.b.name} was emailed the new time`);
-      setMoving(null); await refresh();
-    } catch (e) { setMoving({ ...moving, error: errorMessage(e) }); } finally { setBusy(false); }
-  };
   const cancel = async () => {
     if (!canceling) return;
     setBusy(true);
@@ -189,17 +175,7 @@ function BookingsDialog({ page, onClose }: { page: BookingPageRow; onClose: () =
       setCanceling(null); await refresh();
     } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); }
   };
-  if (moving) {
-    return (
-      <Dialog open onOpenChange={(o) => { if (!o) setMoving(null); }} title={`Move ${moving.b.name}’s booking`}
-        description={`Now ${dateTime(moving.b.startsAt)}. Any time works if ${page.hostName} is free then; ${moving.b.name} gets an email with the new time and calendar file.`}
-        footer={<><Button onClick={() => setMoving(null)}>Back</Button><Button variant="primary" loading={busy} onClick={() => void move()}>Move and email</Button></>}>
-        <Field label="New date and time" htmlFor="bk-move" error={moving.error}>
-          <Input id="bk-move" type="datetime-local" value={moving.at} onChange={(e) => setMoving({ ...moving, at: e.target.value, error: '' })} />
-        </Field>
-      </Dialog>
-    );
-  }
+  if (moving) return <MoveDialog b={moving} hostName={page.hostName} onClose={() => setMoving(null)} onMoved={refresh} />;
   if (canceling) {
     return (
       <Dialog open onOpenChange={(o) => { if (!o) setCanceling(null); }} title={`Cancel ${canceling.b.name}’s booking?`}
@@ -228,7 +204,7 @@ function BookingsDialog({ page, onClose }: { page: BookingPageRow; onClose: () =
                   {b.status === 'canceled' ? <Badge tone="red">Canceled</Badge> : <Badge tone="green">Booked</Badge>}
                   {b.status === 'booked' && new Date(b.endsAt).getTime() > Date.now() && (
                     <span className="flex gap-1">
-                      <Button size="sm" variant="ghost" aria-label={`Move ${b.name}’s booking`} onClick={() => setMoving({ b, at: toLocalInput(b.startsAt), error: '' })}>Move</Button>
+                      <Button size="sm" variant="ghost" aria-label={`Move ${b.name}’s booking`} onClick={() => setMoving(b)}>Move</Button>
                       <Button size="sm" variant="ghost" aria-label={`Cancel ${b.name}’s booking`} onClick={() => setCanceling({ b, reason: '' })}>Cancel</Button>
                     </span>
                   )}
@@ -237,6 +213,35 @@ function BookingsDialog({ page, onClose }: { page: BookingPageRow; onClose: () =
             ))}
           </ul>
         )}
+    </Dialog>
+  );
+}
+
+function MoveDialog({ b, hostName, onClose, onMoved }: { b: Booking; hostName: string; onClose: () => void; onMoved: () => Promise<void> }) {
+  const f = useForm({ start: toLocalInput(b.startsAt) }, (v): Record<string, string> => {
+    const start = fromLocalInput(v.start);
+    return !start ? { start: 'Pick a date and time' } : new Date(start).getTime() <= Date.now() ? { start: 'Pick a time in the future' } : {};
+  });
+  const [busy, setBusy] = useState(false);
+  const move = async () => {
+    const start = fromLocalInput(f.values.start);
+    if (!start) { f.refuse({ start: 'Pick a date and time' }); return; }
+    setBusy(true); f.setErrors({});
+    try {
+      await api.post(`/bookings/${b.id}/reschedule`, { start });
+      toast.success(`Moved — ${b.name} was emailed the new time`);
+      onClose(); await onMoved();
+    } catch (e) { if (!f.fromError(e)) f.refuse({ start: errorMessage(e) }); } finally { setBusy(false); }
+  };
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }} title={`Move ${b.name}’s booking`}
+      description={`Now ${dateTime(b.startsAt)}. Any time works if ${hostName} is free then; ${b.name} gets an email with the new time and calendar file.`}
+      footer={<><Button onClick={onClose}>Back</Button><Button variant="primary" loading={busy} onClick={() => void move()}>Move and email</Button></>}>
+      <form {...f.bind} noValidate onSubmit={(e) => { e.preventDefault(); if (!busy) void move(); }}>
+        <Field label="New date and time" htmlFor="bk-move" required name="start" error={f.errors.start}>
+          <Input id="bk-move" type="datetime-local" value={f.values.start} onChange={(e) => f.set('start', e.target.value)} />
+        </Field>
+      </form>
     </Dialog>
   );
 }

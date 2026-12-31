@@ -79,6 +79,9 @@ one-off in the feature.
 - A field somebody changed is checked when they leave it, never while typing and never when it was only passed through.
   These checks inform; Save always asks the server. Plain words for limits come from `z.config` in
   `packages/shared/src/schemas.ts`, those for a workspace's own fields from `checkCustomValue`.
+- Pages for customers (booking, quote) say what is wrong in the customer's language, from `customerText.ts`, never with
+  the browser's own bubbles (`noValidate` on the form). A main button is never grey without a reason: it can be pressed
+  and says what is missing.
 - Rows and groups use the server's path as the field name (`items.1.unitPrice`, `khqr.accountId`); `errorOf('items')` gives
   the first mistake inside. The message moves with its row, and a row nobody filled in is left out instead of refused.
 - What somebody typed stays in the box until it is right, also a number with a comma or an address that is none. Live

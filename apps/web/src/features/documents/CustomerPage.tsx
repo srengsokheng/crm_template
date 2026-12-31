@@ -13,6 +13,7 @@ import { ct, ctLabel, customerDate, type CustomerLanguage, type TextKey } from '
 import { publicError } from '../../lib/api.ts';
 import { PublicProblem } from '../../components/PublicProblem.tsx';
 import { PageTitle } from '../../components/ui/PageTitle.tsx';
+import { useForm } from '../records/form.tsx';
 
 interface PublicDoc {
   kind: 'quote' | 'invoice'; number: string; status: string; currency: string; issueDate: string | null; dueDate: string | null;
@@ -41,23 +42,19 @@ export function CustomerDocumentPage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['public-doc', token], retry: false, queryFn: () => call<PublicDoc>(token) });
   const [dialog, setDialog] = useState<null | 'accept' | 'decline'>(null);
-  const [name, setName] = useState('');
-  const [note, setNote] = useState('');
-  const [signature, setSignature] = useState<number[][] | null>(null);
-  const [sigError, setSigError] = useState('');
+  const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
-  const answer = async (kind: 'accept' | 'decline') => {
+  /** Sends the answer. True when `refuse` has shown what is wrong next to the fields. */
+  const answer = async (kind: 'accept' | 'decline', body: object, refuse?: (fields: Record<string, string>) => boolean) => {
     setBusy(true);
     try {
-      setSigError('');
-      await call(token, `/${kind}`, kind === 'accept' ? { name: name.trim(), note: note.trim() || undefined, signature: signature ?? undefined } : { reason: note.trim() || undefined });
+      await call(token, `/${kind}`, body);
       setDialog(null);
       await qc.invalidateQueries({ queryKey: ['public-doc', token] });
       toast.success(ct(q.data?.lang ?? 'en', kind === 'accept' ? 'thanksAccepted' : 'thanksDeclined'));
     } catch (e) {
-      const err = e as Error & { fields?: Record<string, string> };
-      if (err.fields?.signature || err.fields?.['signature.0']) setSigError(err.fields.signature ?? ct(q.data?.lang ?? 'en', 'signNeeded'));
-      toast.error(publicError(err, ct(q.data?.lang ?? 'en', 'somethingWrong')));
+      const { fields } = e as { fields?: Record<string, string> };
+      if (!fields || !refuse?.(fields)) toast.error(publicError(e, ct(q.data?.lang ?? 'en', 'somethingWrong')));
     } finally { setBusy(false); }
   };
   if (q.isLoading) return <main className="mx-auto max-w-3xl px-4 py-8"><Skeleton className="h-96" /></main>;
@@ -78,7 +75,7 @@ export function CustomerDocumentPage() {
           <p className="text-lg font-semibold">{d.seller.name}</p>
           {d.seller.details && <p className="whitespace-pre-line text-sm text-muted">{d.seller.details}</p>}
         </div>
-        <div className="text-right">
+        <div className="sm:text-right">
           <h1 className="text-2xl font-semibold tracking-tight text-brand-600 dark:text-brand-200">{L(d.kind)} {d.number}</h1>
           <p className="text-sm text-muted">{d.issueDate ? t('issued', { date: day(d.issueDate) }) : ''}{d.dueDate ? ` · ${t(isQuote ? 'validUntil' : 'dueDate')} ${day(d.dueDate)}` : ''}</p>
         </div>
@@ -122,7 +119,7 @@ export function CustomerDocumentPage() {
               </tbody>
             </table>
           </div>
-          <dl className="ml-auto w-full max-w-xs space-y-1 text-sm">
+          <dl className="ml-auto w-full space-y-1 text-sm sm:max-w-xs">
             <div className="flex justify-between"><dt className="text-muted">{L('subtotal')}</dt><dd className="tabular">{m(d.listTotal)}</dd></div>
             {Number(d.discount) > 0 && <div className="flex justify-between"><dt className="text-muted">{L('discount')}</dt><dd className="tabular">−{m(d.discount)}</dd></div>}
             <div className="flex justify-between"><dt className="text-muted">{L('tax')}</dt><dd className="tabular">{m(d.tax)}</dd></div>
@@ -169,29 +166,44 @@ export function CustomerDocumentPage() {
       <div className="flex flex-wrap items-center justify-end gap-2">
         <a href={`/api/v1/public/documents/${encodeURIComponent(token)}/pdf`} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 text-sm font-medium hover:bg-[var(--surface-2)]"><Download className="size-4" />{t('downloadPdf')}</a>
         {d.canRespond && <>
-          <Button icon={<XCircle className="size-4" />} onClick={() => { setNote(''); setDialog('decline'); }}>{t('decline')}</Button>
-          <Button variant="primary" icon={<CheckCircle2 className="size-4" />} onClick={() => { setNote(''); setSignature(null); setSigError(''); setDialog('accept'); }}>{t('acceptQuote')}</Button>
+          <Button icon={<XCircle className="size-4" />} onClick={() => { setReason(''); setDialog('decline'); }}>{t('decline')}</Button>
+          <Button variant="primary" className="max-sm:order-first max-sm:w-full" icon={<CheckCircle2 className="size-4" />} onClick={() => setDialog('accept')}>{t('acceptQuote')}</Button>
         </>}
       </div>
 
-      <Dialog open={dialog === 'accept'} onOpenChange={(o) => !o && setDialog(null)} title={t('acceptTitle', { number: d.number })}
-        description={t('acceptHelp', { total: m(d.total), seller: d.seller.name })}
-        footer={<><Button onClick={() => setDialog(null)}>{t('cancel')}</Button><Button variant="primary" disabled={name.trim().length < 2 || busy || (d.requireSignature && !signature)} onClick={() => answer('accept')}>{busy ? t('sending') : t('accept')}</Button></>}>
-        <div className="space-y-3">
-          <Field label={t('fullName')} htmlFor="acc-name" required hint={t('fullNameHint')}><Input id="acc-name" autoComplete="name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-          <SignaturePad id="acc-sign" value={signature} onChange={(v) => { setSignature(v); setSigError(''); }} label={d.requireSignature ? t('signTitle') : t('signOptional')}
-            hint={t('signHint')} clearLabel={t('signClear')} invalid={!!sigError} />
-          {sigError && <p className="-mt-1 text-xs text-rose-600" role="alert">{sigError}</p>}
-          <Field label={t('noteOptional')} htmlFor="acc-note"><Textarea id="acc-note" rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('notePlaceholder')} /></Field>
-        </div>
-      </Dialog>
+      {dialog === 'accept' && <AcceptDialog d={d} busy={busy} onClose={() => setDialog(null)} onAccept={(body, refuse) => answer('accept', body, refuse)} />}
       <Dialog open={dialog === 'decline'} onOpenChange={(o) => !o && setDialog(null)} title={t('declineTitle', { number: d.number })}
         description={t('declineHelp')}
-        footer={<><Button onClick={() => setDialog(null)}>{t('cancel')}</Button><Button variant="danger" disabled={busy} onClick={() => answer('decline')}>{busy ? t('sending') : t('decline')}</Button></>}>
-        <Field label={t('reasonOptional')} htmlFor="dec-reason"><Textarea id="dec-reason" rows={3} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+        footer={<><Button onClick={() => setDialog(null)}>{t('cancel')}</Button><Button variant="danger" loading={busy} onClick={() => answer('decline', { reason: reason.trim() || undefined })}>{busy ? t('sending') : t('decline')}</Button></>}>
+        <Field label={t('reasonOptional')} htmlFor="dec-reason"><Textarea id="dec-reason" rows={3} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
       </Dialog>
       <p className="pt-4 text-center text-xs text-muted">{t('questions')}</p>
     </main>
+  );
+}
+
+/** The customer's name, their signature when the seller asks for one, and a note. */
+function AcceptDialog({ d, busy, onClose, onAccept }: {
+  d: PublicDoc; busy: boolean; onClose: () => void; onAccept: (body: object, refuse: (fields: Record<string, string>) => boolean) => Promise<void>;
+}) {
+  const t = (k: TextKey, vars?: Record<string, string | number>) => ct(d.lang, k, vars);
+  const words = (wrong: Record<string, string>) => Object.fromEntries(Object.entries(wrong).map(([k, m]) => [k, k === 'name' ? t('needName') : k.startsWith('signature') ? t('signNeeded') : m]));
+  const f = useForm<{ name: string; signature: number[][] | null; note: string }>({ name: '', signature: null, note: '' }, (v) => (v.name.trim().length < 2 ? { name: t('needName') } : {} as Record<string, string>));
+  const { name, signature, note } = f.values, signError = f.errorOf('signature');
+  const accept = () => { f.setErrors({}); void onAccept({ name: name.trim(), note: note.trim() || undefined, signature: signature ?? undefined }, (wrong) => f.refuse(words({ ...wrong, ...(d.requireSignature && !signature ? { signature: '' } : {}) }))); };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={t('acceptTitle', { number: d.number })}
+      description={t('acceptHelp', { total: money(d.total, d.currency), seller: d.seller.name })}
+      footer={<><Button onClick={onClose}>{t('cancel')}</Button><Button variant="primary" loading={busy} onClick={accept}>{busy ? t('sending') : t('accept')}</Button></>}>
+      <form {...f.bind} noValidate className="space-y-3" onSubmit={(e) => e.preventDefault() /* Enter accepts nothing: only the button does */}>
+        <Field label={t('fullName')} htmlFor="acc-name" required name="name" error={f.errors.name} hint={t('fullNameHint')}><Input id="acc-name" autoComplete="name" maxLength={120} value={name} onChange={(e) => f.set('name', e.target.value)} /></Field>
+        <div data-field="signature">
+          <SignaturePad id="acc-sign" value={signature} onChange={(v) => f.set('signature', v)} label={d.requireSignature ? t('signTitle') : t('signOptional')}
+            hint={t('signHint')} clearLabel={t('signClear')} error={signError} required={d.requireSignature} />
+        </div>
+        <Field label={t('noteOptional')} htmlFor="acc-note" name="note" error={f.errors.note}><Textarea id="acc-note" rows={2} maxLength={1000} value={note} onChange={(e) => f.set('note', e.target.value)} placeholder={t('notePlaceholder')} /></Field>
+      </form>
+    </Dialog>
   );
 }
 

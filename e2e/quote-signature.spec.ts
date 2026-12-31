@@ -20,7 +20,8 @@ test('signing a quote: required by the setting, drawn by the customer, shown to 
   const dialog = customer.getByRole('dialog');
   await dialog.getByLabel('Your full name').fill('Dara Sok');
   const accept = dialog.getByRole('button', { name: 'Accept', exact: true });
-  await expect(accept).toBeDisabled(); // no signature yet
+  await accept.click();
+  await expect(dialog.getByText('Please sign in the box.')).toBeVisible();
 
   // Draw two strokes on the pad.
   const pad = dialog.getByTestId('signature-pad');
@@ -35,7 +36,7 @@ test('signing a quote: required by the setting, drawn by the customer, shown to 
   await customer.mouse.move(...at(0.85, 0.55), { steps: 6 });
   await customer.mouse.up();
   await expect(dialog.getByRole('button', { name: 'Clear' })).toBeVisible();
-  await expect(accept).toBeEnabled();
+  await expect(dialog.getByText('Please sign in the box.')).toHaveCount(0);
   await accept.click();
   await expect(customer.getByText('Thank you — the quote is accepted')).toBeVisible();
   await expect(customer.getByText(/^Signed by Dara Sok on /)).toBeVisible();
