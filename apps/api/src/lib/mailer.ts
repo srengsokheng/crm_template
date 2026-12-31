@@ -12,6 +12,7 @@ import nodemailer from 'nodemailer';
 import { config } from '../config.ts';
 import { q, q1, sql, type Db, pool } from '../db/index.ts';
 import { INVITE_DAYS } from './auth.ts';
+import { fitInto, type LogoImage } from './logo.ts';
 
 export interface Mail {
   to: string; subject: string; text: string; html: string;
@@ -20,7 +21,7 @@ export interface Mail {
   /** Where replies go (e.g. the salesperson who sent a quote). */
   replyTo?: string | null;
   /** Files, base64-encoded (kept small: quotes and invoices). */
-  attachments?: { filename: string; contentType: string; content: string }[];
+  attachments?: { filename: string; contentType: string; content: string; /** A picture shown inside the message: <img src="cid:…">. */ cid?: string }[];
   /** Bulk mail (broadcasts): the one-click unsubscribe URL (List-Unsubscribe + List-Unsubscribe-Post headers). */
   unsubscribeUrl?: string;
 }
@@ -35,7 +36,8 @@ export const memoryFailures = { next: 0 };
 const consoleTransport: Transport = {
   name: 'console',
   async send(mail, from) {
-    const files = mail.attachments?.length ? `\nAttachments: ${mail.attachments.map((a) => a.filename).join(', ')}` : '';
+    const attached = mail.attachments?.filter((a) => !a.cid) ?? [];
+    const files = attached.length ? `\nAttachments: ${attached.map((a) => a.filename).join(', ')}` : '';
     console.log(`\n── email (not sent: EMAIL_TRANSPORT=console) ──\nFrom: ${from}\nTo: ${mail.to}${mail.replyTo ? `\nReply-To: ${mail.replyTo}` : ''}\nSubject: ${mail.subject}${files}\n\n${mail.text}\n──\n`);
   },
 };
@@ -59,7 +61,7 @@ export function createSmtpTransport(cfg: SmtpConfig): Transport {
     async send(mail, from) {
       await t.sendMail({
         from, to: mail.to, subject: mail.subject, text: mail.text, html: mail.html, replyTo: mail.replyTo ?? undefined,
-        attachments: mail.attachments?.map((a) => ({ filename: a.filename, contentType: a.contentType, content: a.content, encoding: 'base64' })),
+        attachments: mail.attachments?.map((a) => ({ filename: a.filename, contentType: a.contentType, content: a.content, encoding: 'base64', ...(a.cid && { cid: a.cid, contentDisposition: 'inline' as const }) })),
         ...(mail.unsubscribeUrl ? { list: { unsubscribe: mail.unsubscribeUrl }, headers: { 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}),
       });
     },
@@ -128,11 +130,11 @@ export async function workspaceSender(workspaceId: number, db: Db = pool): Promi
 export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 /** One simple, client-safe layout: heading, paragraphs, an optional button, a footer line. Inputs are escaped here. */
-function layout(o: { heading: string; lines: string[]; button?: { label: string; url: string }; footer: string }): { text: string; html: string } {
+function layout(o: { heading: string; lines: string[]; button?: { label: string; url: string }; footer: string; /** Above the heading; the message carries the picture as cid:logo. */ logo?: { width: number; height: number; alt: string } }): { text: string; html: string } {
   const text = [o.heading, '', ...o.lines, ...(o.button ? ['', `${o.button.label}: ${o.button.url}`] : []), '', '—', o.footer].join('\n');
   const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f8fafc;font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif;color:#0f172a">
 <div style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;padding:28px">
-<h1 style="margin:0 0 16px;font-size:18px">${escapeHtml(o.heading)}</h1>
+${o.logo ? `<img src="cid:logo" alt="${escapeHtml(o.logo.alt)}" width="${Math.round(o.logo.width)}" height="${Math.round(o.logo.height)}" style="display:block;border:0;margin:0 0 20px">\n` : ''}<h1 style="margin:0 0 16px;font-size:18px">${escapeHtml(o.heading)}</h1>
 ${o.lines.map((l) => `<p style="margin:0 0 12px;font-size:14px;line-height:1.5">${escapeHtml(l)}</p>`).join('\n')}
 ${o.button ? `<p style="margin:20px 0 8px"><a href="${escapeHtml(o.button.url)}" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:10px 18px;border-radius:6px">${escapeHtml(o.button.label)}</a></p>
 <p style="margin:0 0 12px;font-size:12px;color:#64748b;word-break:break-all">${escapeHtml(o.button.url)}</p>` : ''}
@@ -265,14 +267,16 @@ export function emailNoticeMail(o: { to: string; name: string; newEmail: string;
 }
 
 /** A quote or invoice sent to a customer, with the PDF attached. The user's message is plain text (escaped). */
-export function documentMail(o: { to: string[]; replyTo: string; subject: string; message: string; sender: string; workspace: string; pdf: { filename: string; base64: string }; button?: { label: string; url: string } }): Mail {
+export function documentMail(o: { to: string[]; replyTo: string; subject: string; message: string; sender: string; workspace: string; pdf: { filename: string; base64: string }; button?: { label: string; url: string }; logo?: LogoImage | null }): Mail {
   return {
     to: o.to.join(', '), subject: oneLine(o.subject), replyTo: o.replyTo,
-    attachments: [{ filename: o.pdf.filename, contentType: 'application/pdf', content: o.pdf.base64 }],
+    attachments: [{ filename: o.pdf.filename, contentType: 'application/pdf', content: o.pdf.base64 },
+      ...(o.logo ? [{ filename: 'logo.png', contentType: 'image/png', content: o.logo.png.toString('base64'), cid: 'logo' }] : [])],
     ...layout({
       heading: oneLine(o.subject),
       lines: o.message.split(/\r?\n/).filter((l, i, all) => l.trim() || (i > 0 && all[i - 1].trim())),
       ...(o.button ? { button: o.button } : {}),
+      ...(o.logo ? { logo: { ...fitInto(o.logo, 200, 56), alt: o.workspace } } : {}),
       footer: `Sent by ${o.sender} from ${o.workspace}. The document is attached as a PDF. Reply to this email to reach ${o.sender}.`,
     }),
   };

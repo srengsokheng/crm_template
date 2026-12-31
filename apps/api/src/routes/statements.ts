@@ -22,6 +22,7 @@ import { ctxOf } from '../lib/http.ts';
 import { documentMail, queueMail, workspaceSender } from '../lib/mailer.ts';
 import { assertOnRecord, canOnRecord, scopeWhere } from '../lib/permissions.ts';
 import { camelAll, getActive } from '../lib/records.ts';
+import { loadLogo } from '../lib/logo.ts';
 import { renderStatementPdf, type StatementAccount } from '../lib/statementPdf.ts';
 import { parse } from '../lib/validate.ts';
 import { customerMethod, documentSettings, sendPdf } from './documents.ts';
@@ -97,10 +98,10 @@ async function renderStatement(db: Db, ctx: Ctx, party: Party, id: number, perio
   if (!list.length) throw new AppError(409, 'NOTHING_BILLED', 'This customer has no invoices yet');
   // The name and address as on the newest invoice.
   const to = (await q1<{ name: string; details: string }>(sql`SELECT d.bill_to_name AS name, d.bill_to_details AS details FROM ${invoicesOf(ctx, party, id)} ORDER BY d.issue_date DESC, d.id DESC LIMIT 1`, db))!;
-  const s = await documentSettings(ctx.workspaceId, db);
+  const s = await documentSettings(ctx.workspaceId, db), logo = await loadLogo(ctx.workspaceId, db);
   const buffer = renderStatementPdf({ customer: to, from: period.from ?? null, until: period.until, accounts: list,
-    seller: { name: s.sellerName, details: s.companyDetails, footer: s.footer }, lang: await customerLanguage(ctx.workspaceId, { [`${party}Id`]: id }, db) });
-  return { buffer, filename: `Statement ${period.until}.pdf` };
+    seller: { name: s.sellerName, details: s.companyDetails, footer: s.footer, logo }, lang: await customerLanguage(ctx.workspaceId, { [`${party}Id`]: id }, db) });
+  return { buffer, logo, filename: `Statement ${period.until}.pdf` };
 }
 
 export async function statementRoutes(app: FastifyInstance) {
@@ -142,7 +143,7 @@ export async function statementRoutes(app: FastifyInstance) {
         const ws = await q1<{ name: string }>(sql`SELECT name FROM workspaces WHERE id = ${ctx.workspaceId}`, db);
         await queueMail({
           ...documentMail({ to: body.to, replyTo: ctx.email, subject: body.subject, message: body.message, sender: ctx.userName, workspace: ws!.name,
-            pdf: { filename: pdf.filename, base64: pdf.buffer.toString('base64') } }),
+            pdf: { filename: pdf.filename, base64: pdf.buffer.toString('base64') }, logo: pdf.logo }),
           fromName: await workspaceSender(ctx.workspaceId, db),
         }, db, { workspaceId: ctx.workspaceId });
         await audit(db, ctx, party, id, 'statement_emailed', { from: body.from ?? null, until: body.until, to: body.to });

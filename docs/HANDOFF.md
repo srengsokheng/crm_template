@@ -234,6 +234,15 @@ The research behind every decision is in this folder:
   the deal history. PDFs come from a small built-in writer using the standard Helvetica fonts for Latin-1, € and
   typographic quotes, plus an embedded Unicode font for Khmer (see "Khmer in PDFs" below); currencies whose symbol
   can't be drawn use the ISO code (VND 1,000).
+- **Your logo** (`lib/logo.ts`, `routes/logo.ts`, `features/settings/LogoCard.tsx`; no migration): Settings → Quotes &
+  invoices → *Your logo*, for admins. It stands above the company's name on quotes, invoices, receipts and statements
+  (`drawHeader`), on the customer's page and in the emails that go with a document (inside the message, `cid:logo`). It is
+  read when a PDF is made, so documents that were already sent show the current one. The browser turns a PNG, JPG, WebP,
+  GIF or SVG into a PNG of at most 800 × 320 without its empty edges (`lib/logoFile.ts`); the server unpacks every pixel,
+  refuses what is damaged, empty or almost white, and stores a new PNG with nothing but the picture. It is a stored file like
+  an attachment, found through `workspaces.settings.logo.key` (not in `attachments`; `deploy/backup.sh` knows both).
+  `GET /public/logo/<id>` needs no sign-in, as customers have none: the id is random and changes with every new logo. If
+  the file can't be read, documents go out without it. Not there yet: booking, feedback and call pages, broadcasts.
 
 - **Single-key shortcuts** (`lib/shortcuts.ts`): `N` new (a record of the open list, else the New menu), `E` edit the open
   record, `/` search (the list's box, else everything). A page says what a key does with `useShortcut(key, run)`. They do
@@ -1002,7 +1011,7 @@ the bots.
   `BACKUP_TIME`, or the database or the folder doesn't know the newest one (after a restore, on a new server).
 - The dump and `rows.tsv` (per table: number of rows and a sum over their content) are taken from one snapshot. The dump
   is restored into `crm_backup_check` and must give the same `rows.tsv`; a restore checks the same again.
-- Attachments never change once stored, so there is one copy in `files/`; those deleted in the CRM move to
+- Attachments and logos never change once stored, so there is one copy in `files/`; those deleted in the CRM move to
   `files-deleted/<backup>` until no older backup needs them. Files the database still refers to are never moved there.
 - A restore loads into `crm_restoring` and then swaps the names; the old database stays as `crm_before_<date>`.
 - Optional copy in S3-compatible storage (`BACKUP_S3_*`): rclone encrypts everything with `BACKUP_PASSPHRASE` first. Only

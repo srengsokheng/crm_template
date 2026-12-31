@@ -26,6 +26,9 @@ last_row() { sql -c "SELECT $1 FROM server_backups ORDER BY id DESC LIMIT 1"; }
 databases() { sql -d postgres -c "SELECT datname FROM pg_database WHERE datname LIKE 'crm\_script\_test%' ORDER BY 1" | tr '\n' ' '; }
 attach() { mkdir -p "$FILES_DIR/$(dirname "$1")"; printf '%s' "$2" > "$FILES_DIR/$1"
   sql -c "INSERT INTO attachments (workspace_id, entity_type, entity_id, file_name, content_type, size_bytes, sha256, storage_key) VALUES ($WS, 'deal', 1, 'x', 'text/plain', 1, '', '$1')"; }
+# The workspace's logo is a stored file too, but no attachment: its settings say where it is.
+logo() { mkdir -p "$FILES_DIR/$(dirname "$1")"; printf '%s' "$2" > "$FILES_DIR/$1"
+  sql -c "UPDATE workspaces SET settings = settings || jsonb_build_object('logo', jsonb_build_object('key', '$1')) WHERE id = $WS"; }
 
 # A real S3 server for the copy, with its files in $W/s3.
 storage_on() { rclone serve s3 --dir-cache-time 1ms --addr 127.0.0.1:9000 --auth-key key,secret "$W/s3" > "$W/s3.log" 2>&1 & storage=$!
@@ -42,7 +45,7 @@ is 'really without' "$(script backup 2>&1 | grep -ci error)" 0
 sql -c 'ALTER TABLE not_yet RENAME TO server_backups'; rm -r "${BACKUP_DIR:?}"/20*; sleep 1
 WS=$(sql -c "INSERT INTO workspaces (name) VALUES ('ក្រុមហ៊ុន \"Angkor\" & Co') RETURNING id")
 sql -c "INSERT INTO contacts (workspace_id, first_name, custom) SELECT $WS, 'Sok ' || g, jsonb_build_object('n', g, 't', E'a\\tb\\nc') FROM generate_series(1, 5000) g"
-attach "$WS/one" 'first file'; attach "$WS/two" 'second file'; attach "$WS/three" 'third file'
+attach "$WS/one" 'first file'; logo "$WS/two" 'second file'; attach "$WS/three" 'third file'
 
 # ── Making backups ──
 is 'due when there is none yet' "$(is_due)" due

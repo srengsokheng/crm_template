@@ -20,7 +20,7 @@ interface PublicDoc {
   kind: 'quote' | 'invoice'; number: string; status: string; currency: string; issueDate: string | null; dueDate: string | null;
   billToName: string; billToDetails: string; notes: string; total: string; paidAmount: string; balance: string; sums: SumRow[];
   items: { name: string; quantity: number; unit: string; unitPrice: string; discountType: 'percent' | 'amount' | null; discountValue: number | null; taxRate: number | null; taxIncluded: boolean; amount: string }[];
-  seller: { name: string; details: string }; expired: boolean; canRespond: boolean;
+  seller: { name: string; details: string; logo: { url: string; width: number; height: number } | null }; expired: boolean; canRespond: boolean;
   response: { at: string; by: string | null; note: string | null; signature: number[][] | null } | null;
   requireSignature: boolean;
   khqr: { payload: string; amount: string; currency: string; expiresAt: string; merchantName: string; accountId: string } | null;
@@ -73,6 +73,8 @@ export function CustomerDocumentPage() {
       <PageTitle text={`${L(d.kind)} ${d.number ?? ''}`.trim()} company={d.seller.name} />
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
+          {/* The name stands below it, so the picture needs no words. Logos are made for white paper. */}
+          {d.seller.logo && <img src={d.seller.logo.url} alt="" width={d.seller.logo.width} height={d.seller.logo.height} className="mb-3 h-auto max-h-16 w-auto max-w-60 object-contain dark:box-content dark:rounded-md dark:bg-white dark:p-2" />}
           <p className="text-lg font-semibold">{d.seller.name}</p>
           {d.seller.details && <p className="whitespace-pre-line text-sm text-muted">{d.seller.details}</p>}
         </div>

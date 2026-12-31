@@ -12,6 +12,7 @@ import { systemCtx } from '../lib/context.ts';
 import { AppError, badRequest, notFound } from '../lib/errors.ts';
 import { ct, lineAmount, moneyMinus, signatureSchema, sumRows } from '@crm/shared';
 import { invoiceKhqr } from '../lib/invoiceKhqr.ts';
+import { logoForPages, logoSetting } from '../lib/logo.ts';
 import { parse } from '../lib/validate.ts';
 import { asItems, customerMethod, docLanguage, documentSettings, loadItems, renderPdf, renderReceipt, sendPdf, type Doc } from './documents.ts';
 import { todayText } from '../lib/day.ts';
@@ -74,7 +75,7 @@ export async function publicDocumentRoutes(app: FastifyInstance) {
       items: items.map((i) => ({ name: i.name, quantity: i.quantity, unit: i.unit, unitPrice: i.unitPrice, discountType: i.discountType, discountValue: i.discountValue, taxRate: i.taxRate, taxIncluded: i.taxIncluded, amount: lineAmount(i) })),
       // Each with its receipt; notes about a payment are for the team.
       payments: payments.map((p) => ({ id: p.id, receiptNo: p.receipt_no, amount: p.amount, paidOn: p.paid_on, method: customerMethod(p.method) })),
-      seller: { name: s.sellerName, details: s.companyDetails },
+      seller: { name: s.sellerName, details: s.companyDetails, logo: logoForPages(await logoSetting(d.workspace_id)) },
       lang: await docLanguage(d),
       expired: late, canRespond: d.kind === 'quote' && d.status === 'sent' && !late,
       response: d.responded_at ? { at: d.responded_at, by: d.responded_by_name, note: d.customer_note, signature: d.signature ?? null } : null,

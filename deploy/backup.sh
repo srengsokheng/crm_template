@@ -47,8 +47,9 @@ lock() { exec 9>"$DIR/.lock"; flock -n 9 || die 'Another backup or restore is ru
 ROWS_SQL="SELECT t.table_name || E'\\t' || (xpath('/row/n/text()', x))[1]::text || E'\\t' || (xpath('/row/h/text()', x))[1]::text
   FROM information_schema.tables t, LATERAL query_to_xml(format('SELECT count(*) AS n, coalesce(sum(hashtextextended(_row::text, 0)::numeric), 0) AS h FROM %I.%I _row', t.table_schema, t.table_name), true, true, '') x
   WHERE t.table_schema = 'public' AND t.table_type = 'BASE TABLE' ORDER BY t.table_name COLLATE \"C\";"
-# The attachments a database refers to.
-KEYS_SQL='SELECT storage_key FROM attachments UNION SELECT storage_key FROM message_files WHERE storage_key IS NOT NULL'
+# The files a database refers to: attachments and logos. Old backups are read with this too, so it asks for nothing they don't have.
+KEYS_SQL='SELECT storage_key FROM attachments UNION SELECT storage_key FROM message_files WHERE storage_key IS NOT NULL
+  UNION SELECT settings #>> '\''{logo,key}'\'' FROM workspaces WHERE settings #>> '\''{logo,key}'\'' IS NOT NULL'
 
 # need_space <folder> <bytes>: stops when the disk of <folder> hasn't that much left.
 need_space() {

@@ -26,6 +26,7 @@ import { audit } from '../lib/audit.ts';
 import type { Ctx } from '../lib/context.ts';
 import { customerLanguage } from '../lib/customerLanguage.ts';
 import { renderDocumentPdf } from '../lib/documentPdf.ts';
+import { loadLogo, type LogoImage } from '../lib/logo.ts';
 import { renderReceiptPdf } from '../lib/receiptPdf.ts';
 import { badRequest, conflict, notFound } from '../lib/errors.ts';
 import { ctxOf } from '../lib/http.ts';
@@ -209,38 +210,38 @@ export async function changeStatus(db: Db, ctx: Ctx, doc: Doc, status: string): 
   return after;
 }
 
-export async function renderPdf(ctx: Ctx, doc: Doc, db: Db = pool): Promise<{ buffer: Buffer; filename: string }> {
+export async function renderPdf(ctx: Ctx, doc: Doc, db: Db = pool): Promise<{ buffer: Buffer; filename: string; logo: LogoImage | null }> {
   const s = await documentSettings(ctx.workspaceId, db);
-  const items = await loadItems(doc.id, db);
+  const items = await loadItems(doc.id, db), logo = await loadLogo(ctx.workspaceId, db);
   const buffer = renderDocumentPdf({
     kind: doc.kind, number: doc.number, status: doc.status, currency: doc.currency, issueDate: doc.issue_date, dueDate: doc.due_date,
     billToName: doc.bill_to_name, billToDetails: doc.bill_to_details, notes: doc.notes,
     total: doc.total,
     paidAmount: doc.kind === 'invoice' ? doc.paid_amount : undefined,
     khqr: (() => { const k = invoiceKhqr(doc, s.khqr); return k.available ? { payload: k.payload, expiresAt: k.expiresAt } : undefined; })(),
-    items: camelAll(items) as never, seller: { name: s.sellerName, details: s.companyDetails, footer: s.footer }, lang: await docLanguage(doc, db),
+    items: camelAll(items) as never, seller: { name: s.sellerName, details: s.companyDetails, footer: s.footer, logo }, lang: await docLanguage(doc, db),
     acceptance: doc.kind === 'quote' && doc.status === 'accepted' && doc.responded_by_name && doc.responded_at
       ? { name: doc.responded_by_name, at: new Date(doc.responded_at).toISOString(), signature: doc.signature ?? null } : undefined,
   });
-  return { buffer, filename: `${doc.number ?? `Draft ${doc.kind}`}.pdf`.replace(/[^\w .-]/g, '_') };
+  return { buffer, logo, filename: `${doc.number ?? `Draft ${doc.kind}`}.pdf`.replace(/[^\w .-]/g, '_') };
 }
 
 /** The receipt of one payment on an invoice, as it stood when the payment was recorded. */
-export async function renderReceipt(doc: Doc, paymentId: number, db: Db = pool): Promise<{ buffer: Buffer; filename: string; number: string; amount: string }> {
+export async function renderReceipt(doc: Doc, paymentId: number, db: Db = pool): Promise<{ buffer: Buffer; filename: string; number: string; amount: string; logo: LogoImage | null }> {
   if (!Number.isInteger(paymentId)) throw notFound('Payment');
   // Earlier payments count by when they were recorded, so a receipt doesn't change when a back-dated one is added.
   const p = await q1<{ receipt_no: string; amount: string; paid_on: string; method: string; so_far: string }>(sql`SELECT p.receipt_no, p.amount, p.paid_on, p.method,
       (SELECT sum(e.amount) FROM document_payments e WHERE e.document_id = p.document_id AND e.id <= p.id)::text AS so_far
     FROM document_payments p WHERE p.id = ${paymentId} AND p.document_id = ${doc.id} AND p.workspace_id = ${doc.workspace_id}`, db);
   if (!p) throw notFound('Payment');
-  const s = await documentSettings(doc.workspace_id, db);
+  const s = await documentSettings(doc.workspace_id, db), logo = await loadLogo(doc.workspace_id, db);
   const buffer = renderReceiptPdf({
     number: p.receipt_no, paidOn: p.paid_on, amount: p.amount, method: customerMethod(p.method), currency: doc.currency,
     invoiceNumber: doc.number ?? '', invoiceTotal: doc.total, paidSoFar: p.so_far, balance: moneyMinus(doc.total, p.so_far),
     receivedFrom: doc.bill_to_name, receivedFromDetails: doc.bill_to_details,
-    seller: { name: s.sellerName, details: s.companyDetails, footer: s.footer }, lang: await docLanguage(doc, db),
+    seller: { name: s.sellerName, details: s.companyDetails, footer: s.footer, logo }, lang: await docLanguage(doc, db),
   });
-  return { buffer, filename: `Receipt ${p.receipt_no}.pdf`.replace(/[^\w .-]/g, '_'), number: p.receipt_no, amount: p.amount };
+  return { buffer, logo, filename: `Receipt ${p.receipt_no}.pdf`.replace(/[^\w .-]/g, '_'), number: p.receipt_no, amount: p.amount };
 }
 
 /** Emails of the deal's company and contacts — offered as recipients. */
@@ -415,7 +416,7 @@ export async function documentRoutes(app: FastifyInstance) {
       const ws = await q1<{ name: string }>(sql`SELECT name FROM workspaces WHERE id = ${ctx.workspaceId}`, db);
       await queueMail({
         ...documentMail({ to: body.to, replyTo: ctx.email, subject: body.subject, message: body.message, sender: ctx.userName, workspace: ws!.name,
-          pdf: { filename: receipt.filename, base64: receipt.buffer.toString('base64') }, button: { label: ctLabel(await docLanguage(doc, db), 'viewInvoice'), url: link } }),
+          pdf: { filename: receipt.filename, base64: receipt.buffer.toString('base64') }, logo: receipt.logo, button: { label: ctLabel(await docLanguage(doc, db), 'viewInvoice'), url: link } }),
         fromName: await workspaceSender(ctx.workspaceId, db),
       }, db, { workspaceId: ctx.workspaceId });
       await audit(db, ctx, 'deal', doc.deal_id, 'receipt_emailed', { document: { id: doc.id, number: doc.number, currency: doc.currency }, receipt: receipt.number, amount: receipt.amount, to: body.to });
@@ -436,7 +437,7 @@ export async function documentRoutes(app: FastifyInstance) {
       const ws = await q1<{ name: string }>(sql`SELECT name FROM workspaces WHERE id = ${ctx.workspaceId}`, db);
       await queueMail({
         ...documentMail({ to: body.to, replyTo: ctx.email, subject: body.subject, message: body.message, sender: ctx.userName, workspace: ws!.name,
-          pdf: { filename: pdf.filename, base64: pdf.buffer.toString('base64') },
+          pdf: { filename: pdf.filename, base64: pdf.buffer.toString('base64') }, logo: pdf.logo,
           button: { label: ctLabel(await docLanguage(doc, db), doc.kind === 'quote' ? 'viewAccept' : 'viewPay'), url: link } }),
         fromName: await workspaceSender(ctx.workspaceId, db),
       }, db, { workspaceId: ctx.workspaceId });

@@ -28,6 +28,7 @@ import { bookingRoutes, publicBookingRoutes } from './booking.ts';
 import { feedbackRoutes, publicFeedbackRoutes } from './feedback.ts';
 import { savedReplyRoutes } from './savedReplies.ts';
 import { leadRoutes } from './leads.ts';
+import { logoRoutes } from './logo.ts';
 import { mergeRoutes } from './merge.ts';
 import { metaRoutes } from './meta.ts';
 import { partyRoutes } from './parties.ts';
@@ -62,6 +63,7 @@ export async function registerRoutes(app: FastifyInstance) {
   await app.register(rateRoutes);
   await app.register(attachmentRoutes);
   await app.register(documentRoutes);
+  await app.register(logoRoutes);
   await app.register(statementRoutes);
   await app.register(inboxRoutes);
   await app.register(channelRoutes);
