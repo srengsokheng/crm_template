@@ -41,7 +41,7 @@ test('lead → note & activity → convert → deal → products → won → das
 
   // Products: add two rows, amount recalculates
   await page.getByRole('button', { name: 'Add', exact: true }).last().click();
-  await page.getByRole('button', { name: 'Search products or type a name' }).first().click();
+  await page.getByRole('button', { name: 'Item', exact: true }).first().click();
   await page.getByRole('combobox', { name: 'Search' }).fill('Robotic Arm X1');
   await page.getByRole('option', { name: 'Create “Robotic Arm X1”' }).click();
   await page.getByLabel('Qty').first().fill('3');

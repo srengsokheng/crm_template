@@ -44,7 +44,8 @@ const control = 'rounded-[var(--radius-control)] border border-base surface px-3
 
 /** What the Field around an input says about it: is it wrong, and where is the text that explains it. */
 const FieldNote = createContext<{ invalid?: boolean; note?: string }>({});
-const useNote = (invalid?: boolean) => {
+/** For a control of its own inside a Field: is the field wrong, and which text says so. */
+export const useNote = (invalid?: boolean) => {
   const f = useContext(FieldNote);
   const wrong = invalid ?? f.invalid ?? false;
   return { wrong, aria: { 'aria-invalid': wrong || undefined, 'aria-describedby': f.note } };

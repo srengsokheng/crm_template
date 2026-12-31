@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Repeat } from 'lucide-react';
 import { toast } from 'sonner';
-import { api, ApiError, errorMessage } from '../../lib/api.ts';
+import { recurringCreateSchema } from '@crm/shared';
+import { api, errorMessage } from '../../lib/api.ts';
 import { money } from '../../lib/format.ts';
 import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, Select, Skeleton, Textarea } from '../../components/ui/primitives.tsx';
 import { Dialog } from '../../components/ui/overlays.tsx';
+import { check, useForm } from '../records/form.tsx';
 import { dateOnly } from './common.tsx';
 
 export interface Schedule {
@@ -20,42 +22,42 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 /** "Repeat…": set up a schedule from this invoice. */
 export function RepeatDialog({ docId, open, onOpenChange, suggestedTo, onSaved }: { docId: number; open: boolean; onOpenChange: (v: boolean) => void; suggestedTo: string[]; onSaved: () => void }) {
-  const [f, setF] = useState({ everyMonths: '1', startOn: today(), ends: 'never' as 'never' | 'after', endsAfter: '12', mode: 'draft' as 'draft' | 'send', emailTo: '', message: '' });
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const first = { everyMonths: '1', startOn: today(), ends: 'never' as 'never' | 'after', endsAfter: '12', mode: 'draft' as 'draft' | 'send', emailTo: suggestedTo.join(', '), message: '' };
+  const payload = (x: typeof first) => ({
+    sourceId: docId, everyMonths: Number(x.everyMonths), startOn: x.startOn, endsAfter: x.ends === 'after' ? x.endsAfter : null, mode: x.mode,
+    emailTo: x.mode === 'send' ? x.emailTo.split(/[\s,;]+/).filter(Boolean) : [], message: x.message,
+  });
+  const f = useForm(first, (x) => {
+    const wrong = check(recurringCreateSchema, payload(x));
+    return wrong.startOn || x.startOn >= today() ? wrong : { ...wrong, startOn: 'Start today or later' };
+  });
+  const v = f.values;
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) { setErrors({}); setF((v) => ({ ...v, startOn: today(), emailTo: v.emailTo || suggestedTo.join(', ') })); } }, [open, suggestedTo]);
   const save = async () => {
-    setBusy(true); setErrors({});
-    try {
-      await api.post('/recurring-invoices', {
-        sourceId: docId, everyMonths: Number(f.everyMonths), startOn: f.startOn, endsAfter: f.ends === 'after' ? Number(f.endsAfter) : null, mode: f.mode,
-        emailTo: f.mode === 'send' ? f.emailTo.split(/[\s,;]+/).filter(Boolean) : [], message: f.message,
-      });
-      onSaved(); onOpenChange(false); toast.success('Repeating invoice set up');
-    } catch (e) {
-      if (e instanceof ApiError && e.fields) setErrors(Object.fromEntries(Object.entries(e.fields).map(([k, v]) => [k.split('.')[0], v])));
-      toast.error(errorMessage(e));
-    } finally { setBusy(false); }
+    setBusy(true); f.setErrors({});
+    try { await api.post('/recurring-invoices', payload(v)); onSaved(); onOpenChange(false); toast.success('Repeating invoice set up'); }
+    catch (e) { if (!f.fromError(e)) toast.error(errorMessage(e)); } finally { setBusy(false); }
   };
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title="Repeat this invoice"
       description="On each date, a new invoice is made with the same items and customer."
       footer={<><Button onClick={() => onOpenChange(false)}>Cancel</Button><Button variant="primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Set up'}</Button></>}>
-      <div className="space-y-3">
+      <form {...f.bind} className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (!busy) void save(); }}>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="How often" htmlFor="rp-every"><Select id="rp-every" value={f.everyMonths} onChange={(e) => setF({ ...f, everyMonths: e.target.value })}>
+          <Field label="How often" htmlFor="rp-every" name="everyMonths" error={f.errors.everyMonths}><Select id="rp-every" value={v.everyMonths} onChange={(e) => f.set('everyMonths', e.target.value)}>
             {[1, 2, 3, 6, 12].map((n) => <option key={n} value={n}>{everyLabel(n)}</option>)}</Select></Field>
-          <Field label="First invoice on" htmlFor="rp-start" error={errors.startOn}><Input id="rp-start" type="date" min={today()} value={f.startOn} onChange={(e) => setF({ ...f, startOn: e.target.value })} /></Field>
-          <Field label="Ends" htmlFor="rp-ends"><Select id="rp-ends" value={f.ends} onChange={(e) => setF({ ...f, ends: e.target.value as 'never' | 'after' })}><option value="never">Never (until stopped)</option><option value="after">After a number of invoices</option></Select></Field>
-          {f.ends === 'after' && <Field label="Number of invoices" htmlFor="rp-n" error={errors.endsAfter}><Input id="rp-n" type="number" min={1} max={120} value={f.endsAfter} onChange={(e) => setF({ ...f, endsAfter: e.target.value })} /></Field>}
+          <Field label="First invoice on" htmlFor="rp-start" required name="startOn" error={f.errors.startOn}><Input id="rp-start" type="date" min={today()} value={v.startOn} onChange={(e) => f.set('startOn', e.target.value)} /></Field>
+          <Field label="Ends" htmlFor="rp-ends"><Select id="rp-ends" value={v.ends} onChange={(e) => f.set('ends', e.target.value as 'never' | 'after')}><option value="never">Never (until stopped)</option><option value="after">After a number of invoices</option></Select></Field>
+          {v.ends === 'after' && <Field label="Number of invoices" htmlFor="rp-n" required name="endsAfter" error={f.errors.endsAfter}><Input id="rp-n" type="number" min={1} max={120} value={v.endsAfter} onChange={(e) => f.set('endsAfter', e.target.value)} /></Field>}
         </div>
-        <Field label="Each new invoice" htmlFor="rp-mode"><Select id="rp-mode" value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value as 'draft' | 'send' })}>
+        <Field label="Each new invoice" htmlFor="rp-mode"><Select id="rp-mode" value={v.mode} onChange={(e) => f.set('mode', e.target.value as 'draft' | 'send')}>
           <option value="draft">Is saved as a draft for me to check and send</option><option value="send">Is sent by email right away</option></Select></Field>
-        {f.mode === 'send' && <>
-          <Field label="Send to" htmlFor="rp-to" required hint="Separate several addresses with commas" error={errors.emailTo}><Input id="rp-to" type="email" multiple value={f.emailTo} onChange={(e) => setF({ ...f, emailTo: e.target.value })} /></Field>
-          <Field label="Message (optional)" htmlFor="rp-msg" hint="Leave empty for a short standard message with the due date"><Textarea id="rp-msg" rows={3} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} /></Field>
+        {v.mode === 'send' && <>
+          <Field label="Send to" htmlFor="rp-to" required hint="Separate several addresses with commas" name="emailTo" error={f.errorOf('emailTo')}><Input id="rp-to" value={v.emailTo} inputMode="email" autoCapitalize="none" spellCheck={false} onChange={(e) => f.set('emailTo', e.target.value)} /></Field>
+          <Field label="Message (optional)" htmlFor="rp-msg" name="message" error={f.errors.message} hint="Leave empty for a short standard message with the due date"><Textarea id="rp-msg" rows={3} value={v.message} onChange={(e) => f.set('message', e.target.value)} /></Field>
         </>}
-      </div>
+        <button type="submit" className="hidden" />
+      </form>
     </Dialog>
   );
 }

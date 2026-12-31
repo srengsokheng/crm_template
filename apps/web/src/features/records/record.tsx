@@ -23,12 +23,13 @@ export function EditButton({ onClick }: { onClick: () => void }) {
  * A record page: details on the left, next steps and history on the right. Where there is no room for both (phones, upright
  * tablets) a switch shows one of them; it is in the URL, so going back returns to the same part.
  */
-export function RecordShell({ back, title, tabTitle, subtitle, actions, stageBar, left, right, tabs }: {
+export function RecordShell({ back, title, tabTitle, subtitle, actions, stageBar, left, right, tabs, oneColumn }: {
   back: { to: string; label: string }; title: ReactNode; /** For the browser tab, when `title` isn't plain text. */ tabTitle?: string; subtitle?: ReactNode; actions?: ReactNode; stageBar?: ReactNode;
   left: ReactNode; right: ReactNode; tabs?: ReactNode;
+  /** On phones and tablets everything under each other, instead of a switch between details and history. */ oneColumn?: boolean;
 }) {
   const [sp, setSp] = useSearchParams();
-  const part = sp.get('show') === 'history' ? 'history' : 'details';
+  const part = oneColumn ? null : sp.get('show') === 'history' ? 'history' : 'details';
   const show = (v: 'details' | 'history') => setSp((old) => { const next = new URLSearchParams(old); if (v === 'history') next.set('show', v); else next.delete('show'); return next; }, { replace: true });
   return (
     <div className="space-y-4">
@@ -45,7 +46,7 @@ export function RecordShell({ back, title, tabTitle, subtitle, actions, stageBar
         {stageBar}
       </div>
       {tabs}
-      <div className="lg:hidden"><Segmented value={part} onChange={show} options={[{ value: 'details', label: 'Details' }, { value: 'history', label: 'Next steps & history' }]} /></div>
+      {part && <div className="lg:hidden"><Segmented value={part} onChange={show} options={[{ value: 'details', label: 'Details' }, { value: 'history', label: 'Next steps & history' }]} /></div>}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
         <div className={cn('min-w-0 space-y-4', part === 'history' && 'max-lg:hidden')}>{left}</div>
         <div className={cn('min-w-0 space-y-4', part === 'details' && 'max-lg:hidden')}>{right}</div>
