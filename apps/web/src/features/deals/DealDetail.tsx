@@ -15,6 +15,7 @@ import { EntityPicker, MultiEntityPicker, type PickerItem } from '../../componen
 import { DictSelect, UserSelect, check } from '../records/form.tsx';
 import { CustomFieldsRows, EditButton, EditRow, RecordError, RecordShell, RecordSkeleton, useDeleteWithUndo } from '../records/record.tsx';
 import { MethodsView } from '../records/MethodsView.tsx';
+import { ReachButtons } from '../records/ReachButtons.tsx';
 import { Timeline } from '../records/Timeline.tsx';
 import { Attachments } from '../records/Attachments.tsx';
 import { AutomationRuns } from '../records/AutomationRuns.tsx';
@@ -82,6 +83,7 @@ export function DealDetail() {
         <Menu trigger={<IconButton label="More actions"><MoreHorizontal className="size-4" /></IconButton>}
           items={[{ label: 'Delete deal', icon: <Trash2 className="size-4" />, danger: true, hidden: !can('deal', 'delete', d.ownerId, d.visibility), onSelect: () => del(id) }]} />
       </>}
+      reach={<ReachButtons methods={[...d.contacts.flatMap((c) => c.methods), ...(d.company?.methods ?? [])]} linked={d.contacts[0] && { contactId: d.contacts[0].id }} />}
       stageBar={stages.length > 0 && <StageBar stages={stages} currentId={d.stageId} status={d.status} disabled={!edit || d.status !== 'open'} onSelect={(s) => mover.move(id, d.title, stage, s)} />}
       left={<>
         <Card title="Details">

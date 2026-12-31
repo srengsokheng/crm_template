@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { checkCustomValue, isEmptyValue } from '@crm/shared';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -24,8 +24,8 @@ export function EditButton({ onClick }: { onClick: () => void }) {
  * A record page: details on the left, next steps and history on the right. Where there is no room for both (phones, upright
  * tablets) a switch shows one of them; it is in the URL, so going back returns to the same part.
  */
-export function RecordShell({ back, title, tabTitle, subtitle, actions, stageBar, left, right, tabs, oneColumn }: {
-  back: { to: string; label: string }; title: ReactNode; /** For the browser tab, when `title` isn't plain text. */ tabTitle?: string; subtitle?: ReactNode; actions?: ReactNode; stageBar?: ReactNode;
+export function RecordShell({ back, title, tabTitle, subtitle, actions, reach, stageBar, left, right, tabs, oneColumn }: {
+  back: { to: string; label: string }; title: ReactNode; /** For the browser tab, when `title` isn't plain text. */ tabTitle?: string; subtitle?: ReactNode; actions?: ReactNode; /** `ReachButtons`: call, chat and email on phones. */ reach?: ReactNode; stageBar?: ReactNode;
   left: ReactNode; right: ReactNode; tabs?: ReactNode;
   /** On phones and tablets everything under each other, instead of a switch between details and history. */ oneColumn?: boolean;
 }) {
@@ -44,6 +44,7 @@ export function RecordShell({ back, title, tabTitle, subtitle, actions, stageBar
           </div>
           {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
         </div>
+        {reach}
         {stageBar}
       </div>
       {tabs}
@@ -124,8 +125,16 @@ export function EditRow<T>({ label, value, display, renderEditor, onSave, name, 
   locked?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
+  const pencil = useRef<HTMLButtonElement>(null);
+  const was = useRef(false);
+  useEffect(() => {
+    // Saved or cancelled from inside the row: the keyboard stays at the row, not at the top of the page.
+    if (was.current && !editing && document.activeElement === document.body) pencil.current?.focus({ preventScroll: true });
+    was.current = editing;
+  }, [editing]);
   return (
-    <div className="group grid grid-cols-[120px_minmax(0,1fr)] items-start gap-3 py-2 text-sm sm:grid-cols-[140px_minmax(0,1fr)]">
+    <div className={cn('group grid items-start gap-x-3 py-2 text-sm sm:grid-cols-[140px_minmax(0,1fr)]',
+      name === 'methods' ? 'gap-y-1' : 'grid-cols-[120px_minmax(0,1fr)]') /* Email addresses need the whole width of a phone. */}>
       <div className="pt-1 text-[13px] text-muted">{label}{required && <span className="text-rose-600"> *</span>}</div>
       {editing ? (
         <RowEditor {...{ label, value, renderEditor, onSave, name, rules }} onClose={() => setEditing(false)} />
@@ -138,7 +147,7 @@ export function EditRow<T>({ label, value, display, renderEditor, onSave, name, 
             </span>
           )}
           {canEdit && !locked && (
-            <IconButton size="sm" label={`Edit ${label}`} className="opacity-50 transition-opacity group-hover:opacity-100 focus:opacity-100 max-md:opacity-100" onClick={() => setEditing(true)}>
+            <IconButton ref={pencil} size="sm" label={`Edit ${label}`} className="opacity-50 transition-opacity group-hover:opacity-100 focus:opacity-100 max-md:opacity-100" onClick={() => setEditing(true)}>
               <Pencil className="size-3.5" />
             </IconButton>
           )}

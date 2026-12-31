@@ -16,6 +16,7 @@ import { StageBar } from '../../components/ui/StageBar.tsx';
 import { AddressEditor, addressPayload, DictSelect, formatAddress, MethodsEditor, methodsPayload, UserSelect, type Address, check } from '../records/form.tsx';
 import { CustomFieldsRows, EditButton, EditRow, RecordError, RecordShell, RecordSkeleton, useDeleteWithUndo } from '../records/record.tsx';
 import { MethodsView } from '../records/MethodsView.tsx';
+import { ReachButtons } from '../records/ReachButtons.tsx';
 import { Timeline } from '../records/Timeline.tsx';
 import { Attachments } from '../records/Attachments.tsx';
 import { LinkedConversations } from '../inbox/LinkedConversations.tsx';
@@ -82,6 +83,7 @@ export function LeadDetail() {
         <MergeDialog entity="lead" open={merging} onOpenChange={setMerging}
           current={{ id, name: l.title, emails: l.methods.filter((m) => m.kind === 'email').map((m) => m.value), phones: l.methods.filter((m) => m.kind === 'phone').map((m) => m.value) }} />
       </>}
+      reach={<ReachButtons methods={l.methods} linked={{ leadId: id }} />}
       stageBar={stages.length > 0 && <StageBar stages={stages} currentId={l.stageId} status={l.status} disabled={!edit || l.status !== 'open'} onSelect={(s) => mover.move(id, l.title, stage, s)} />}
       left={<>
         <MergeUndoBanner entity="lead" id={id} canEdit={can('lead', 'edit', l.ownerId, l.visibility)} />

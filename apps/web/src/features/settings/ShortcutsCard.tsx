@@ -17,6 +17,7 @@ export function ShortcutsCard() {
         <dl className="space-y-2 text-sm">
           {KEYS.map(([k, text]) => <div key={k} className={on ? 'flex items-center gap-3' : 'flex items-center gap-3 text-muted'}><dt className="w-16 shrink-0"><Key>{k}</Key></dt><dd>{text}{!on && ' (off)'}</dd></div>)}
           <div className="flex items-center gap-3"><dt className="flex w-16 shrink-0 gap-1"><Key>{mac ? '⌘' : 'Ctrl'}</Key><Key>K</Key></dt><dd>Search everywhere, always on</dd></div>
+          <div className="flex items-center gap-3"><dt className="flex w-16 shrink-0 gap-1"><Key>{mac ? '⌥' : 'Alt'}</Key><Key>T</Key></dt><dd>Go to the latest message, for example to “Undo”</dd></div>
         </dl>
       </div>
     </Card>
