@@ -11,7 +11,7 @@ test('admins browse and filter the audit log', async ({ page }) => {
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Audit log' }).click();
   await expect(page.getByRole('heading', { name: 'Audit log' })).toBeVisible();
   await expect(page.getByRole('row').filter({ hasText: 'Logged Co' })).toBeVisible();
-  await expect(page.getByRole('row').filter({ hasText: 'Job title → CFO' })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'Job title: empty → CFO' })).toBeVisible();
 
   await page.getByRole('combobox', { name: 'Type' }).selectOption('contact');
   await expect(page.getByRole('row').filter({ hasText: 'Logged Co' })).toHaveCount(0);

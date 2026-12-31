@@ -6,8 +6,8 @@ import { assertMembers } from '../lib/records.ts';
 import { loginStep, logOutTgUser, openTgUser, sealTgUser, startLogin } from '../inbox/telegramUser.ts';
 import { config } from '../config.ts';
 import { credentialsOf, forgetTemplates, metaWebhookUrl, newVerifyToken, sealCredentials, verifyMetaAccount, verifyWaba } from '../inbox/meta.ts';
-import { q, q1, sql, tx } from '../db/index.ts';
-import { audit } from '../lib/audit.ts';
+import { q, q1, sql } from '../db/index.ts';
+import { recorded } from '../lib/settingsLog.ts';
 import { conflict, notFound } from '../lib/errors.ts';
 import { ctxOf, noContent } from '../lib/http.ts';
 import { requireAdmin } from '../lib/permissions.ts';
@@ -51,11 +51,10 @@ export async function channelRoutes(app: FastifyInstance) {
     const body = parse(channelCreateSchema, req.body);
     const publicKey = randomBytes(16).toString('hex');
     if (body.kind === 'webchat') {
-      const row = await tx(async (db) => {
+      const row = await recorded(ctx, 'channel', (made: ChannelRow) => made.id, async (db) => {
         const r = await q1<ChannelRow>(sql`INSERT INTO channels (workspace_id, kind, name, public_key, config, created_by)
           VALUES (${ctx.workspaceId}, 'webchat', ${body.name}, ${publicKey},
             ${JSON.stringify({ greeting: body.greeting, color: body.color, allowedOrigins: body.allowedOrigins })}, ${ctx.userId}) RETURNING *`, db);
-        await audit(db, ctx, 'channel', r!.id, 'created', { kind: 'webchat', name: body.name });
         return r!;
       });
       return reply.code(201).send(publicChannel(row));
@@ -68,11 +67,10 @@ export async function channelRoutes(app: FastifyInstance) {
       const acct = await verifyMetaAccount(kind, body.accountId, body.accessToken);
       const waba = body.kind === 'whatsapp' && body.businessAccountId ? body.businessAccountId : null;
       if (waba) await verifyWaba(body.accessToken, waba);
-      const row = await tx(async (db) => {
+      const row = await recorded(ctx, 'channel', (made: ChannelRow) => made.id, async (db) => {
         const r = await q1<ChannelRow>(sql`INSERT INTO channels (workspace_id, kind, name, public_key, config, secret, webhook_secret, created_by)
           VALUES (${ctx.workspaceId}, ${kind}, ${body.name || acct.accountName}, ${publicKey},
             ${JSON.stringify({ accountId: body.accountId, accountName: acct.accountName, ...(waba ? { businessAccountId: waba } : {}) })}, ${sealed}, ${newVerifyToken()}, ${ctx.userId}) RETURNING *`, db);
-        await audit(db, ctx, 'channel', r!.id, 'created', { kind, name: r!.name });
         return r!;
       });
       return reply.code(201).send(publicChannel(row));
@@ -83,13 +81,12 @@ export async function channelRoutes(app: FastifyInstance) {
       const phone = `+${body.phone.replace(/\D/g, '')}`;
       sealTgUser({ apiId: body.apiId, apiHash: body.apiHash, session: '', phone }); // fails early (503) without SECRETS_KEY
       const login = await startLogin(body.apiId, body.apiHash, phone);
-      const row = await tx(async (db) => {
+      const row = await recorded(ctx, 'channel', (made: ChannelRow) => made.id, async (db) => {
         const r = await q1<ChannelRow>(sql`INSERT INTO channels (workspace_id, kind, name, public_key, config, secret, status, created_by)
           VALUES (${ctx.workspaceId}, 'telegram_user', ${body.name || phone}, ${publicKey},
             ${JSON.stringify({ phone, includeGroups: body.includeGroups, ownRepliesFrom: body.ownReplies ? new Date().toISOString() : null, ownerId, loginStep: 'code' })},
             ${sealTgUser({ apiId: body.apiId, apiHash: body.apiHash, session: login.session, phone, phoneCodeHash: login.phoneCodeHash })}, 'pending', ${ctx.userId})
           RETURNING *`, db);
-        await audit(db, ctx, 'channel', r!.id, 'created', { kind: 'telegram_user', name: r!.name });
         return r!;
       });
       return reply.code(201).send(publicChannel(row));
@@ -99,12 +96,11 @@ export async function channelRoutes(app: FastifyInstance) {
     const dup = await q1(sql`SELECT 1 FROM channels WHERE workspace_id = ${ctx.workspaceId} AND kind = 'telegram_bot' AND config->>'botId' = ${botId}`);
     if (dup) throw conflict('This bot is already connected');
     const bot = await connectBot(body.token, publicKey);
-    const row = await tx(async (db) => {
+    const row = await recorded(ctx, 'channel', (made: ChannelRow) => made.id, async (db) => {
       const r = await q1<ChannelRow>(sql`INSERT INTO channels (workspace_id, kind, name, public_key, config, secret, webhook_secret, created_by)
         VALUES (${ctx.workspaceId}, 'telegram_bot', ${body.name || (bot.username ? `@${bot.username}` : bot.botName)}, ${publicKey},
           ${JSON.stringify({ botId, username: bot.username, botName: bot.botName, mode: bot.mode, offset: 0 })}, ${sealed}, ${bot.webhookSecret}, ${ctx.userId})
         RETURNING *`, db);
-      await audit(db, ctx, 'channel', r!.id, 'created', { kind: 'telegram_bot', name: r!.name });
       return r!;
     });
     return reply.code(201).send(publicChannel(row));
@@ -164,14 +160,12 @@ export async function channelRoutes(app: FastifyInstance) {
     } else if (body.status === 'disabled' && c.status !== 'disabled') {
       await disconnectBot(c);
     }
-    return tx(async (db) => {
+    return recorded(ctx, 'channel', c.id, async (db, say) => {
       const r = await q1<ChannelRow>(sql`UPDATE channels SET name = ${body.name ?? c.name}, status = ${status},
           last_error = ${status === 'error' ? c.last_error : null},
           config = config || ${JSON.stringify(cfg)}::jsonb, webhook_secret = ${webhookSecret}, secret = ${secret}
         WHERE id = ${c.id} RETURNING *`, db);
-      // Credentials never go into the audit log.
-      const { accessToken, appSecret, ...logged } = body;
-      await audit(db, ctx, 'channel', c.id, 'updated', { ...logged, ...(accessToken || appSecret ? { credentials: 'replaced' } : {}) });
+      if (body.accessToken || body.appSecret) say['Access keys'] = 'replaced'; // the keys themselves never go into the audit log
       return publicChannel(r!);
     });
   });
@@ -207,13 +201,12 @@ export async function channelRoutes(app: FastifyInstance) {
     const me = r.me!;
     const dup = await q1(sql`SELECT 1 FROM channels WHERE workspace_id = ${ctx.workspaceId} AND kind = 'telegram_user' AND config->>'userId' = ${me.id} AND id <> ${c.id}`);
     if (dup) throw conflict('This Telegram account is already connected');
-    return tx(async (db) => {
+    return recorded(ctx, 'channel', c.id, async (db) => {
       const row = await q1<ChannelRow>(sql`UPDATE channels SET status = 'active', last_error = NULL,
           name = CASE WHEN name = ${stored.phone} THEN ${me.username ? `@${me.username}` : me.name || stored.phone} ELSE name END,
           secret = ${sealTgUser({ apiId: stored.apiId, apiHash: stored.apiHash, session: r.session, phone: stored.phone })},
           config = config || ${JSON.stringify({ userId: me.id, username: me.username, displayName: me.name, loginStep: null })}::jsonb
         WHERE id = ${c.id} RETURNING *`, db);
-      await audit(db, ctx, 'channel', c.id, 'updated', { status: ['pending', 'active'], via: 'telegram sign-in' });
       return publicChannel(row!);
     });
   });
@@ -226,10 +219,9 @@ export async function channelRoutes(app: FastifyInstance) {
     if (!c) throw notFound('Channel');
     if (c.kind === 'telegram_bot') await disconnectBot(c);
     if (c.kind === 'telegram_user') await logOutTgUser(c);
-    const keys = await tx(async (db) => {
+    const keys = await recorded(ctx, 'channel', c.id, async (db) => {
       const k = await channelStorageKeys(db, c.id);
       await q(sql`DELETE FROM channels WHERE id = ${c.id}`, db);
-      await audit(db, ctx, 'channel', c.id, 'deleted', { kind: c.kind, name: c.name });
       return k;
     });
     // After commit: a leftover file is harmless, a missing one is not.

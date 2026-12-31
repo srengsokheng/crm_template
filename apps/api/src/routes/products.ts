@@ -11,6 +11,7 @@ import { likeTerm, qs, runList, type ListSpec } from '../lib/list.ts';
 import { requireAdmin, requireAny } from '../lib/permissions.ts';
 import { recordFilters } from '../lib/recordFilters.ts';
 import { assertRefs, camel, camelAll, insertRow, pickColumns, updateRow } from '../lib/records.ts';
+import { recorded } from '../lib/settingsLog.ts';
 import { parse } from '../lib/validate.ts';
 
 type IdParams = { Params: { id: string } };
@@ -110,8 +111,8 @@ export async function productRoutes(app: FastifyInstance) {
     requireAdmin(ctx);
     const body = parse(catSchema, req.body);
     await assertNewCategory(ctx.workspaceId, body.name);
-    const row = await q1(sql`INSERT INTO product_categories (workspace_id, name, sort)
-      VALUES (${ctx.workspaceId}, ${body.name}, (SELECT coalesce(max(sort),0)+1 FROM product_categories WHERE workspace_id = ${ctx.workspaceId})) RETURNING *`);
+    const row = await recorded(ctx, 'product_category', (made: { id: number } | undefined) => made!.id, (db) => q1<{ id: number }>(sql`INSERT INTO product_categories (workspace_id, name, sort)
+      VALUES (${ctx.workspaceId}, ${body.name}, (SELECT coalesce(max(sort),0)+1 FROM product_categories WHERE workspace_id = ${ctx.workspaceId})) RETURNING *`, db));
     return reply.code(201).send(camel(row));
   });
   app.patch<IdParams>('/product-categories/:id', async (req) => {
@@ -119,14 +120,14 @@ export async function productRoutes(app: FastifyInstance) {
     requireAdmin(ctx);
     const body = parse(catSchema, req.body);
     await assertNewCategory(ctx.workspaceId, body.name, Number(req.params.id));
-    const row = await q1(sql`UPDATE product_categories SET name = ${body.name} WHERE id = ${Number(req.params.id)} AND workspace_id = ${ctx.workspaceId} RETURNING *`);
+    const row = await recorded(ctx, 'product_category', Number(req.params.id), (db) => q1(sql`UPDATE product_categories SET name = ${body.name} WHERE id = ${Number(req.params.id)} AND workspace_id = ${ctx.workspaceId} RETURNING *`, db));
     if (!row) throw notFound('Category');
     return camel(row);
   });
   app.delete<IdParams>('/product-categories/:id', async (req, reply) => {
     const ctx = ctxOf(req);
     requireAdmin(ctx);
-    await q(sql`DELETE FROM product_categories WHERE id = ${Number(req.params.id)} AND workspace_id = ${ctx.workspaceId}`);
+    await recorded(ctx, 'product_category', Number(req.params.id), (db) => q(sql`DELETE FROM product_categories WHERE id = ${Number(req.params.id)} AND workspace_id = ${ctx.workspaceId}`, db));
     return reply.code(204).send();
   });
 }

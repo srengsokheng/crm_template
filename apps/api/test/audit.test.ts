@@ -27,9 +27,9 @@ describe('audit log', () => {
     expect(rows[2].changes.job_title).toEqual([null, 'Engineer']);
 
     // Filters
-    expect((await c.get(`/audit-log?actorId=${rep.id}`)).body.data.map((x: any) => x.entityId)).toEqual([deal.id]);
+    expect((await c.get(`/audit-log?actorId=${rep.id}`)).body.data.map((x: any) => [x.action, x.entityId])).toEqual([['created', deal.id], ['joined', rep.id]]);
     expect((await c.get('/audit-log?entityType=contact&action=updated')).body.total).toBe(1);
-    expect((await c.get('/audit-log?q=rita')).body.data.every((x: any) => x.title === 'Rita deal')).toBe(true);
+    expect((await c.get('/audit-log?q=rita')).body.data.every((x: any) => ['Rita deal', 'Rita'].includes(x.title))).toBe(true);
     const today = new Date().toISOString().slice(0, 10);
     expect((await c.get(`/audit-log?from=${today}&to=${today}`)).body.total).toBe(r.body.total);
     expect((await c.get('/audit-log?from=2000-01-01&to=2000-01-02')).body.total).toBe(0);

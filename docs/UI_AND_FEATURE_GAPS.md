@@ -58,6 +58,8 @@ into `main`.
 | ~~P2~~ | ~~**Weighted totals on the deal board**~~ — done: per stage and for the whole board, each amount by its chance to win |
 | ~~P2~~ | ~~**Mistakes shown when leaving a field**~~ — done for every form: records, documents, booking and sign-in pages, settings and small dialogs |
 | ~~P2~~ | ~~**Shorter forms**~~ — done: new contacts, companies, leads and deals show the fields used most; the others are behind “More fields”, which stays open once opened |
+| ~~P1~~ | ~~**Figures that agree**~~ — done: the same sums on screen, on the customer's page and in the PDF, always adding up; open, won and lost money are separate in reports; money actions ask first |
+| ~~P1~~ | ~~**Who changed which setting**~~ — done: the audit log has settings, roles, users and channels too, and every entry says the old and the new value; see “Audit log” in `docs/HANDOFF.md` |
 
 ## How to verify UI work
 

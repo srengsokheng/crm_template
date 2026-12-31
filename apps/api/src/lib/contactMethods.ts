@@ -28,6 +28,14 @@ export async function loadMethods(partyType: string, ids: number[], db: Db = poo
   return out;
 }
 
+/** Phones, emails and links before and after, for a record's history. Nothing when they stay the same. */
+export async function methodsChange(db: Db, partyType: string, partyId: number, methods: ContactMethodInput[] | undefined): Promise<{ methods?: [string[], string[]] }> {
+  if (!methods) return {};
+  const said = (m: { value: string; label?: string | null }) => m.value.trim() + (m.label && m.label !== 'work' ? ` (${m.label})` : '');
+  const before = ((await loadMethods(partyType, [partyId], db))[partyId] ?? []).map(said), after = methods.map(said);
+  return JSON.stringify(before) === JSON.stringify(after) ? {} : { methods: [before, after] };
+}
+
 export async function copyMethods(db: Db, workspaceId: number, fromType: string, fromId: number, toType: string, toId: number, kinds?: string[]): Promise<void> {
   await q(sql`INSERT INTO contact_methods (workspace_id, party_type, party_id, kind, label, value, normalized, is_primary, sort)
     SELECT ${workspaceId}, ${toType}, ${toId}, kind, label, value, normalized, is_primary, sort FROM contact_methods

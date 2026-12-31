@@ -58,7 +58,11 @@ describe('webhook action', () => {
     expect(payload.record.url).toMatch(new RegExp(`/deals/${d.id}$`));
     const runs = (await c.get(`/automation-runs/deal/${d.id}`)).body.data;
     expect(runs[0]).toMatchObject({ status: 'success', action: 'webhook', message: 'Webhook answered HTTP 200' });
-    expect((await c.get(`/history/deal/${d.id}`)).body.data.some((h: any) => h.action === 'webhook_sent')).toBe(true);
+    // The address can work like a key: people who may see the deal only learn where it went, also from older entries.
+    const sent = async () => (await c.get(`/history/deal/${d.id}`)).body.data.find((h: any) => h.action === 'webhook_sent').changes;
+    expect(await sent()).toEqual({ host: expect.stringMatching(/^localhost:\d+$/), status: 200 });
+    await q(sql`UPDATE audit_events SET changes = '{"url": "https://hooks.example.com/catch/s3cret", "status": 200}' WHERE action = 'webhook_sent' AND entity_id = ${d.id}`);
+    expect(await sent()).toEqual({ host: 'hooks.example.com', status: 200 });
 
     // Rotating the secret changes the signature.
     const rotated = (await c.post('/settings/webhooks/rotate-secret', {})).body.secret;

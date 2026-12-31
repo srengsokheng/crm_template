@@ -57,6 +57,8 @@ one-off in the feature.
   while `nextCursor` is set and nothing when it isn't. Use offset paging only where a total is shown.
 - **API rule**: an endpoint returning a list either pages (`runList`) or takes a cursor (`feedQuery`). A bare
   `LIMIT n` is only allowed when the UI says so in words (e.g. "the 5 most recent").
+- **History entries** say what changed with both values: "Label: old → new", one line for each field, "empty" for
+  nothing; values are cut at 80 characters and lists at four lines, with "Show all". Names, never ids or `{{blanks}}`.
 - On phones a row is its first column with the other columns on a line under it, so nothing is out of sight; leave the
   unimportant ones out with `hideOnMobile`, or shorten one with `onPhone`. The first column always identifies the row and
   links to it. Other wide tables scroll **inside** their card, never the page, and can be reached with Tab.

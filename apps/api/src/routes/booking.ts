@@ -23,6 +23,7 @@ import { sealSecret } from '../lib/secrets.ts';
 import { ctxOf, noContent } from '../lib/http.ts';
 import { requireAdmin } from '../lib/permissions.ts';
 import { assertMembers, camel, camelAll } from '../lib/records.ts';
+import { recorded } from '../lib/settingsLog.ts';
 import { parse } from '../lib/validate.ts';
 import {
   assertFree, base, bookingReader, bookingWaPhones, busyOf, cancelBooking, confirmationMail, hash, manageUrl, MAX_MOVES, moveBooking, whenText, wsInfo, type BookingRow,
@@ -109,13 +110,15 @@ export async function bookingRoutes(app: FastifyInstance) {
     const b = parse(bookingPageSchema, req.body);
     await assertMembers(ctx, b.hostIds);
     const f = dbFields(b);
-    const r = await q1<{ id: number }>(sql`INSERT INTO booking_pages (workspace_id, slug, title, description, host_id, team_ids, whatsapp, whatsapp_cancel, duration_minutes, days, start_time, end_time,
+    const r = await recorded(ctx, 'booking_page', (made: { id: number }) => made.id, async (db) => {
+      const made = await q1<{ id: number }>(sql`INSERT INTO booking_pages (workspace_id, slug, title, description, host_id, team_ids, whatsapp, whatsapp_cancel, duration_minutes, days, start_time, end_time,
         min_notice_hours, days_ahead, video, location, active, created_by)
       VALUES (${ctx.workspaceId}, ${f.slug}, ${f.title}, ${f.description}, ${f.host_id}, ${f.team_ids}::bigint[], ${f.whatsapp}::jsonb, ${f.whatsapp_cancel}::jsonb, ${f.duration_minutes}, ${f.days}, ${f.start_time}, ${f.end_time},
         ${f.min_notice_hours}, ${f.days_ahead}, ${f.video}, ${f.location}, ${f.active}, ${ctx.userId})
-      ON CONFLICT (slug) DO NOTHING RETURNING id`);
-    if (!r) throw slugTaken();
-    await audit(pool, ctx, 'booking_page', r.id, 'created', { title: f.title, slug: f.slug });
+      ON CONFLICT (slug) DO NOTHING RETURNING id`, db);
+      if (!made) throw slugTaken();
+      return made;
+    });
     const row = await q1(sql`SELECT ${PAGE_FIELDS} FROM booking_pages bp JOIN users u ON u.id = bp.host_id WHERE bp.id = ${r.id}`);
     return reply.code(201).send(pageOut(row!));
   });
@@ -128,13 +131,12 @@ export async function bookingRoutes(app: FastifyInstance) {
     const f = dbFields(b);
     const id = Number(req.params.id);
     if (await q1(sql`SELECT 1 FROM booking_pages WHERE slug = ${f.slug} AND id <> ${id}`)) throw slugTaken();
-    const r = await q1(sql`UPDATE booking_pages SET slug = ${f.slug}, title = ${f.title}, description = ${f.description}, host_id = ${f.host_id}, team_ids = ${f.team_ids}::bigint[], whatsapp = ${f.whatsapp}::jsonb,
+    const r = await recorded(ctx, 'booking_page', id, (db) => q1(sql`UPDATE booking_pages SET slug = ${f.slug}, title = ${f.title}, description = ${f.description}, host_id = ${f.host_id}, team_ids = ${f.team_ids}::bigint[], whatsapp = ${f.whatsapp}::jsonb,
         whatsapp_cancel = ${f.whatsapp_cancel}::jsonb,
         duration_minutes = ${f.duration_minutes}, days = ${f.days}, start_time = ${f.start_time}, end_time = ${f.end_time}, min_notice_hours = ${f.min_notice_hours},
         days_ahead = ${f.days_ahead}, video = ${f.video}, location = ${f.location}, active = ${f.active}
-      WHERE id = ${id} AND workspace_id = ${ctx.workspaceId} RETURNING id`);
+      WHERE id = ${id} AND workspace_id = ${ctx.workspaceId} RETURNING id`, db));
     if (!r) throw notFound('Booking page');
-    await audit(pool, ctx, 'booking_page', id, 'updated', { title: f.title, slug: f.slug, active: f.active });
     const row = await q1(sql`SELECT ${PAGE_FIELDS} FROM booking_pages bp JOIN users u ON u.id = bp.host_id WHERE bp.id = ${id}`);
     return pageOut(row!);
   });
@@ -143,9 +145,8 @@ export async function bookingRoutes(app: FastifyInstance) {
   app.delete<{ Params: { id: string } }>('/booking-pages/:id', async (req, reply) => {
     const ctx = ctxOf(req);
     requireAdmin(ctx);
-    const r = await q1<{ title: string }>(sql`DELETE FROM booking_pages WHERE id = ${Number(req.params.id)} AND workspace_id = ${ctx.workspaceId} RETURNING title`);
+    const r = await recorded(ctx, 'booking_page', Number(req.params.id), (db) => q1(sql`DELETE FROM booking_pages WHERE id = ${Number(req.params.id)} AND workspace_id = ${ctx.workspaceId} RETURNING 1`, db));
     if (!r) throw notFound('Booking page');
-    await audit(pool, ctx, 'booking_page', Number(req.params.id), 'deleted', { title: r.title });
     return noContent(reply);
   });
 

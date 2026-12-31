@@ -5,6 +5,7 @@ import {
   stageUpdateSchema, teamSchema, twoStepRequiredSchema, workspaceUpdateSchema, emailSettingsSchema, FIELD_ENTITIES, LOCKABLE_FIELDS, type FieldRules,
 } from '@crm/shared';
 import { audit } from '../lib/audit.ts';
+import { recorded } from '../lib/settingsLog.ts';
 import { config } from '../config.ts';
 import { q, q1, sql, tx } from '../db/index.ts';
 import { INVITE_DAYS, newToken, sha256 } from '../lib/auth.ts';
@@ -28,7 +29,7 @@ export async function settingsRoutes(app: FastifyInstance) {
     const ctx = ctxOf(req);
     requireAdmin(ctx);
     const body = parse(workspaceUpdateSchema, req.body);
-    const row = await q1(sql`UPDATE workspaces SET
+    const row = await recorded(ctx, 'workspace', ctx.workspaceId, (db) => q1(sql`UPDATE workspaces SET
         name = coalesce(${body.name ?? null}, name),
         base_currency = coalesce(${body.baseCurrency ?? null}, base_currency),
         timezone = coalesce(${body.timezone ?? null}, timezone),
@@ -36,7 +37,7 @@ export async function settingsRoutes(app: FastifyInstance) {
           || CASE WHEN ${body.useLeads ?? null}::boolean IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('useLeads', ${body.useLeads ?? null}::boolean) END
           || CASE WHEN ${body.workingHours ? JSON.stringify(body.workingHours) : null}::jsonb IS NULL THEN '{}'::jsonb
                   ELSE jsonb_build_object('workingHours', ${body.workingHours ? JSON.stringify(body.workingHours) : null}::jsonb) END
-      WHERE id = ${ctx.workspaceId} RETURNING id, name, base_currency, timezone, settings - 'webhooks' AS settings`); // never echo the webhook secret
+      WHERE id = ${ctx.workspaceId} RETURNING id, name, base_currency, timezone, settings - 'webhooks' AS settings`, db)); // never echo the webhook secret
     return camel(row);
   });
 
@@ -53,7 +54,7 @@ export async function settingsRoutes(app: FastifyInstance) {
     const ctx = ctxOf(req);
     requireAdmin(ctx);
     const body = parse(pipelineCreateSchema, req.body);
-    const id = await tx(async (db) => {
+    const id = await recorded(ctx, 'pipeline', (made: number) => made, async (db) => {
       const sort = await q1<{ s: number }>(sql`SELECT coalesce(max(sort),0)+1 AS s FROM pipelines WHERE workspace_id = ${ctx.workspaceId} AND entity_type = ${body.entityType}`, db);
       const hasDefault = await q1(sql`SELECT 1 FROM pipelines WHERE workspace_id = ${ctx.workspaceId} AND entity_type = ${body.entityType} AND is_default`, db);
       return createPipeline(db, ctx.workspaceId, body.entityType, body.name, !hasDefault, sort!.s);
@@ -66,7 +67,7 @@ export async function settingsRoutes(app: FastifyInstance) {
     requireAdmin(ctx);
     const body = parse(pipelineUpdateSchema, req.body);
     const id = Number(req.params.id);
-    return tx(async (db) => {
+    return recorded(ctx, 'pipeline', id, async (db) => {
       const p = await q1<{ entity_type: string }>(sql`SELECT entity_type FROM pipelines WHERE id = ${id} AND workspace_id = ${ctx.workspaceId}`, db);
       if (!p) throw notFound('Pipeline');
       if (body.isDefault) await q(sql`UPDATE pipelines SET is_default = false WHERE workspace_id = ${ctx.workspaceId} AND entity_type = ${p.entity_type}`, db);
@@ -92,7 +93,7 @@ export async function settingsRoutes(app: FastifyInstance) {
     if (p.is_default) throw badRequest('The default pipeline cannot be deleted. Make another pipeline the default first.');
     const used = await q1<{ n: number }>(sql`SELECT ((SELECT count(*) FROM deals WHERE pipeline_id = ${id}) + (SELECT count(*) FROM leads WHERE pipeline_id = ${id}))::int AS n`);
     if (used!.n > 0) throw badRequest(`This pipeline still has ${used!.n} records (including deleted ones). Move them first.`);
-    await q(sql`DELETE FROM pipelines WHERE id = ${id}`);
+    await recorded(ctx, 'pipeline', id, (db) => q(sql`DELETE FROM pipelines WHERE id = ${id}`, db));
     return reply.code(204).send();
   });
 
@@ -109,9 +110,11 @@ export async function settingsRoutes(app: FastifyInstance) {
     const sort = body.kind === 'open'
       ? (await q1<{ s: number }>(sql`SELECT coalesce(max(sort) FILTER (WHERE kind = 'open'), -1) + 1 AS s FROM stages WHERE pipeline_id = ${id}`))!.s
       : (await q1<{ s: number }>(sql`SELECT coalesce(max(sort), -1) + 1 AS s FROM stages WHERE pipeline_id = ${id}`))!.s;
-    await q(sql`UPDATE stages SET sort = sort + 1 WHERE pipeline_id = ${id} AND sort >= ${sort}`);
-    const row = await q1(sql`INSERT INTO stages (pipeline_id, name, color, kind, probability, rot_days, sort)
-      VALUES (${id}, ${body.name}, ${body.color}, ${body.kind}, ${body.probability ?? null}, ${body.rotDays ?? null}, ${sort}) RETURNING *`);
+    const row = await recorded(ctx, 'stage', (made: { id: number }) => made.id, async (db) => {
+      await q(sql`UPDATE stages SET sort = sort + 1 WHERE pipeline_id = ${id} AND sort >= ${sort}`, db);
+      return (await q1<{ id: number }>(sql`INSERT INTO stages (pipeline_id, name, color, kind, probability, rot_days, sort)
+        VALUES (${id}, ${body.name}, ${body.color}, ${body.kind}, ${body.probability ?? null}, ${body.rotDays ?? null}, ${sort}) RETURNING *`, db))!;
+    });
     return reply.code(201).send(camel(row));
   });
 
@@ -128,11 +131,11 @@ export async function settingsRoutes(app: FastifyInstance) {
       if (body.kind === 'won' && (await q1(sql`SELECT 1 FROM stages WHERE pipeline_id = ${s.pipeline_id} AND kind = 'won'`))) throw badRequest('A pipeline can have only one won stage');
     }
     if (body.name) await assertNewName(stageNamed(s.pipeline_id, body.name, id), 'stage');
-    const row = await q1(sql`UPDATE stages SET name = coalesce(${body.name ?? null}, name), color = coalesce(${body.color ?? null}, color),
+    const row = await recorded(ctx, 'stage', id, (db) => q1(sql`UPDATE stages SET name = coalesce(${body.name ?? null}, name), color = coalesce(${body.color ?? null}, color),
       kind = coalesce(${body.kind ?? null}, kind),
       probability = CASE WHEN ${body.probability !== undefined} THEN ${body.probability ?? null}::smallint ELSE probability END,
       rot_days = CASE WHEN ${body.rotDays !== undefined} THEN ${body.rotDays ?? null}::int ELSE rot_days END
-      WHERE id = ${id} RETURNING *`);
+      WHERE id = ${id} RETURNING *`, db));
     return camel(row);
   });
 
@@ -141,7 +144,7 @@ export async function settingsRoutes(app: FastifyInstance) {
     requireAdmin(ctx);
     const body = parse(reorderSchema, req.body);
     const id = Number(req.params.id);
-    await tx(async (db) => {
+    await recorded(ctx, 'pipeline', id, async (db) => {
       const stages = await q<{ id: number }>(sql`SELECT s.id FROM stages s JOIN pipelines p ON p.id = s.pipeline_id WHERE s.pipeline_id = ${id} AND p.workspace_id = ${ctx.workspaceId}`, db);
       const known = new Set(stages.map((s) => s.id));
       if (body.ids.length !== known.size || body.ids.some((x) => !known.has(x))) throw badRequest('Provide every stage of the pipeline exactly once');
@@ -155,7 +158,7 @@ export async function settingsRoutes(app: FastifyInstance) {
     requireAdmin(ctx);
     const body = parse(stageDeleteSchema, req.body ?? {});
     const id = Number(req.params.id);
-    await tx(async (db) => {
+    await recorded(ctx, 'stage', id, async (db, say) => {
       const s = await q1<{ pipeline_id: number; kind: string }>(sql`SELECT s.pipeline_id, s.kind FROM stages s JOIN pipelines p ON p.id = s.pipeline_id WHERE s.id = ${id} AND p.workspace_id = ${ctx.workspaceId}`, db);
       if (!s) throw notFound('Stage');
       const openCount = await q1<{ n: number }>(sql`SELECT count(*)::int AS n FROM stages WHERE pipeline_id = ${s.pipeline_id} AND kind = 'open'`, db);
@@ -164,8 +167,9 @@ export async function settingsRoutes(app: FastifyInstance) {
       const used = await q1<{ n: number }>(sql`SELECT ((SELECT count(*) FROM deals WHERE stage_id = ${id}) + (SELECT count(*) FROM leads WHERE stage_id = ${id}))::int AS n`, db);
       if (used!.n > 0) {
         if (!body.moveToStageId) throw badRequest(`This stage has ${used!.n} records. Choose a stage to move them to.`, { moveToStageId: 'Required' });
-        const target = await q1<{ kind: string }>(sql`SELECT kind FROM stages WHERE id = ${body.moveToStageId} AND pipeline_id = ${s.pipeline_id} AND id <> ${id}`, db);
+        const target = await q1<{ kind: string; name: string }>(sql`SELECT kind, name FROM stages WHERE id = ${body.moveToStageId} AND pipeline_id = ${s.pipeline_id} AND id <> ${id}`, db);
         if (!target) throw badRequest('Target stage must be another stage in the same pipeline');
+        say[`${used!.n} ${used!.n === 1 ? 'record' : 'records'} moved to`] = target.name;
         await q(sql`UPDATE deals SET stage_id = ${body.moveToStageId}, status = ${target.kind}, previous_stage_id = NULL WHERE stage_id = ${id}`, db);
         await q(sql`UPDATE leads SET stage_id = ${body.moveToStageId}, status = ${target.kind} WHERE stage_id = ${id}`, db);
       }
@@ -187,11 +191,11 @@ export async function settingsRoutes(app: FastifyInstance) {
     const key = body.key ?? (body.label.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, 'f_$1').slice(0, 40) || 'field');
     const exists = await q1(sql`SELECT 1 FROM field_definitions WHERE workspace_id = ${ctx.workspaceId} AND entity_type = ${body.entityType} AND key = ${key}`);
     const finalKey = exists ? `${key.slice(0, 34)}_${Date.now().toString(36).slice(-5)}` : key;
-    const row = await q1(sql`INSERT INTO field_definitions (workspace_id, entity_type, key, label, type, options, required, required_stage_ids, help_text, sort)
+    const row = await recorded(ctx, 'field', (made: { id: number } | undefined) => made!.id, (db) => q1<{ id: number }>(sql`INSERT INTO field_definitions (workspace_id, entity_type, key, label, type, options, required, required_stage_ids, help_text, sort)
       VALUES (${ctx.workspaceId}, ${body.entityType}, ${finalKey}, ${body.label}, ${body.type}, ${JSON.stringify(body.options)}::jsonb, ${body.required},
               ${body.requiredStageIds}, ${body.helpText ?? null},
               (SELECT coalesce(max(sort),0)+1 FROM field_definitions WHERE workspace_id = ${ctx.workspaceId} AND entity_type = ${body.entityType}))
-      RETURNING *`);
+      RETURNING *`, db));
     return reply.code(201).send(camel(row));
   });
 
@@ -204,14 +208,14 @@ export async function settingsRoutes(app: FastifyInstance) {
     if (!f) throw notFound('Field');
     if (body.options && ['select', 'multiselect'].includes(f.type) && body.options.length === 0) throw badRequest('Add at least one option');
     if (body.required === 'from_stage' && (!body.requiredStageIds || body.requiredStageIds.length === 0)) throw badRequest('Choose at least one stage', { requiredStageIds: 'Required' });
-    const row = await q1(sql`UPDATE field_definitions SET
+    const row = await recorded(ctx, 'field', id, (db) => q1(sql`UPDATE field_definitions SET
       label = coalesce(${body.label ?? null}, label),
       options = coalesce(${body.options ? JSON.stringify(body.options) : null}::jsonb, options),
       required = coalesce(${body.required ?? null}, required),
       required_stage_ids = coalesce(${body.requiredStageIds ?? null}::bigint[], required_stage_ids),
       help_text = CASE WHEN ${body.helpText !== undefined} THEN ${body.helpText ?? null} ELSE help_text END,
       is_active = coalesce(${body.isActive ?? null}, is_active)
-      WHERE id = ${id} RETURNING *`);
+      WHERE id = ${id} RETURNING *`, db));
     return camel(row);
   });
 
@@ -231,9 +235,9 @@ export async function settingsRoutes(app: FastifyInstance) {
     requireAdmin(ctx);
     const body = parse(dictionaryItemSchema, req.body);
     await assertNewName(q1(sql`SELECT 1 FROM dictionary_items WHERE workspace_id = ${ctx.workspaceId} AND kind = ${body.kind} AND lower(label) = lower(${body.label})`), 'choice', 'label');
-    const row = await q1(sql`INSERT INTO dictionary_items (workspace_id, kind, label, sort)
+    const row = await recorded(ctx, 'list_choice', (made: { id: number } | undefined) => made!.id, (db) => q1<{ id: number }>(sql`INSERT INTO dictionary_items (workspace_id, kind, label, sort)
       VALUES (${ctx.workspaceId}, ${body.kind}, ${body.label}, (SELECT coalesce(max(sort),0)+1 FROM dictionary_items WHERE workspace_id = ${ctx.workspaceId} AND kind = ${body.kind}))
-      RETURNING *`);
+      RETURNING *`, db));
     return reply.code(201).send(camel(row));
   });
   app.patch<IdParams>('/dictionaries/:id', async (req) => {
@@ -244,8 +248,8 @@ export async function settingsRoutes(app: FastifyInstance) {
       await assertNewName(q1(sql`SELECT 1 FROM dictionary_items o JOIN dictionary_items d ON d.workspace_id = o.workspace_id AND d.kind = o.kind AND d.id <> o.id
         WHERE o.id = ${Number(req.params.id)} AND o.workspace_id = ${ctx.workspaceId} AND lower(d.label) = lower(${body.label})`), 'choice', 'label');
     }
-    const row = await q1(sql`UPDATE dictionary_items SET label = coalesce(${body.label ?? null}, label), is_active = coalesce(${body.isActive ?? null}, is_active)
-      WHERE id = ${Number(req.params.id)} AND workspace_id = ${ctx.workspaceId} RETURNING *`);
+    const row = await recorded(ctx, 'list_choice', Number(req.params.id), (db) => q1(sql`UPDATE dictionary_items SET label = coalesce(${body.label ?? null}, label), is_active = coalesce(${body.isActive ?? null}, is_active)
+      WHERE id = ${Number(req.params.id)} AND workspace_id = ${ctx.workspaceId} RETURNING *`, db));
     if (!row) throw notFound('Item');
     return camel(row);
   });
@@ -259,7 +263,7 @@ export async function settingsRoutes(app: FastifyInstance) {
     if (!role) throw badRequest('Role not found', { roleId: 'Invalid role' });
     const token = newToken();
     const inviteUrl = `${config.appUrl}/invite/${token}`;
-    await tx(async (db) => {
+    await recorded(ctx, 'user', (made: number) => made, async (db) => {
       let user = await q1<{ id: number }>(sql`SELECT id FROM users WHERE email = ${body.email}`, db);
       user ??= await q1<{ id: number }>(sql`INSERT INTO users (email, name) VALUES (${body.email}, ${body.name}) RETURNING id`, db);
       const m = await q1<{ status: string }>(sql`SELECT status FROM memberships WHERE workspace_id = ${ctx.workspaceId} AND user_id = ${user!.id}`, db);
@@ -271,6 +275,7 @@ export async function settingsRoutes(app: FastifyInstance) {
       const ws = await q1<{ name: string }>(sql`SELECT name FROM workspaces WHERE id = ${ctx.workspaceId}`, db);
       await queueMail({ ...inviteMail({ to: body.email, name: body.name, workspace: ws!.name, inviter: ctx.userName, url: inviteUrl }), fromName: await workspaceSender(ctx.workspaceId, db) },
         db, { workspaceId: ctx.workspaceId });
+      return user!.id;
     });
     // The link is a secret: it is returned to the admin (to share by hand if needed) but never written to the log.
     req.log.info('invitation created');
@@ -282,7 +287,7 @@ export async function settingsRoutes(app: FastifyInstance) {
     const ctx = ctxOf(req);
     requireAdmin(ctx);
     const userId = Number(req.params.id);
-    await tx(async (db) => {
+    await recorded(ctx, 'user', userId, async (db) => {
       const m = await q1<{ status: string }>(sql`SELECT status FROM memberships WHERE workspace_id = ${ctx.workspaceId} AND user_id = ${userId} FOR UPDATE`, db);
       if (!m) throw notFound('User');
       if (m.status !== 'invited') throw badRequest('This person has already joined; disable them instead');
@@ -301,18 +306,20 @@ export async function settingsRoutes(app: FastifyInstance) {
       if (body.status === 'disabled' || (r && !r.is_admin)) throw badRequest('You can’t remove your own admin access');
     }
     if (body.roleId && !(await q1(sql`SELECT 1 FROM roles WHERE id = ${body.roleId} AND workspace_id = ${ctx.workspaceId}`))) throw badRequest('Role not found');
-    const row = await q1(sql`UPDATE memberships SET role_id = coalesce(${body.roleId ?? null}, role_id),
-      status = CASE WHEN status = 'invited' THEN status ELSE coalesce(${body.status ?? null}, status) END
-      WHERE workspace_id = ${ctx.workspaceId} AND user_id = ${userId} RETURNING *`);
-    if (!row) throw notFound('User');
-    if (body.status === 'disabled') {
-      await q(sql`DELETE FROM sessions WHERE user_id = ${userId} AND workspace_id = ${ctx.workspaceId}`);
-      await q(sql`DELETE FROM user_telegram WHERE user_id = ${userId} AND workspace_id = ${ctx.workspaceId}`);
-      await q(sql`DELETE FROM telegram_link_codes WHERE user_id = ${userId} AND workspace_id = ${ctx.workspaceId}`);
-      await q(sql`DELETE FROM calendar_links WHERE user_id = ${userId} AND workspace_id = ${ctx.workspaceId}`);
-      await q(sql`DELETE FROM outside_calendars WHERE user_id = ${userId} AND workspace_id = ${ctx.workspaceId}`);
-    }
-    return camel(row);
+    return recorded(ctx, 'user', userId, async (db) => {
+      const row = await q1(sql`UPDATE memberships SET role_id = coalesce(${body.roleId ?? null}, role_id),
+        status = CASE WHEN status = 'invited' THEN status ELSE coalesce(${body.status ?? null}, status) END
+        WHERE workspace_id = ${ctx.workspaceId} AND user_id = ${userId} RETURNING *`, db);
+      if (!row) throw notFound('User');
+      if (body.status === 'disabled') {
+        await q(sql`DELETE FROM sessions WHERE user_id = ${userId} AND workspace_id = ${ctx.workspaceId}`, db);
+        await q(sql`DELETE FROM user_telegram WHERE user_id = ${userId} AND workspace_id = ${ctx.workspaceId}`, db);
+        await q(sql`DELETE FROM telegram_link_codes WHERE user_id = ${userId} AND workspace_id = ${ctx.workspaceId}`, db);
+        await q(sql`DELETE FROM calendar_links WHERE user_id = ${userId} AND workspace_id = ${ctx.workspaceId}`, db);
+        await q(sql`DELETE FROM outside_calendars WHERE user_id = ${userId} AND workspace_id = ${ctx.workspaceId}`, db);
+      }
+      return camel(row);
+    });
   });
 
   /** Who has two-step sign-in on. An admin may turn it off for someone who lost their phone, but only if this is their only workspace. */
@@ -393,8 +400,8 @@ export async function settingsRoutes(app: FastifyInstance) {
     requireAdmin(ctx);
     const body = parse(emailSettingsSchema, req.body);
     const name = body.senderName ? cleanSenderName(body.senderName) : '';
-    await q(sql`UPDATE workspaces SET settings = CASE WHEN ${name} = '' THEN settings - 'emailSenderName'
-      ELSE settings || jsonb_build_object('emailSenderName', ${name}::text) END WHERE id = ${ctx.workspaceId}`);
+    await recorded(ctx, 'workspace', ctx.workspaceId, (db) => q(sql`UPDATE workspaces SET settings = CASE WHEN ${name} = '' THEN settings - 'emailSenderName'
+      ELSE settings || jsonb_build_object('emailSenderName', ${name}::text) END WHERE id = ${ctx.workspaceId}`, db));
     return emailView(ctx.workspaceId);
   });
   // Failed deliveries of this workspace's emails (kept 14 days), newest first. Recipients and subjects only — never bodies.
@@ -457,7 +464,7 @@ export async function settingsRoutes(app: FastifyInstance) {
     const ctx = ctxOf(req);
     requireAdmin(ctx);
     const body = parse(roleCreateSchema, req.body);
-    const id = await tx(async (db) => {
+    const id = await recorded(ctx, 'role', (made: number) => made, async (db) => {
       const r = await q1<{ id: number }>(sql`INSERT INTO roles (workspace_id, name, field_rules) VALUES (${ctx.workspaceId}, ${body.name}, ${JSON.stringify(cleanRules(body.fieldRules))}::jsonb) RETURNING id`, db);
       await setRoleGrants(db, r!.id, body.grants);
       return r!.id;
@@ -469,7 +476,7 @@ export async function settingsRoutes(app: FastifyInstance) {
     const ctx = ctxOf(req);
     requireAdmin(ctx);
     const from = Number(req.params.id);
-    const made = await tx(async (db) => {
+    const made = await recorded(ctx, 'role', (role: { id: number; name: string }) => role.id, async (db, say) => {
       const role = await q1<{ name: string; is_admin: boolean }>(sql`SELECT name, is_admin FROM roles WHERE id = ${from} AND workspace_id = ${ctx.workspaceId}`, db);
       if (!role) throw notFound('Role');
       if (role.is_admin) throw badRequest('The Admin role can’t be copied: it always has full access');
@@ -480,6 +487,7 @@ export async function settingsRoutes(app: FastifyInstance) {
       const row = (await q1<{ id: number }>(sql`INSERT INTO roles (workspace_id, name, field_rules) SELECT workspace_id, ${name}, field_rules FROM roles WHERE id = ${from} RETURNING id`, db))!;
       await q(sql`INSERT INTO role_grants (role_id, entity, action, scope) SELECT ${row.id}, entity, action, scope FROM role_grants WHERE role_id = ${from}`, db);
       await q(sql`UPDATE pipelines SET allowed_role_ids = allowed_role_ids || ${row.id}::bigint WHERE workspace_id = ${ctx.workspaceId} AND ${from}::bigint = ANY(allowed_role_ids)`, db);
+      say['Copied from'] = role.name;
       return { id: row.id, name };
     });
     return reply.code(201).send(made);
@@ -492,13 +500,10 @@ export async function settingsRoutes(app: FastifyInstance) {
     const role = await q1<{ is_admin: boolean }>(sql`SELECT is_admin FROM roles WHERE id = ${id} AND workspace_id = ${ctx.workspaceId}`);
     if (!role) throw notFound('Role');
     if (role.is_admin && (body.grants || body.fieldRules)) throw badRequest('The Admin role always has full access');
-    await tx(async (db) => {
+    await recorded(ctx, 'role', id, async (db) => {
       if (body.name) await q(sql`UPDATE roles SET name = ${body.name} WHERE id = ${id}`, db);
       if (body.grants) await setRoleGrants(db, id, body.grants);
-      if (body.fieldRules) {
-        await q(sql`UPDATE roles SET field_rules = ${JSON.stringify(cleanRules(body.fieldRules))}::jsonb WHERE id = ${id}`, db);
-        await audit(db, ctx, 'role', id, 'field_rules_changed', { fieldRules: body.fieldRules });
-      }
+      if (body.fieldRules) await q(sql`UPDATE roles SET field_rules = ${JSON.stringify(cleanRules(body.fieldRules))}::jsonb WHERE id = ${id}`, db);
     });
     return { ok: true };
   });
@@ -511,7 +516,7 @@ export async function settingsRoutes(app: FastifyInstance) {
     if (!role) throw notFound('Role');
     if (role.is_system) throw badRequest('Built-in roles cannot be deleted');
     if (role.n > 0) throw badRequest('Move members to another role before deleting this one');
-    await q(sql`DELETE FROM roles WHERE id = ${id}`);
+    await recorded(ctx, 'role', id, (db) => q(sql`DELETE FROM roles WHERE id = ${id}`, db));
     return reply.code(204).send();
   });
 
@@ -525,7 +530,7 @@ export async function settingsRoutes(app: FastifyInstance) {
     const ctx = ctxOf(req);
     requireAdmin(ctx);
     const body = parse(teamSchema, req.body);
-    const id = await tx(async (db) => {
+    const id = await recorded(ctx, 'team', (made: number) => made, async (db) => {
       const t = await q1<{ id: number }>(sql`INSERT INTO teams (workspace_id, name) VALUES (${ctx.workspaceId}, ${body.name}) RETURNING id`, db);
       await saveMembers(db, t!.id, ctx.workspaceId, body.memberIds);
       return t!.id;
@@ -537,7 +542,7 @@ export async function settingsRoutes(app: FastifyInstance) {
     requireAdmin(ctx);
     const body = parse(teamSchema.partial(), req.body);
     const id = Number(req.params.id);
-    await tx(async (db) => {
+    await recorded(ctx, 'team', id, async (db) => {
       const t = await q1(sql`SELECT 1 FROM teams WHERE id = ${id} AND workspace_id = ${ctx.workspaceId}`, db);
       if (!t) throw notFound('Team');
       if (body.name) await q(sql`UPDATE teams SET name = ${body.name} WHERE id = ${id}`, db);
@@ -548,7 +553,7 @@ export async function settingsRoutes(app: FastifyInstance) {
   app.delete<IdParams>('/teams/:id', async (req, reply) => {
     const ctx = ctxOf(req);
     requireAdmin(ctx);
-    await q(sql`DELETE FROM teams WHERE id = ${Number(req.params.id)} AND workspace_id = ${ctx.workspaceId}`);
+    await recorded(ctx, 'team', Number(req.params.id), (db) => q(sql`DELETE FROM teams WHERE id = ${Number(req.params.id)} AND workspace_id = ${ctx.workspaceId}`, db));
     return reply.code(204).send();
   });
 

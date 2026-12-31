@@ -18,7 +18,7 @@ test('a customer’s own language: set on the contact, used for the prefilled em
   await page.getByRole('dialog').getByLabel('Language').selectOption('km');
   await shot(page, 'lang-form');
   await page.getByRole('button', { name: 'Save changes' }).click();
-  await expect(page.getByText('Updated Language → ខ្មែរ (Khmer)')).toBeVisible();
+  await expect(page.getByText('Language: empty → ខ្មែរ (Khmer)')).toBeVisible();
 
   const deal = await api(page, 'POST', '/deals', { title: 'Rooms', contactIds: [sok.id], companyId: company.id });
   await api(page, 'PUT', `/deals/${deal.id}/line-items`, { items: [{ name: 'Rooms', unitPrice: '100', quantity: 1, unit: 'pcs' }] });

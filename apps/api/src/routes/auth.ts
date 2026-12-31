@@ -11,6 +11,7 @@ import { createWorkspaceDefaults } from '../lib/bootstrap.ts';
 import { AppError, badRequest } from '../lib/errors.ts';
 import { ctxOf } from '../lib/http.ts';
 import { permissionSummary } from '../lib/permissions.ts';
+import { auditAccount } from '../lib/settingsLog.ts';
 import { parse } from '../lib/validate.ts';
 
 function setCookie(reply: FastifyReply, token: string) {
@@ -107,6 +108,7 @@ export async function authRoutes(app: FastifyInstance) {
       // Signed out everywhere: whoever knew the old password loses access.
       await q(sql`DELETE FROM sessions WHERE user_id = ${r.user_id}`, db);
       await forgetTries({ id: r.user_id, email: r.email }, db);
+      await auditAccount(db, r.user_id, 'password_reset');
     });
     return { ok: true };
   });
@@ -188,6 +190,7 @@ export async function authRoutes(app: FastifyInstance) {
       await forgetOtherBrowsers(req, ctx.userId, db);
       await q(sql`UPDATE password_resets SET used_at = now() WHERE user_id = ${ctx.userId} AND used_at IS NULL`, db);
       // Tell the owner, so a change they didn't make doesn't go unnoticed.
+      await auditAccount(db, ctx.userId, 'password_changed');
       await queueMail(passwordChangedMail({ to: ctx.email, name: ctx.userName, url: `${config.appUrl}/forgot-password` }), db);
       return r.length;
     });
@@ -239,6 +242,7 @@ export async function authRoutes(app: FastifyInstance) {
       // Reset links sent to the old address must not work any more.
       await q(sql`UPDATE password_resets SET used_at = now() WHERE user_id = ${c.user_id} AND used_at IS NULL`, db);
       await queueMail(emailNoticeMail({ to: c.old_email, name: c.name, newEmail: c.new_email, done: true }), db);
+      await auditAccount(db, c.user_id, 'email_changed', { Email: [c.old_email, c.new_email] });
       return { email: c.new_email };
     });
   });
@@ -266,6 +270,7 @@ export async function authRoutes(app: FastifyInstance) {
     const codes = await finishTwoStep(ctx.userId, body.code, async (db) => {
       await q(sql`DELETE FROM sessions WHERE user_id = ${ctx.userId} AND id_hash <> ${sha256(req.cookies[SESSION_COOKIE] ?? '')}`, db);
       await queueMail(twoStepMail({ to: ctx.email, name: ctx.userName, on: true, url: accountUrl }), db);
+      await auditAccount(db, ctx.userId, 'two_step_turned_on');
     });
     return { recoveryCodes: codes };
   });
@@ -285,7 +290,9 @@ export async function authRoutes(app: FastifyInstance) {
     await confirmPassword(req, body.currentPassword);
     await checkCode(req, ctx.userId, body.code);
     await tx(async (db) => {
-      if (await stopTwoStep(ctx.userId, db)) await queueMail(twoStepMail({ to: ctx.email, name: ctx.userName, on: false, url: accountUrl }), db);
+      if (!(await stopTwoStep(ctx.userId, db))) return;
+      await queueMail(twoStepMail({ to: ctx.email, name: ctx.userName, on: false, url: accountUrl }), db);
+      await auditAccount(db, ctx.userId, 'two_step_turned_off');
     });
     return { ok: true };
   });
@@ -332,6 +339,7 @@ export async function authRoutes(app: FastifyInstance) {
       if (!joined.length) throw inviteInvalid();
       await q(sql`UPDATE users SET name = ${m.password_hash ? sql`name` : sql`${body.name}`}, password_hash = coalesce(password_hash, ${passwordHash}), last_login_at = now()
         WHERE id = ${m.user_id}`, db);
+      await auditAccount(db, m.user_id, 'joined', {}, m.workspace_id);
       return createSession(db, m.user_id, m.workspace_id, req.headers['user-agent']);
     });
     await rememberBrowser(req, reply, m.user_id, body.trust);

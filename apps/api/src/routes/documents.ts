@@ -32,6 +32,7 @@ import { ctxOf } from '../lib/http.ts';
 import { assertOnRecord, canOnRecord, requireAdmin, requireAny, scopeWhere } from '../lib/permissions.ts';
 import { recordFilters } from '../lib/recordFilters.ts';
 import { assertRefs, camel, camelAll } from '../lib/records.ts';
+import { recorded } from '../lib/settingsLog.ts';
 import { parse } from '../lib/validate.ts';
 import { invoiceKhqr } from '../lib/invoiceKhqr.ts';
 import { billedDeals } from '../lib/billing.ts';
@@ -503,7 +504,7 @@ export async function documentRoutes(app: FastifyInstance) {
     const ctx = ctxOf(req);
     requireAdmin(ctx);
     const body = parse(documentSettingsSchema, req.body);
-    await q(sql`UPDATE workspaces SET settings = settings || jsonb_build_object('documents', ${JSON.stringify(body)}::jsonb) WHERE id = ${ctx.workspaceId}`);
+    await recorded(ctx, 'workspace', ctx.workspaceId, (db) => q(sql`UPDATE workspaces SET settings = settings || jsonb_build_object('documents', ${JSON.stringify(body)}::jsonb) WHERE id = ${ctx.workspaceId}`, db));
     return body;
   });
 }

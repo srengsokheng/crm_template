@@ -16,6 +16,7 @@ test('a date and time field shows and keeps the time on the person’s own clock
   await input.fill('2035-03-02T14:15');
   await expect(input).toHaveValue('2035-03-02T14:15'); // it used to jump back seven hours
   await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('3/2/2035, 2:15:00 PM')).toBeVisible();
+  await expect(page.getByText('3/2/2035, 2:15:00 PM', { exact: true })).toBeVisible();
+  await expect(page.getByText('Site visit: 3/1/2035, 8:30:00 AM → 3/2/2035, 2:15:00 PM')).toBeVisible(); // the history, on the same clock
   expect((await api(page, 'GET', `/contacts/${id}`)).custom[field.key]).toBe('2035-03-02T07:15:00.000Z');
 });

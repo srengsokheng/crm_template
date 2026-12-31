@@ -105,7 +105,21 @@ The research behind every decision is in this folder:
 - **Audit log** (Settings → Audit log, admins only): every audit event of the workspace, newest first — who (or
   Automation), which record (linked while it exists, "(deleted)" otherwise), and what happened in the same words as the
   record timeline. Filters: record name, type, action, person, date range; CSV export of the filtered rows (max 10,000).
-  Phones get a stacked list instead of the table. Index `audit_workspace_created` (migration 0006).
+  Phones and tablets get a stacked list instead of the table. Index `audit_workspace_created` (migration 0006).
+- **What an entry says**: every change as "Amount: $300 → $500", one line each; long values and long lists are cut, with
+  "Show all" (`features/records/changes.ts`, used by record history and the audit log). Update events keep
+  `{ field: [old, new] }`. Companies and contacts in them are named only for people who may open them
+  (`lib/changeNames.ts`); others see "#12".
+- **Settings in the audit log** (type "All settings"): workspace, pipelines, stages, custom fields, list choices, product
+  categories, users, roles, teams, automation rules, exchange rates, targets, booking pages, channels and shared saved
+  replies. A route wraps its change in `recorded(ctx, type, id, async (db, say) => …)` (`lib/settingsLog.ts`): it reads
+  the setting in words before and after, in the same transaction, and writes what differs (nothing when nothing does).
+  A new kind of setting needs a reader in `READ`, `SETTING_TYPES` and a label in `THING`. **Never written there:**
+  tokens, passwords, keys and full webhook addresses (host and a short fingerprint only). Not recorded: the order of
+  custom fields. Password, email address and two-step changes of a person are recorded without the values
+  (`auditAccount`). Entries start with this version; earlier settings changes were never stored.
+- **Webhook addresses** in a deal's or lead's history show only the host, also in older entries: the address can work
+  like a key, and everybody who may see the record sees its history.
 
 - **Edit field on selected records** (`features/records/BulkEdit.tsx`): select rows on the contacts, companies, leads or deals
   list, pick a field (lists, visibility, expected close, custom fields) and one value for all. It uses the normal update

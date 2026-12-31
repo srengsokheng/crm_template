@@ -55,3 +55,8 @@ export const AUTOMATION_ACTIONS = ['create_activity', 'notify', 'add_note', 'upd
 export type AutomationAction = (typeof AUTOMATION_ACTIONS)[number];
 
 export const CURRENCIES = ['USD', 'EUR', 'GBP', 'KHR', 'THB', 'SGD', 'JPY', 'CNY', 'AUD', 'CAD'] as const;
+
+/** What the audit log calls the settings it records, besides the CRM's records. */
+export const SETTING_TYPES = ['workspace', 'pipeline', 'stage', 'field', 'list_choice', 'product_category', 'user', 'role', 'team', 'automation_rule',
+  'exchange_rate', 'sales_target', 'booking_page', 'channel', 'saved_reply'] as const;
+export type SettingType = (typeof SETTING_TYPES)[number];
