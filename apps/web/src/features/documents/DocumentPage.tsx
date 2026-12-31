@@ -21,7 +21,7 @@ import { RemindersCard } from './Reminders.tsx';
 /** The next steps offered for each status (the server enforces the same rules). */
 const ACTIONS: Record<string, Record<string, { status: string; label: string; primary?: boolean; danger?: boolean }[]>> = {
   quote: { draft: [{ status: 'sent', label: 'Mark as sent', primary: true }], sent: [{ status: 'accepted', label: 'Accepted', primary: true }, { status: 'declined', label: 'Declined' }], declined: [{ status: 'sent', label: 'Send again' }] },
-  invoice: { draft: [{ status: 'sent', label: 'Mark as sent' }], sent: [{ status: 'paid', label: 'Mark as paid' }, { status: 'void', label: 'Void', danger: true }] },
+  invoice: { draft: [{ status: 'sent', label: 'Mark as sent' }], sent: [{ status: 'void', label: 'Void', danger: true }] },
 };
 
 const textsOf = (d?: DocFull) => ({ billToName: d?.billToName ?? '', billToDetails: d?.billToDetails ?? '', notes: d?.notes ?? '', dueDate: d?.dueDate ?? '' });

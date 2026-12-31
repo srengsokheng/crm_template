@@ -1,8 +1,9 @@
 import { useEffect, useId, useState, type FocusEvent } from 'react';
 import { toast } from 'sonner';
-import { calcLine, calcTotals, lineItemsSchema } from '@crm/shared';
+import { ct, lineAmount, lineItemsSchema, sumRows, type LineInput } from '@crm/shared';
 import { Package, Plus, Trash2 } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api.ts';
+import { cn } from '../../lib/cn.ts';
 import { money } from '../../lib/format.ts';
 import type { LineItem } from '../../lib/types.ts';
 import { Button, Card, Field, IconButton, Input, Select } from '../../components/ui/primitives.tsx';
@@ -28,7 +29,6 @@ export function LineItemsEditor({ items, currency, canEdit, onSave, amountMode, 
   const id = useId();
   useEffect(() => { if (!editing) setValues({ items: items.map(tidy) }); }, [items, editing, setValues]);
   const norm = (r: LineItem) => ({ unitPrice: num(r.unitPrice), quantity: num(r.quantity), discountType: r.discountType, discountValue: num(r.discountValue), taxRate: num(r.taxRate), taxIncluded: r.taxIncluded });
-  const totals = calcTotals(rows.map(norm));
   /** Typing replaces the number that is there. */
   const all = { onFocus: (e: FocusEvent<HTMLInputElement>) => e.target.select() };
   const update = (i: number, patch: Partial<LineItem>) => f.set('items', rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -46,7 +46,7 @@ export function LineItemsEditor({ items, currency, canEdit, onSave, amountMode, 
         items.length ? (
           <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={title}>
             <table className="w-full text-sm">
-              <thead className="text-left text-xs text-muted"><tr><th className="px-4 py-2 font-medium">Item</th><th className="px-2 py-2 text-right font-medium">Qty</th><th className="px-2 py-2 text-right font-medium">Price</th><th className="px-4 py-2 text-right font-medium">Total</th></tr></thead>
+              <thead className="text-left text-xs text-muted"><tr><th className="px-4 py-2 font-medium">Item</th><th className="px-2 py-2 text-right font-medium">Qty</th><th className="px-2 py-2 text-right font-medium">Price</th><th className="px-4 py-2 text-right font-medium">Amount</th></tr></thead>
               <tbody className="divide-y divide-[var(--border)]">
                 {items.map((r) => (
                   <tr key={r.id}>
@@ -54,12 +54,12 @@ export function LineItemsEditor({ items, currency, canEdit, onSave, amountMode, 
                       <div className="text-xs text-muted">{[r.discountType && Number(r.discountValue) > 0 ? `−${r.discountType === 'percent' ? `${Number(r.discountValue)}%` : money(String(r.discountValue), currency)}` : null, r.taxRate ? `tax ${Number(r.taxRate)}%${r.taxIncluded ? ' incl.' : ''}` : null].filter(Boolean).join(' · ')}</div></td>
                     <td className="whitespace-nowrap px-2 py-2 text-right tabular">{Number(r.quantity)} {r.unit}</td>
                     <td className="px-2 py-2 text-right tabular">{money(r.unitPrice, currency)}</td>
-                    <td className="px-4 py-2 text-right font-medium tabular">{money(r.lineTotal, currency)}</td>
+                    <td className="px-4 py-2 text-right font-medium tabular">{money(lineAmount(norm(r)), currency)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <Totals totals={calcTotals(items.map(norm))} currency={currency} />
+            <Totals lines={items.map(norm)} currency={currency} />
             {amountMode === 'manual' && <p className="px-4 pb-3 text-xs text-amber-700 dark:text-amber-300">The deal amount is set manually and doesn’t follow these totals.</p>}
           </div>
         ) : <div className="flex items-center gap-2 px-4 py-4 text-sm text-muted"><Package className="size-4" />No {title.toLowerCase()} added.</div>
@@ -86,13 +86,13 @@ export function LineItemsEditor({ items, currency, canEdit, onSave, amountMode, 
                       <Select aria-label="Discount type" className="w-[4.5rem] shrink-0 rounded-l-none border-l-0 pl-2! pr-1!" value={r.discountType ?? 'percent'} onChange={(e) => update(i, { discountType: e.target.value as 'percent' | 'amount' })}><option value="percent">%</option><option value="amount">{currency}</option></Select></div>
                   </Field>
                   <Field label="Tax %" {...cell('taxRate')}><Input id={`${id}-${i}-taxRate`} inputMode="decimal" {...all} value={r.taxRate ?? ''} onChange={(e) => update(i, { taxRate: e.target.value || null })} /></Field>
-                  <div className="space-y-1.5 text-right"><div className="text-[13px] font-medium">Line total</div><div className="flex h-9 items-center justify-end text-sm font-semibold tabular">{money(calcLine(norm(r)).lineTotal, currency)}</div></div>
+                  <div className="space-y-1.5 text-right"><div className="text-[13px] font-medium">Amount</div><div className="flex h-9 items-center justify-end text-sm font-semibold tabular">{money(lineAmount(norm(r)), currency)}</div></div>
                 </div>
               </div>
             );
           })}
           <Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => f.set('items', [...rows, blank()])}>Add row</Button>
-          <Totals totals={totals} currency={currency} />
+          <Totals lines={rows.map(norm)} currency={currency} />
           <div className="flex justify-end gap-2">
             <Button onClick={stop}>Cancel</Button>
             <Button variant="primary" loading={saving} onClick={save}>Save {title.toLowerCase()}</Button>
@@ -103,13 +103,13 @@ export function LineItemsEditor({ items, currency, canEdit, onSave, amountMode, 
   );
 }
 
-function Totals({ totals, currency }: { totals: ReturnType<typeof calcTotals>; currency: string }) {
+/** The same rows as on the customer's page and in the PDF. */
+function Totals({ lines, currency }: { lines: LineInput[]; currency: string }) {
   return (
     <dl className="ml-auto max-w-xs space-y-1 px-4 py-3 text-sm">
-      <div className="flex justify-between text-muted"><dt>Subtotal</dt><dd className="tabular">{money(totals.listTotal, currency)}</dd></div>
-      {Number(totals.discount) > 0 && <div className="flex justify-between text-muted"><dt>Discount</dt><dd className="tabular">−{money(totals.discount, currency)}</dd></div>}
-      {Number(totals.tax) > 0 && <div className="flex justify-between text-muted"><dt>Tax</dt><dd className="tabular">{money(totals.tax, currency)}</dd></div>}
-      <div className="flex justify-between border-t border-base pt-1 font-semibold"><dt>Total</dt><dd className="tabular">{money(totals.total, currency)}</dd></div>
+      {sumRows(lines).map((r) => (
+        <div key={r.key} className={cn('flex justify-between', r.key === 'total' ? 'border-t border-base pt-1 font-semibold' : 'text-muted')}><dt>{ct('en', r.key)}</dt><dd className="tabular">{money(r.amount, currency).replace('-', '−')}</dd></div>
+      ))}
     </dl>
   );
 }

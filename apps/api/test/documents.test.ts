@@ -181,8 +181,8 @@ describe('pdf writer', () => {
   });
 
   it('starts new pages for long documents with a header and page numbers', () => {
-    const many = Array.from({ length: 60 }, (_, i) => ({ name: `Item ${i + 1} with a fairly long description that wraps onto a second line in the table`, quantity: 1, unit: 'pcs', unitPrice: '10.00', discountType: null, discountValue: null, taxRate: null, taxIncluded: false, lineTotal: '10.00' }));
-    const s = assertValidPdf(renderDocumentPdf({ kind: 'quote', number: null, status: 'draft', currency: 'EUR', issueDate: null, dueDate: null, billToName: 'X', billToDetails: '', notes: 'n', listTotal: '600', discount: '0', tax: '0', total: '600', items: many, seller: { name: 'S', details: '', footer: '' } }));
+    const many = Array.from({ length: 60 }, (_, i) => ({ name: `Item ${i + 1} with a fairly long description that wraps onto a second line in the table`, quantity: 1, unit: 'pcs', unitPrice: '10.00', discountType: null, discountValue: null, taxRate: null, taxIncluded: false }));
+    const s = assertValidPdf(renderDocumentPdf({ kind: 'quote', number: null, status: 'draft', currency: 'EUR', issueDate: null, dueDate: null, billToName: 'X', billToDetails: '', notes: 'n',  total: '600', items: many, seller: { name: 'S', details: '', footer: '' } }));
     const pages = Number(/\/Count (\d+)/.exec(s)![1]);
     expect(pages).toBeGreaterThan(1);
     expect(s).toContain(`(Page ${pages} of ${pages})`);

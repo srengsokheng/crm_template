@@ -15,7 +15,7 @@ test('kanban: drag between stages, required-field prompt, lost reason, undo', as
   await expect(col('New')).toContainText('$1.2K');
   // What the deals are worth, each by its chance to win: per stage, and for the whole board.
   await expect(col('New')).toContainText('$120 weighted');
-  await expect(page.getByText('Total $2,000 · $320 weighted')).toBeVisible();
+  await expect(page.getByText('Open deals $2,000 · $320 weighted')).toBeVisible();
 
   // New → Qualified
   await drag(page, col('New').getByText('Drag me'), col('Qualified'));

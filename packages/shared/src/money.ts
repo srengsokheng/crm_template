@@ -61,6 +61,35 @@ export function calcTotals(lines: LineInput[]) {
   };
 }
 
+/** What a line shows: after its discount and before tax that is added on top, so the lines add up to the subtotal. */
+export function lineAmount(l: LineInput): string {
+  const r = calcLine(l);
+  return l.taxIncluded ? r.lineTotal : moneyMinus(r.lineTotal, r.tax);
+}
+
+export interface SumRow { key: 'beforeDiscount' | 'discount' | 'subtotal' | 'tax' | 'total' | 'taxIncluded'; amount: string }
+/**
+ * The sums under the lines, the same on screen, on the customer's page and in the PDF, and always adding up:
+ * before discount − discount = subtotal (= the lines above); subtotal + tax = total. Tax that is already in the
+ * prices adds nothing, so it comes after the total ("Tax included in prices"). Rows that say nothing are left out.
+ */
+export function sumRows(lines: LineInput[]): SumRow[] {
+  const t = calcTotals(lines);
+  const included = sumMoney(lines.filter((l) => l.taxIncluded).map((l) => calcLine(l).tax));
+  const added = moneyMinus(t.tax, included);
+  const subtotal = moneyMinus(t.total, added);
+  const some = (v: string) => moneyCompare(v, 0) > 0;
+  const rows: (SumRow | false)[] = [
+    some(t.discount) && { key: 'beforeDiscount', amount: sumMoney([subtotal, t.discount]) },
+    some(t.discount) && { key: 'discount', amount: moneyMinus(0, t.discount) },
+    { key: 'subtotal', amount: subtotal },
+    some(added) && { key: 'tax', amount: added },
+    { key: 'total', amount: t.total },
+    some(included) && { key: 'taxIncluded', amount: included },
+  ];
+  return rows.filter((r) => r !== false);
+}
+
 export function sumMoney(values: (string | number | null | undefined)[]): string {
   return values.reduce<Decimal>((a, v) => a.plus(D(v)), new Decimal(0)).toFixed(2);
 }

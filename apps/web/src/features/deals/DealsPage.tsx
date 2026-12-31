@@ -84,9 +84,9 @@ export function DealsPage() {
       <SavedViews entity="deal" />
       <Toolbar right={<>
         {view === 'list' && colChoice.picker}
-        {view === 'list' && list.data?.aggregates && <span className="text-[13px] text-muted">Total <span className="font-semibold text-[var(--text)] tabular">{money(list.data.aggregates.amountSum, currency)}</span></span>}
+        {view === 'list' && list.data?.aggregates && <span className="text-[13px] text-muted">{{ open: 'Open deals', won: 'Won deals', lost: 'Lost deals' }[lp.get('status')] ?? 'Open, won and lost'} <span className="font-semibold text-[var(--text)] tabular">{money(list.data.aggregates.amountSum, currency)}</span></span>}
         {view === 'board' && !!Number(board.data?.total.sum) && (
-          <span className="text-[13px] text-muted">Total <span className="font-semibold text-[var(--text)] tabular">{money(board.data!.total.sum, currency)}</span>
+          <span className="text-[13px] text-muted">Open deals <span className="font-semibold text-[var(--text)] tabular">{money(board.data!.total.sum, currency)}</span>
             <span className="tabular" title={WEIGHTED_HINT}> · {money(board.data!.total.weighted, currency)} weighted</span></span>
         )}
         {can('deal', 'export') && <ExportLink path="/deals" params={lp.params} />}

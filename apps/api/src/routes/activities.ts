@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { activityCreateSchema, activityUpdateSchema, listQuerySchema, noteCreateSchema, noteUpdateSchema, type RecordType } from '@crm/shared';
-import { join, pool, q, q1, raw, sql, tx, type Db } from '../db/index.ts';
+import { and, join, pool, q, q1, raw, sql, tx, type Db, type Fragment } from '../db/index.ts';
 import { audit } from '../lib/audit.ts';
 import { cancelBooking, changeBooking, changeByEdit, liveBooking } from '../lib/bookings.ts';
 import type { Ctx } from '../lib/context.ts';
@@ -110,29 +110,37 @@ export function redactEvents<T extends Record<string, unknown>>(ctx: Ctx, events
 /** Most activities and most deals one calendar range returns (the totals tell the page when there are more). */
 export const CALENDAR_CAP = 500;
 
+const inWords = (t: string) => sql`(a.subject ILIKE ${likeTerm(t)} OR a.description ILIKE ${likeTerm(t)})`;
+/** Whose activities and which ones, whatever the tab: the list and the numbers on its tabs go by the same. */
+async function narrowed(ctx: Ctx, query: Record<string, unknown>): Promise<(Fragment | null)[]> {
+  const assignee = query.assigneeId === 'me' || query.assigneeId === undefined ? ctx.userId : qs.id(query.assigneeId);
+  return [
+    sql`a.workspace_id = ${ctx.workspaceId}`, sql`a.deleted_at IS NULL`, scopeWhere(ctx, 'activity', 'view', 'a', 'assignee_id'),
+    query.assigneeId === 'all' ? null : assignee ? sql`a.assignee_id = ${assignee}` : null,
+    qs.str(query.kind) ? sql`a.kind = ${qs.str(query.kind)}` : null,
+    await recordFilters(ctx, 'activity', 'a', qs.str(query.filter)),
+  ];
+}
+
 export async function activityRoutes(app: FastifyInstance) {
   // ─────────────── Activities ───────────────
   app.get('/activities', async (req, reply) => {
     const ctx = ctxOf(req);
     requireAny(ctx, 'activity', 'view');
     const query = parse(listQuerySchema, req.query);
-    const assignee = query.assigneeId === 'me' || query.assigneeId === undefined ? ctx.userId : qs.id(query.assigneeId);
     const bucket = qs.str(query.bucket); // overdue | today | upcoming | nodate | done
     const spec: ListSpec = {
       select: activitySelect(ctx),
       from: sql`activities a LEFT JOIN users u ON u.id = a.assignee_id`,
       where: [
-        sql`a.workspace_id = ${ctx.workspaceId}`, sql`a.deleted_at IS NULL`, scopeWhere(ctx, 'activity', 'view', 'a', 'assignee_id'),
-        query.assigneeId === 'all' ? null : assignee ? sql`a.assignee_id = ${assignee}` : null,
-        qs.str(query.kind) ? sql`a.kind = ${qs.str(query.kind)}` : null,
+        ...await narrowed(ctx, query),
         bucket === 'done' ? sql`a.status = 'done'` : sql`a.status = 'open'`,
         bucket === 'overdue' ? sql`a.due_at < now()` : null,
         bucket === 'today' ? sql`a.due_at >= date_trunc('day', now()) AND a.due_at < date_trunc('day', now()) + interval '1 day'` : null,
         bucket === 'upcoming' ? sql`a.due_at >= date_trunc('day', now()) + interval '1 day'` : null,
         bucket === 'nodate' ? sql`a.due_at IS NULL` : null,
-        await recordFilters(ctx, 'activity', 'a', query.filter),
       ],
-      search: (t) => sql`(a.subject ILIKE ${likeTerm(t)} OR a.description ILIKE ${likeTerm(t)})`,
+      search: inWords,
       sorts: { dueAt: 'a.due_at', createdAt: 'a.created_at', completedAt: 'a.completed_at', subject: 'lower(a.subject)', priority: "array_position(ARRAY['high','normal','low'], a.priority)" },
       defaultSort: bucket === 'done' ? '-completedAt' : 'dueAt',
     };
@@ -177,14 +185,18 @@ export async function activityRoutes(app: FastifyInstance) {
     return { activities: camelAll(acts), activitiesTotal: actTotal?.n ?? 0, deals: camelAll(deals), dealsTotal: dealTotal?.n ?? 0, cap: CALENDAR_CAP };
   });
 
+  /** How many open ones each tab has, for the same person, type, search and filters as the list (nothing given: my own). */
   app.get('/activities/counts', async (req) => {
     const ctx = ctxOf(req);
+    requireAny(ctx, 'activity', 'view');
+    const query = parse(listQuerySchema, req.query);
+    const term = qs.str(query.q);
     const row = await q1(sql`SELECT
       count(*) FILTER (WHERE due_at < now())::int AS overdue,
       count(*) FILTER (WHERE due_at >= date_trunc('day', now()) AND due_at < date_trunc('day', now()) + interval '1 day')::int AS today,
       count(*) FILTER (WHERE due_at >= date_trunc('day', now()) + interval '1 day')::int AS upcoming,
       count(*) FILTER (WHERE due_at IS NULL)::int AS nodate
-      FROM activities WHERE workspace_id = ${ctx.workspaceId} AND assignee_id = ${ctx.userId} AND status = 'open' AND deleted_at IS NULL`);
+      FROM activities a WHERE ${and([...await narrowed(ctx, query), term ? inWords(term) : null])} AND a.status = 'open'`);
     return row;
   });
 

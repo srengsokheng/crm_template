@@ -78,12 +78,12 @@ describe('list CSV export', () => {
     expect((await admin.post(`/documents/${paid}/payments`, { amount: '30', paidOn: '2020-02-01' })).status).toBeLessThan(300);
 
     const all = await csv(admin, '/documents?format=csv&sort=billTo');
-    expect(all.body!.headers).toEqual(['ID', 'Type', 'Number', 'Status', 'Customer', 'Deal', 'Issued', 'Due / valid until', 'Overdue', 'Currency', 'Discount', 'Tax', 'Total', 'Paid', 'Balance', 'Last emailed', 'Created']);
-    const pick = (r: string[]) => [r[1], r[3], r[4], r[5], r[7], r[8], r[12], r[13], r[14]];
+    expect(all.body!.headers).toEqual(['ID', 'Type', 'Number', 'Status', 'Customer', 'Deal', 'Issued', 'Due / valid until', 'Overdue', 'Currency', 'Discount', 'Before tax', 'Tax', 'Total', 'Paid', 'Balance', 'Paid on', 'Last emailed', 'Created']);
+    const pick = (r: string[]) => [r[1], r[3], r[4], r[5], r[7], r[8], r[11], r[13], r[14], r[15]];
     expect(all.body!.rows.map(pick)).toEqual([
-      ['invoice', 'sent', 'Alpha Ltd', 'Alpha', '2020-01-31', 'Yes', '100.00', '30.00', '70.00'],
-      ['invoice', 'draft', 'Beta Ltd', 'Beta', '2020-01-31', 'No', '100.00', '0.00', ''], // nobody owes a draft
-      ['invoice', 'sent', 'Gamma Ltd', 'Gamma', '2020-01-31', 'Yes', '100.00', '0.00', '100.00'],
+      ['invoice', 'overdue', 'Alpha Ltd', 'Alpha', '2020-01-31', 'Yes', '100.00', '100.00', '30.00', '70.00'],
+      ['invoice', 'draft', 'Beta Ltd', 'Beta', '2020-01-31', 'No', '100.00', '100.00', '0.00', ''], // nobody owes a draft
+      ['invoice', 'overdue', 'Gamma Ltd', 'Gamma', '2020-01-31', 'Yes', '100.00', '100.00', '0.00', '100.00'],
     ]);
     expect((await csv(admin, '/documents?format=csv&kind=invoice&status=overdue&q=alpha')).body!.rows.map((r) => r[5])).toEqual(['Alpha']);
     expect((await rep.c.get('/documents')).body.total).toBe(3); // sees all of them

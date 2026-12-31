@@ -3,13 +3,14 @@ import { useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Download, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
+import { cn } from '../../lib/cn.ts';
 import { money } from '../../lib/format.ts';
 import { Button, Card, Field, Input, Skeleton, Textarea } from '../../components/ui/primitives.tsx';
 import { Dialog } from '../../components/ui/overlays.tsx';
 import { dateOnly } from './common.tsx';
 import { QrSvg } from './Khqr.tsx';
 import { SignaturePad, SignatureView } from './Signature.tsx';
-import { ct, ctLabel, customerDate, type CustomerLanguage, type TextKey } from '@crm/shared';
+import { ct, ctLabel, customerDate, type CustomerLanguage, type SumRow, type TextKey } from '@crm/shared';
 import { publicError } from '../../lib/api.ts';
 import { PublicProblem } from '../../components/PublicProblem.tsx';
 import { PageTitle } from '../../components/ui/PageTitle.tsx';
@@ -17,8 +18,8 @@ import { useForm } from '../records/form.tsx';
 
 interface PublicDoc {
   kind: 'quote' | 'invoice'; number: string; status: string; currency: string; issueDate: string | null; dueDate: string | null;
-  billToName: string; billToDetails: string; notes: string; listTotal: string; discount: string; tax: string; total: string; paidAmount: string; balance: string;
-  items: { name: string; quantity: string; unit: string; unitPrice: string; discountType: string | null; discountValue: string | null; taxRate: string | null; lineTotal: string }[];
+  billToName: string; billToDetails: string; notes: string; total: string; paidAmount: string; balance: string; sums: SumRow[];
+  items: { name: string; quantity: number; unit: string; unitPrice: string; discountType: 'percent' | 'amount' | null; discountValue: number | null; taxRate: number | null; taxIncluded: boolean; amount: string }[];
   seller: { name: string; details: string }; expired: boolean; canRespond: boolean;
   response: { at: string; by: string | null; note: string | null; signature: number[][] | null } | null;
   requireSignature: boolean;
@@ -110,20 +111,19 @@ export function CustomerDocumentPage() {
               <tbody className="divide-y divide-[var(--border)]">
                 {d.items.map((i, n) => (
                   <tr key={n}>
-                    <td className="min-w-32 py-2 pr-3 wrap-anywhere">{i.name}<span className="block text-xs text-muted sm:hidden">{Number(i.quantity)} {i.unit} · {t('each', { price: m(i.unitPrice) })}</span></td>
+                    <td className="min-w-32 py-2 pr-3 wrap-anywhere">{i.name}<span className="block text-xs text-muted sm:hidden">{Number(i.quantity)} {i.unit} · {t('each', { price: m(i.unitPrice) })}</span>
+                      {!!i.discountType && Number(i.discountValue) > 0 && <span className="block text-xs text-muted">{t('discount')} {i.discountType === 'percent' ? `${i.discountValue}%` : m(String(i.discountValue))}</span>}</td>
                     <td className="whitespace-nowrap py-2 pr-3 text-right tabular max-sm:hidden">{Number(i.quantity)} {i.unit}</td>
                     <td className="whitespace-nowrap py-2 pr-3 text-right tabular max-sm:hidden">{m(i.unitPrice)}</td>
-                    <td className="whitespace-nowrap py-2 text-right font-medium tabular">{m(i.lineTotal)}</td>
+                    <td className="whitespace-nowrap py-2 text-right font-medium tabular">{m(i.amount)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
           <dl className="ml-auto w-full space-y-1 text-sm sm:max-w-xs">
-            <div className="flex justify-between"><dt className="text-muted">{L('subtotal')}</dt><dd className="tabular">{m(d.listTotal)}</dd></div>
-            {Number(d.discount) > 0 && <div className="flex justify-between"><dt className="text-muted">{L('discount')}</dt><dd className="tabular">−{m(d.discount)}</dd></div>}
-            <div className="flex justify-between"><dt className="text-muted">{L('tax')}</dt><dd className="tabular">{m(d.tax)}</dd></div>
-            <div className="flex justify-between border-t border-base pt-1 text-base font-semibold"><dt>{L('total')}</dt><dd className="tabular">{m(d.total)}</dd></div>
+            {d.sums.map((r) => <div key={r.key} className={cn('flex justify-between', r.key === 'total' && 'border-t border-base pt-1 text-base font-semibold')}>
+              <dt className={cn(r.key !== 'total' && 'text-muted')}>{L(r.key)}</dt><dd className="tabular">{m(r.amount).replace('-', '−')}</dd></div>)}
             {!isQuote && paid && <>
               <div className="flex justify-between"><dt className="text-muted">{L('paidAmount')}</dt><dd className="tabular">−{m(d.paidAmount)}</dd></div>
               <div className="flex justify-between font-semibold"><dt>{L('balanceDue')}</dt><dd className="tabular">{m(d.balance)}</dd></div>

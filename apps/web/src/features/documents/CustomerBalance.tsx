@@ -68,6 +68,7 @@ const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart
 const PERIODS: Record<string, { label: string; from: () => string }> = {
   all: { label: 'Everything so far', from: () => '' },
   month: { label: 'This month', from: () => { const d = new Date(); return iso(new Date(d.getFullYear(), d.getMonth(), 1)); } },
+  'this-quarter': { label: 'This quarter', from: () => { const d = new Date(); return iso(new Date(d.getFullYear(), Math.floor(d.getMonth() / 3) * 3, 1)); } },
   quarter: { label: 'Last 3 months', from: () => { const d = new Date(); return iso(new Date(d.getFullYear(), d.getMonth() - 2, 1)); } },
   year: { label: 'This year', from: () => `${new Date().getFullYear()}-01-01` },
   custom: { label: 'Other dates…', from: () => { const d = new Date(); return iso(new Date(d.getFullYear(), d.getMonth() - 1, 1)); } },

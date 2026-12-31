@@ -36,14 +36,15 @@ export function ActivitiesPage() {
   const qc = useQueryClient();
   const { data: meta } = useMeta();
   const lp = useListParams({ sort: '' });
-  const counts = useQuery({ queryKey: ['activity-counts'], queryFn: () => api.get<Record<string, number>>('/activities/counts') });
+  const whose = { assigneeId: lp.get('assigneeId') || 'me', kind: lp.get('kind') || undefined, q: lp.get('q') || undefined, filter: lp.get('filter') || undefined };
+  const counts = useQuery({ queryKey: ['activity-counts', whose], placeholderData: keepPreviousData, queryFn: () => api.get<Record<string, number>>(`/activities/counts${qsOf(whose)}`) });
   // Without a tab in the URL, open the first one that has something to do. Decided once, so finishing the last
   // overdue item doesn't switch tabs under the user.
   const [auto, setAuto] = useState<string | null>(null);
   if (!auto && (counts.data || counts.error)) setAuto(['overdue', 'today', 'upcoming'].find((b) => (counts.data?.[b] ?? 0) > 0) ?? 'today');
   const bucket = lp.get('bucket') || auto || 'today';
   const ready = !!lp.get('bucket') || !!auto;
-  const params = { ...lp.params, bucket, sort: lp.get('sort') || undefined, assigneeId: lp.get('assigneeId') || 'me' };
+  const params = { ...lp.params, bucket, sort: lp.get('sort') || undefined, assigneeId: whose.assigneeId };
   const q = useQuery({ queryKey: ['activities', params], placeholderData: keepPreviousData, enabled: ready, queryFn: () => api.get<ListResponse<Activity>>(`/activities${qsOf(params)}`) });
   const refresh = () => { qc.invalidateQueries({ queryKey: ['activities'] }); qc.invalidateQueries({ queryKey: ['activity-counts'] }); qc.invalidateQueries({ queryKey: ['timeline'] }); qc.invalidateQueries({ queryKey: ['dashboard'] }); };
   const setStatus = async (a: Activity, status: 'open' | 'done') => {

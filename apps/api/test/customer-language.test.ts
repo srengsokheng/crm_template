@@ -11,8 +11,8 @@ afterAll(async () => { await (await getApp()).close(); await pool.end(); });
 const pdfHas = (pdf: Buffer, text: string) => pdf.toString('latin1').includes(pdfUnicodeString(text).slice(5, -1)) || pdf.toString('latin1').includes(text);
 const docInput = (lang: 'en' | 'km' | 'both') => ({
   kind: 'invoice' as const, number: 'INV-0042', status: 'sent', currency: 'USD', issueDate: '2026-11-19', dueDate: '2026-12-03', billToName: 'Umbrella Foods', billToDetails: '',
-  notes: '', listTotal: '100.00', discount: '0', tax: '0', total: '100.00', paidAmount: '40.00',
-  items: [{ name: 'Robot arm', quantity: 1, unit: 'pcs', unitPrice: '100', discountType: null, discountValue: null, taxRate: null, taxIncluded: false, lineTotal: '100.00' }],
+  notes: '', total: '100.00', paidAmount: '40.00',
+  items: [{ name: 'Robot arm', quantity: 1, unit: 'pcs', unitPrice: '100', discountType: null, discountValue: null, taxRate: null, taxIncluded: false }],
   seller: { name: 'Acme', details: '', footer: '' }, lang,
 });
 

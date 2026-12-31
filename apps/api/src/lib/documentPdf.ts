@@ -1,6 +1,6 @@
 /** Lays out a quote or invoice on A4 pages with the tiny PDF writer. */
 import qrcode from 'qrcode-generator';
-import { ct, ctLabel, customerDate, type CustomerLanguage, type TextKey, SIGNATURE_BOX } from '@crm/shared';
+import { ct, ctLabel, customerDate, lineAmount, moneyMinus, sumRows, type CustomerLanguage, type TextKey, SIGNATURE_BOX } from '@crm/shared';
 import { A4, fitSize, PdfDoc, textWidth, winAnsi, wrapText } from './pdf.ts';
 
 export interface PdfInput {
@@ -13,10 +13,10 @@ export interface PdfInput {
   billToName: string;
   billToDetails: string;
   notes: string;
-  listTotal: string; discount: string; tax: string; total: string;
+  total: string;
   /** Invoices: payments received so far (prints "Paid" and "Balance due" when > 0). */
   paidAmount?: string;
-  items: { name: string; quantity: string | number; unit: string; unitPrice: string; discountType: string | null; discountValue: string | number | null; taxRate: string | number | null; taxIncluded: boolean; lineTotal: string }[];
+  items: { name: string; quantity: string | number; unit: string; unitPrice: string; discountType: 'percent' | 'amount' | null; discountValue: string | number | null; taxRate: string | number | null; taxIncluded: boolean }[];
   seller: { name: string; details: string; footer: string };
   /** Invoices: a KHQR (Bakong) payment QR for the balance due. */
   khqr?: { payload: string; expiresAt: string };
@@ -132,21 +132,20 @@ export function renderDocumentPdf(d: PdfInput): Buffer {
     extra.forEach((l, i) => pdf.text(col.item, y + nameLines.length * 12 + i * 11, l, { size: 8.5, color: GREY }));
     const q = `${qty(it.quantity)} ${it.unit}`;
     const price = money(it.unitPrice);
-    const amount = money(it.lineTotal);
+    const amount = money(lineAmount(it));
     pdf.text(col.qty, y, q, { size: fitSize(q, 9.5, W.qty), align: 'right' });
     pdf.text(col.price, y, price, { size: fitSize(price, 9.5, W.price), align: 'right' });
-    pdf.text(col.tax, y, it.taxRate !== null && it.taxRate !== '' && Number(it.taxRate) > 0 ? `${Number(it.taxRate)}%${it.taxIncluded ? ' incl.' : ''}` : '—', { size: 9.5, align: 'right' });
+    const tax = it.taxRate !== null && it.taxRate !== '' && Number(it.taxRate) > 0 ? `${Number(it.taxRate)}%${it.taxIncluded ? ` ${ct(lang === 'km' ? 'km' : 'en', 'incl')}` : ''}` : '—';
+    pdf.text(col.tax, y, tax, { size: fitSize(tax, 9.5, W.tax), align: 'right' });
     pdf.text(col.amount, y, amount, { size: fitSize(amount, 9.5, W.amount, true), bold: true, align: 'right' });
     y += h;
     pdf.line(M, y - 4, RIGHT, y - 4);
   }
 
   // ── Totals ──
-  const rows: [string, string, boolean][] = [[L('subtotal'), money(d.listTotal), false]];
-  if (Number(d.discount) > 0) rows.push([L('discount'), `-${money(d.discount)}`, false]);
-  rows.push([L('tax'), money(d.tax), false], [L('total'), money(d.total), true]);
+  const rows: [string, string, boolean][] = sumRows(d.items).map((r) => [L(r.key), money(r.amount), r.key === 'total']);
   if (d.paidAmount && Number(d.paidAmount) > 0) {
-    rows.push([L('paidAmount'), `-${money(d.paidAmount)}`, false], [L('balanceDue'), money((Number(d.total) - Number(d.paidAmount)).toFixed(2)), true]);
+    rows.push([L('paidAmount'), `-${money(d.paidAmount)}`, false], [L('balanceDue'), money(moneyMinus(d.total, d.paidAmount)), true]);
   }
   if (y + rows.length * 18 + 10 > bottom) { pdf.addPage(); y = M; }
   y += 8;

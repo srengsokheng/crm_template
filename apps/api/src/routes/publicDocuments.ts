@@ -10,11 +10,10 @@ import { pool, q, q1, sql, tx, type Db } from '../db/index.ts';
 import { audit } from '../lib/audit.ts';
 import { systemCtx } from '../lib/context.ts';
 import { AppError, badRequest, notFound } from '../lib/errors.ts';
-import { ct, signatureSchema } from '@crm/shared';
+import { ct, lineAmount, moneyMinus, signatureSchema, sumRows } from '@crm/shared';
 import { invoiceKhqr } from '../lib/invoiceKhqr.ts';
-import { camelAll } from '../lib/records.ts';
 import { parse } from '../lib/validate.ts';
-import { customerMethod, docLanguage, documentSettings, loadItems, renderPdf, renderReceipt, sendPdf, type Doc } from './documents.ts';
+import { asItems, customerMethod, docLanguage, documentSettings, loadItems, renderPdf, renderReceipt, sendPdf, type Doc } from './documents.ts';
 
 type TokenParams = { Params: { token: string } };
 const acceptSchema = z.object({
@@ -60,7 +59,7 @@ export async function publicDocumentRoutes(app: FastifyInstance) {
       });
     }
     const s = await documentSettings(d.workspace_id);
-    const balance = (Number(d.total) - Number(d.paid_amount ?? 0)).toFixed(2);
+    const balance = moneyMinus(d.total, d.paid_amount ?? 0), items = asItems(await loadItems(d.id));
     const k = d.kind === 'invoice' ? invoiceKhqr(d, s.khqr) : null;
     const payments = d.kind === 'invoice'
       ? await q<{ id: number; receipt_no: string; amount: string; paid_on: string; method: string }>(sql`SELECT id, receipt_no, amount, paid_on, method
@@ -68,8 +67,8 @@ export async function publicDocumentRoutes(app: FastifyInstance) {
     return {
       kind: d.kind, number: d.number, status: d.status, currency: d.currency, issueDate: d.issue_date, dueDate: d.due_date,
       billToName: d.bill_to_name, billToDetails: d.bill_to_details, notes: d.notes,
-      listTotal: d.list_total, discount: d.discount, tax: d.tax, total: d.total, paidAmount: d.paid_amount, balance,
-      items: camelAll(await loadItems(d.id)).map((i) => ({ name: i.name, quantity: i.quantity, unit: i.unit, unitPrice: i.unitPrice, discountType: i.discountType, discountValue: i.discountValue, taxRate: i.taxRate, lineTotal: i.lineTotal })),
+      total: d.total, paidAmount: d.paid_amount, balance, sums: sumRows(items),
+      items: items.map((i) => ({ name: i.name, quantity: i.quantity, unit: i.unit, unitPrice: i.unitPrice, discountType: i.discountType, discountValue: i.discountValue, taxRate: i.taxRate, taxIncluded: i.taxIncluded, amount: lineAmount(i) })),
       // Each with its receipt; notes about a payment are for the team.
       payments: payments.map((p) => ({ id: p.id, receiptNo: p.receipt_no, amount: p.amount, paidOn: p.paid_on, method: customerMethod(p.method) })),
       seller: { name: s.sellerName, details: s.companyDetails },
