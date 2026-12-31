@@ -185,8 +185,8 @@ export async function activityRoutes(app: FastifyInstance) {
     const [acts, actTotal, deals, dealTotal] = await Promise.all([
       canActs ? q(sql`SELECT ${activitySelect(ctx)} FROM activities a LEFT JOIN users u ON u.id = a.assignee_id WHERE ${actWhere} ORDER BY a.due_at, a.id LIMIT ${CALENDAR_CAP}`) : Promise.resolve([]),
       canActs ? q1<{ n: number }>(sql`SELECT count(*)::int AS n FROM activities a WHERE ${actWhere}`) : Promise.resolve({ n: 0 }),
-      canDeals ? q(sql`SELECT d.id, d.title, d.amount, d.currency, d.expected_close_date::text AS expected_close_date, d.owner_id, d.version, s.name AS stage_name, s.color AS stage_color
-        FROM deals d JOIN stages s ON s.id = d.stage_id WHERE ${dealWhere} ORDER BY d.expected_close_date, d.id LIMIT ${CALENDAR_CAP}`) : Promise.resolve([]),
+      canDeals ? q(sql`SELECT d.id, d.title, d.amount, d.currency, d.expected_close_date::text AS expected_close_date, d.owner_id, u.name AS owner_name, d.version, s.name AS stage_name, s.color AS stage_color
+        FROM deals d JOIN stages s ON s.id = d.stage_id LEFT JOIN users u ON u.id = d.owner_id WHERE ${dealWhere} ORDER BY d.expected_close_date, d.id LIMIT ${CALENDAR_CAP}`) : Promise.resolve([]),
       canDeals ? q1<{ n: number }>(sql`SELECT count(*)::int AS n FROM deals d WHERE ${dealWhere}`) : Promise.resolve({ n: 0 }),
     ]);
     return { activities: camelAll(acts), activitiesTotal: actTotal?.n ?? 0, deals: camelAll(deals), dealsTotal: dealTotal?.n ?? 0, cap: CALENDAR_CAP };

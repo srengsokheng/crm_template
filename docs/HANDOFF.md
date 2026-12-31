@@ -81,7 +81,15 @@ The research behind every decision is in this folder:
 - Responsive layouts (sidebar / tablet rail / phone bottom tabs), dark mode, command palette (Ctrl/⌘-K). Below 768px the
   deal and lead boards show one stage at a time: tabs with counts, a tap on a card opens it, "Move" lists the stages and
   Won / Lost. The stage is in the URL (`stage`), so "back" returns to it; it isn't a filter (not sent to the API, not
-  part of saved views).
+  part of saved views); an address with a stage opens the board.
+- **Moving cards by finger** (tablets, `useDragSensors` in `features/deals/Board.tsx`, also used by the calendar): hold a card's
+  grip for a moment, then drag; a tap or click on the grip lists the stages instead. The mouse and touch have a sensor each:
+  dnd-kit's `PointerSensor` loses to the browser's own scrolling on touch screens. The next step on a card names the person
+  when it is somebody else's than the deal's owner.
+- **Calendar** (`/calendar`): your own, everyone's (each entry with the person's initials, on phones the name) or one
+  colleague's, within what the role may see. The choice is kept on the device.
+- **Lost deals**: the reason and note are a column (there by itself with Status: Lost), a filter and CSV columns, and the report
+  "Lost reasons" (`GET /reports/lost-reasons`) counts them per period, person and pipeline.
 
 - **Merge duplicates** (contacts, companies): "Merge with…" in the record's ⋯ menu → suggested duplicates (same email,
   phone, website or name) or search → pick which record to keep and, per differing field, which value wins (empty
@@ -137,6 +145,12 @@ The research behind every decision is in this folder:
   of invoices waiting for money (never of quotes), and the totals above the list stay those of everything. On activities the
   filters work inside the open tab and the chosen person. Amounts are compared as they are, whatever the currency: add a
   condition on Currency when a list has several.
+- **Columns** on contacts, companies, leads and deals (`useColumnChoice` in `features/records/list.tsx`): people hide columns and add
+  others: every custom field, "In stage" (days since the deal or lead came to its stage; red from the stage's
+  limit on) and "Lost reason". Custom fields come with `?custom=1` only when a column shows one, without the fields hidden from
+  the role. The columns, and board or list (`useLayoutChoice`), are kept per device (localStorage) for the next visit; what the
+  address or a saved view says comes first. Columns saved with a view belong to that view and no longer change "All".
+  "Days in stage" is also a filter, and the list sorts by it (`sort=inStage`: longest first).
 - **Saved views** on the contacts, companies, leads, deals, products, quotes & invoices and activities lists: a bar of chips
   above the filters ("All" + views; on activities "My activities", and a view also keeps the open tab).
   A view stores the list's URL filters (search, owner, type/stage/source, sort, board/list — never the page). "Save view"
@@ -484,7 +498,8 @@ The research behind every decision is in this folder:
 - **Every page checked** (`e2e/every-page.spec.ts`): each page, also those customers open from a link, is opened in an empty
   workspace and with difficult data (long Khmer names, words without a break, very large amounts) at 360 and 834 px; it may
   not scroll sideways, fail, call the API in vain or miss its heading. On phones, list rows show their other columns under
-  the name. Quick search and the pickers are keyboard-operated comboboxes; quick search lists the person's own menu. Every
+  the name. Quick search and the pickers are keyboard-operated comboboxes; quick search lists the person's own menu and
+  finds deals by the name of their company or contact too. Every
   page names its browser tab. A session that ended goes to sign-in and back to the same page; a lost connection says so.
 
 - **Gaps closed after a user-flow audit** (every API route checked against the UI, journeys walked to their end):

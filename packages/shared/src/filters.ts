@@ -36,15 +36,16 @@ const text = (key: string, label: string): FilterField => ({ key, label, kind: '
 const number = (key: string, label: string): FilterField => ({ key, label, kind: 'number' });
 const date = (key: string, label: string): FilterField => ({ key, label, kind: 'date' });
 const currency: FilterField = { ...text('currency', 'Currency'), always: true };
+const daysInStage: FilterField = { ...number('daysInStage', 'Days in this stage'), always: true };
 const created: FilterField = { key: 'createdAt', label: 'Created', kind: 'date', always: true };
 /** The built-in fields each list can be filtered by; custom fields come on top, as `custom.<key>`, where records have them. */
 export const RECORD_FILTERS: Record<FilterEntity, readonly FilterField[]> = {
   contact: [owner, choice('typeId', 'Type', 'contact_type'), source, language, city, created],
   company: [owner, choice('typeId', 'Type', 'company_type'), choice('industryId', 'Industry', 'industry'), choice('sizeId', 'Size', 'company_size'), source,
     { key: 'annualRevenue', label: 'Annual revenue', kind: 'number' }, language, city, created],
-  lead: [owner, stage, source, { key: 'amount', label: 'Value', kind: 'number' }, city, created],
-  deal: [owner, stage, { key: 'amount', label: 'Amount', kind: 'number' }, { key: 'expectedCloseDate', label: 'Expected close', kind: 'date' }, choice('dealTypeId', 'Deal type', 'deal_type'), source,
-    created, { key: 'closedAt', label: 'Closed', kind: 'date' }],
+  lead: [owner, stage, daysInStage, source, { key: 'amount', label: 'Value', kind: 'number' }, city, created],
+  deal: [owner, stage, daysInStage, { key: 'amount', label: 'Amount', kind: 'number' }, { key: 'expectedCloseDate', label: 'Expected close', kind: 'date' }, choice('dealTypeId', 'Deal type', 'deal_type'), source,
+    created, { key: 'closedAt', label: 'Closed', kind: 'date' }, choice('lostReasonId', 'Lost reason', 'lost_reason')],
   product: [{ key: 'categoryId', label: 'Category', kind: 'choice', choices: 'category' }, { ...number('unitPrice', 'Price'), always: true }, currency, text('sku', 'SKU'), { ...text('unit', 'Unit'), always: true }, number('taxRate', 'Tax %'),
     { key: 'taxIncluded', label: 'Price includes tax', kind: 'yesno' }, { key: 'isActive', label: 'Active', kind: 'yesno' }, text('description', 'Description'), created],
   // The owner is the deal's; the balance is of invoices that wait for money.

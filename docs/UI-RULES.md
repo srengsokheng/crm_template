@@ -61,7 +61,9 @@ one-off in the feature.
   nothing; values are cut at 80 characters and lists at four lines, with "Show all". Names, never ids or `{{blanks}}`.
 - On phones a row is its first column with the other columns on a line under it, so nothing is out of sight; leave the
   unimportant ones out with `hideOnMobile`, or shorten one with `onPhone`. The first column always identifies the row and
-  links to it. Other wide tables scroll **inside** their card, never the page, and can be reached with Tab.
+  links to it. A column with `extra: true` is offered under "Columns" but not shown until somebody picks it; without a heading
+  on a phone it needs a `Labelled` value. What people pick for a list (columns, board or list, whose calendar) is still there
+  next time (`useLocalStorage`), and the address or a saved view comes first. Other wide tables scroll **inside** their card, never the page, and can be reached with Tab.
 - Row click opens the record; checkboxes for bulk actions stop propagation. Bulk actions appear only when rows are
   selected and show how many. A new field that makes sense on many records at once goes into `FIELDS` in
   `features/records/BulkEdit.tsx` (custom fields are there by themselves).
@@ -132,7 +134,8 @@ one-off in the feature.
 - Check every screen at **390, 834 and 1440 px, light and dark**. No horizontal page scroll at any width.
 - Phones: one column; side panels stack below; list/detail screens become two screens (see the Inbox). Boards show one
   stage at a time (tabs with counts) and a "Move" button on each card instead of dragging (`PhoneBoard` in
-  `features/deals/Board.tsx`).
+  `features/deals/Board.tsx`). On tablets cards are dragged: use `useDragSensors`, never dnd-kit's `PointerSensor` (scrolling
+  cancels it on touch screens), and always offer a way without dragging.
 - Controls are at least 36px tall (`h-9`); icon-only buttons at least 28px with 8px between them; phone navigation
   items at least 44px.
 - Touch screens: `styles.css` gives every button, tab, switch and menu item an invisible 44×44px tap area

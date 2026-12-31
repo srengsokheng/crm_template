@@ -229,6 +229,17 @@ export async function reportRoutes(app: FastifyInstance) {
         totals = { deals: total, openAmount: amount('open'), wonAmount: amount('won'), lostAmount: amount('lost') };
         break;
       }
+      case 'lost-reasons': {
+        rows = await q(sql`SELECT coalesce(lr.label, 'No reason given') AS reason, count(*)::int AS deals, coalesce(sum(${dealInBase(ctx)}), 0)::text AS lost_amount
+          FROM deals d LEFT JOIN dictionary_items lr ON lr.id = d.lost_reason_id
+          WHERE d.workspace_id = ${ws} AND d.deleted_at IS NULL AND d.status = 'lost' AND ${inDays(ws, 'd.closed_at', p.from, p.to)}
+            ${pipeFilter} AND ${ownerScope(ctx, 'deal', 'd', query)}
+          GROUP BY lr.id ORDER BY count(*) DESC, sum(${dealInBase(ctx)}) DESC NULLS LAST`);
+        const total = rows.reduce((a, r) => a + Number(r.deals), 0);
+        rows = rows.map(({ lost_amount, ...r }) => ({ ...r, share: Math.round((Number(r.deals) / total) * 1000) / 10, lost_amount }));
+        totals = { deals: total, lostAmount: sumMoney(rows.map((r) => r.lost_amount as string)) };
+        break;
+      }
       case 'deals-by-owner': {
         rows = await q(sql`SELECT u.name AS owner, count(d.id)::int AS deals,
             count(*) FILTER (WHERE d.status = 'open')::int AS open, count(*) FILTER (WHERE d.status = 'won')::int AS won,

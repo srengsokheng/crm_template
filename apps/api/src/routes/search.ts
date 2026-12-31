@@ -15,9 +15,11 @@ export async function searchRoutes(app: FastifyInstance) {
     const method = (party: string, alias: string) => sql`EXISTS (SELECT 1 FROM contact_methods cm WHERE cm.party_type = ${party}
       AND cm.party_id = ${raw(`${alias}.id`)} AND (cm.normalized ILIKE ${tl} OR cm.value ILIKE ${t}))`;
     const tasks: Promise<Record<string, unknown>[]>[] = [];
-    if (scopeOf(ctx, 'deal', 'view') !== 'none') tasks.push(q(sql`SELECT 'deal' AS type, d.id, d.title, s.name AS subtitle FROM deals d JOIN stages s ON s.id = d.stage_id
-      WHERE d.workspace_id = ${ctx.workspaceId} AND d.deleted_at IS NULL AND ${scopeWhere(ctx, 'deal', 'view', 'd')} AND d.title ILIKE ${t}
-      ORDER BY d.updated_at DESC LIMIT 6`));
+    if (scopeOf(ctx, 'deal', 'view') !== 'none') tasks.push(q(sql`SELECT 'deal' AS type, d.id, d.title, concat_ws(' · ', s.name, co.name) AS subtitle
+      FROM deals d JOIN stages s ON s.id = d.stage_id LEFT JOIN companies co ON co.id = d.company_id
+      WHERE d.workspace_id = ${ctx.workspaceId} AND d.deleted_at IS NULL AND ${scopeWhere(ctx, 'deal', 'view', 'd')} AND (d.title ILIKE ${t} OR co.name ILIKE ${t}
+        OR EXISTS (SELECT 1 FROM deal_contacts dc JOIN contacts c ON c.id = dc.contact_id WHERE dc.deal_id = d.id AND (coalesce(c.first_name,'') || ' ' || coalesce(c.last_name,'')) ILIKE ${t}))
+      ORDER BY d.title ILIKE ${t} DESC, d.status = 'open' DESC, d.updated_at DESC LIMIT 6`));
     if (scopeOf(ctx, 'lead', 'view') !== 'none' && ctx.useLeads) tasks.push(q(sql`SELECT 'lead' AS type, l.id, l.title, l.company_name AS subtitle FROM leads l
       WHERE l.workspace_id = ${ctx.workspaceId} AND l.deleted_at IS NULL AND ${scopeWhere(ctx, 'lead', 'view', 'l')}
         AND ((l.title || ' ' || coalesce(l.first_name,'') || ' ' || coalesce(l.last_name,'') || ' ' || coalesce(l.company_name,'')) ILIKE ${t} OR ${method('lead', 'l')})

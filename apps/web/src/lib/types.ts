@@ -25,7 +25,7 @@ export interface Meta {
 }
 export interface ListResponse<T> { data: T[]; page: number; pageSize: number; total: number; aggregates?: Record<string, string> }
 export interface Method { id?: number; kind: 'phone' | 'email' | 'website' | 'messenger'; label: string; value: string; isPrimary?: boolean }
-export interface NextActivity { id: number; subject: string; dueAt: string | null; kind: string }
+export interface NextActivity { id: number; subject: string; dueAt: string | null; kind: string; assigneeId: number; assigneeName: string | null }
 export interface LineItem {
   id?: number; productId: number | null; name: string; unitPrice: string; quantity: string | number; unit: string;
   discountType: 'percent' | 'amount' | null; discountValue: string | number | null; taxRate: string | number | null; taxIncluded: boolean; lineTotal?: string;

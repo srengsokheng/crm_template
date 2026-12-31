@@ -11,7 +11,7 @@ import { assertRequired, loadDefs, mergeCustom } from '../lib/customFields.ts';
 import { badRequest } from '../lib/errors.ts';
 import { emit } from '../lib/events.ts';
 import { ctxOf } from '../lib/http.ts';
-import { boardLimits, likeTerm, qs, runList, type ListSpec } from '../lib/list.ts';
+import { boardLimits, likeTerm, qs, runList, withCustom, type ListSpec } from '../lib/list.ts';
 import { assertOnRecord, requireAny, scopeWhere } from '../lib/permissions.ts';
 import { assertMembers, assertRefs, camel, camelAll, getActive, insertRow, pickColumns, updateRow } from '../lib/records.ts';
 import { getStage, recordStageChange, resolvePipelineStage, stageOfKind, type MoveInput, type StageRow } from '../lib/stages.ts';
@@ -208,13 +208,15 @@ const dealSearch = (t: string) => sql`(d.title ILIKE ${likeTerm(t)} OR co.name I
 
 const DEAL_SELECT = sql`d.id, d.title, d.amount, d.currency, d.status, d.stage_id, d.pipeline_id, d.probability, d.expected_close_date,
   d.closed_at, d.owner_id, d.company_id, d.created_at, d.updated_at, d.stage_changed_at, d.amount_mode,
-  co.name AS company_name, u.name AS owner_name, s.name AS stage_name, s.color AS stage_color, s.rot_days,
+  co.name AS company_name, u.name AS owner_name, s.name AS stage_name, s.color AS stage_color, s.rot_days, lr.label AS lost_reason, d.lost_note,
   (SELECT trim(coalesce(c.first_name,'') || ' ' || coalesce(c.last_name,'')) FROM deal_contacts dc JOIN contacts c ON c.id = dc.contact_id
      WHERE dc.deal_id = d.id ORDER BY dc.is_primary DESC LIMIT 1) AS contact_name,
-  (SELECT json_build_object('id', a.id, 'subject', a.subject, 'dueAt', a.due_at, 'kind', a.kind) FROM activity_links al
+  (SELECT json_build_object('id', a.id, 'subject', a.subject, 'dueAt', a.due_at, 'kind', a.kind, 'assigneeId', a.assignee_id,
+     'assigneeName', (SELECT name FROM users WHERE id = a.assignee_id)) FROM activity_links al
      JOIN activities a ON a.id = al.activity_id AND a.status = 'open' AND a.deleted_at IS NULL
      WHERE al.entity_type = 'deal' AND al.entity_id = d.id ORDER BY a.due_at NULLS LAST LIMIT 1) AS next_activity`;
-const DEAL_FROM = sql`deals d JOIN stages s ON s.id = d.stage_id LEFT JOIN companies co ON co.id = d.company_id LEFT JOIN users u ON u.id = d.owner_id`;
+const DEAL_FROM = sql`deals d JOIN stages s ON s.id = d.stage_id LEFT JOIN companies co ON co.id = d.company_id LEFT JOIN users u ON u.id = d.owner_id
+  LEFT JOIN dictionary_items lr ON lr.id = d.lost_reason_id`;
 
 export async function dealRoutes(app: FastifyInstance) {
   app.get('/deals', async (req, reply) => {
@@ -223,17 +225,18 @@ export async function dealRoutes(app: FastifyInstance) {
     const query = parse(listQuerySchema, req.query);
     const spec: ListSpec = {
       select: DEAL_SELECT, from: DEAL_FROM, where: [...dealFilters(ctx, query), await recordFilters(ctx, 'deal', 'd', query.filter)], search: dealSearch,
-      sorts: { title: 'lower(d.title)', amount: 'd.amount', stage: 's.sort', owner: 'u.name', company: 'lower(co.name)', expectedCloseDate: 'd.expected_close_date', createdAt: 'd.created_at', updatedAt: 'd.updated_at' },
+      sorts: { title: 'lower(d.title)', amount: 'd.amount', stage: 's.sort', owner: 'u.name', company: 'lower(co.name)', expectedCloseDate: 'd.expected_close_date', lostReason: 'lr.label', createdAt: 'd.created_at', updatedAt: 'd.updated_at',
+        inStage: "(CASE WHEN d.status = 'open' THEN d.stage_changed_at END)" },
       defaultSort: '-createdAt',
       aggregates: sql`coalesce(sum(${dealInBase(ctx)}), 0)::text AS amount_sum`,
     };
     if (query.format === 'csv') {
       return exportCsv(reply, ctx, 'deal', spec, query, 'd', [['ID', 'id'], ['Title', 'title'], ['Stage', 'stage_name'], ['Status', 'status'],
         ['Amount', 'amount'], ['Currency', 'currency'], ['Probability %', 'probability'], ['Expected close', 'expected_close_date'],
-        ['Company', 'company_name'], ['Contact', 'contact_name'], ['Owner', 'owner_name'], ['Closed', 'closed_at'],
-        ['Created', 'created_at'], ['Updated', 'updated_at']], 'deals');
+        ['Company', 'company_name'], ['Contact', 'contact_name'], ['Owner', 'owner_name'], ['Closed', 'closed_at'], ['Lost reason', 'lost_reason'], ['Lost note', 'lost_note'],
+        ['In stage since', 'stage_changed_at'], ['Created', 'created_at'], ['Updated', 'updated_at']], 'deals');
     }
-    const r = await runList(spec, query);
+    const r = await runList(withCustom(spec, query, 'd'), query);
     return { ...r, data: camelAll(r.data as Record<string, unknown>[]) };
   });
 

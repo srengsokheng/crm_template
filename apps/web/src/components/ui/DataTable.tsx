@@ -11,6 +11,8 @@ export interface Column<T> {
   label?: string; sortKey?: string; className?: string; align?: 'right'; hideOnMobile?: boolean;
   /** What a phone shows under the name instead of `cell`; nothing when it returns nothing. */
   onPhone?: (row: T) => ReactNode;
+  /** Offered under "Columns", but only shown to those who choose it. */
+  extra?: boolean;
 }
 
 /**
@@ -65,7 +67,7 @@ export function DataTable<T extends { id: number }>({ columns, rows, loading, er
               )}
               {phone ? (
                 <th className="px-3 py-2.5 font-medium"><div className="flex flex-wrap gap-x-4 gap-y-1">{shown.filter((c, i) => i === 0 || (c.sortKey && onSort)).map((c) => <span key={c.key}>{heading(c)}</span>)}</div></th>
-              ) : cells.map((c) => <th key={c.key} className={cn('px-3 py-2.5 font-medium whitespace-nowrap', c.align === 'right' && 'text-right', c.className)}>{heading(c)}</th>)}
+              ) : cells.map((c) => <th key={c.key} className={cn('px-3 py-2.5 font-medium whitespace-nowrap md:max-lg:px-2', c.align === 'right' && 'text-right', c.className)}>{heading(c)}</th>)}
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--border)]">
@@ -80,7 +82,7 @@ export function DataTable<T extends { id: number }>({ columns, rows, loading, er
                     <Checkbox checked={!!selected?.has(r.id)} onChange={(v) => { const s = new Set(selected); if (v) s.add(r.id); else s.delete(r.id); onSelect(s); }} label={<span className="sr-only">Select row</span>} />
                   </td>
                 )}
-                {cells.map((c, i) => <td key={c.key} className={cn('px-3 py-2.5 align-middle', c.align === 'right' && 'text-right tabular', !phone && c.className, !phone && i === 0 && 'max-w-[26rem]')}>{i === 0 ? main(r) : c.cell(r)}{phone && underName(r)}</td>)}
+                {cells.map((c, i) => <td key={c.key} className={cn('px-3 py-2.5 align-middle md:max-lg:px-2', c.align === 'right' && 'text-right tabular', !phone && c.className, !phone && i === 0 && 'max-w-[26rem]')}>{i === 0 ? main(r) : c.cell(r)}{phone && underName(r)}</td>)}
               </tr>
             ))}
           </tbody>

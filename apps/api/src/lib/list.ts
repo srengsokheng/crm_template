@@ -33,6 +33,10 @@ export function parseSort(sort: string | undefined, spec: ListSpec): Fragment {
   return raw(out.join(', ')) as unknown as Fragment;
 }
 
+/** `?custom=1`: with the values of custom fields, for lists that show some as columns (hidden ones are taken out in app.ts). */
+export const withCustom = (spec: ListSpec, query: ListQuery, alias: string): ListSpec =>
+  (query.custom === '1' ? { ...spec, select: sql`${spec.select}, ${raw(`${alias}.custom`)} AS custom` } : spec);
+
 export async function runList<T>(spec: ListSpec, query: ListQuery): Promise<ListResult<T>> {
   const where = and([...spec.where, query.q ? spec.search?.(query.q) : null]);
   const order = parseSort(query.sort, spec);

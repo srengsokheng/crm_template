@@ -44,7 +44,7 @@ test('save, apply, rename and delete a list view', async ({ page }) => {
   await expect(page.getByText('3 total')).toBeVisible();
 });
 
-test('column picker: hide columns, kept in the URL and in a saved view; Show all', async ({ page }) => {
+test('column picker: hide columns, kept in the URL and in a saved view; back to the usual ones', async ({ page }) => {
   await signUp(page);
   await api(page, 'POST', '/contacts', { firstName: 'Ada', lastName: 'Lovelace', jobTitle: 'Engineer' });
   await page.goto('/contacts');
@@ -70,7 +70,7 @@ test('column picker: hide columns, kept in the URL and in a saved view; Show all
   await expect(headers.filter({ hasText: hide })).toHaveCount(0);
 
   await page.getByRole('button', { name: /^Columns/ }).click();
-  await page.getByRole('button', { name: 'Show all' }).click();
+  await page.getByRole('button', { name: 'Usual columns' }).click();
   await expect(headers.filter({ hasText: hide })).toHaveCount(1);
   await expect(page).not.toHaveURL(/cols=/);
 });

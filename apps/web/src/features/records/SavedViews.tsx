@@ -25,9 +25,11 @@ const same = (a: Record<string, string>, b: Record<string, string>) => {
 
 const NO_TAB: Record<string, string> = {};
 /** Saved views for a list: one click applies a stored set of filters. */
-export function SavedViews({ entity, defaults = {}, tab = NO_TAB, all = 'All' }: {
+export function SavedViews({ entity, defaults = {}, tab = NO_TAB, before = NO_TAB, onKept, all = 'All' }: {
   entity: SavedViewEntity; defaults?: Record<string, string>;
   /** The open tab of a page that has its filters inside tabs: saved with a view, but no reason by itself to save one. */ tab?: Record<string, string>;
+  /** What it means when a saved view says nothing about it (older views). */ before?: Record<string, string>;
+  /** After a view was saved or updated. */ onKept?: () => void;
   /** What the list shows without filters. */ all?: string;
 }) {
   const [sp, setSp] = useSearchParams();
@@ -39,7 +41,8 @@ export function SavedViews({ entity, defaults = {}, tab = NO_TAB, all = 'All' }:
   // Default values (e.g. the board layout) count as "no filter".
   const meaningful = Object.fromEntries(Object.entries(cur).filter(([k, v]) => defaults[k] !== v && !(k in tab)));
   const list = views.data?.data ?? [];
-  const active = list.find((v) => same(v.query, cur));
+  const full = (v: View) => ({ ...before, ...v.query });
+  const active = list.find((v) => same(full(v), cur));
   const apply = (q: Record<string, string>) => setSp(new URLSearchParams(q), { replace: false });
   const refresh = () => qc.invalidateQueries({ queryKey: ['views', entity] });
   const call = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); refresh(); toast.success(ok); return true; } catch (e) { toast.error(errorMessage(e)); return false; } };
@@ -56,7 +59,7 @@ export function SavedViews({ entity, defaults = {}, tab = NO_TAB, all = 'All' }:
         const on = active?.id === v.id;
         return (
           <div key={v.id} className={cn('inline-flex h-8 items-center rounded-full border text-[13px] font-medium', on ? 'border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-600/20 dark:text-brand-100' : 'border-base text-muted hover:text-[var(--text)]')}>
-            <button type="button" className="inline-flex h-full items-center gap-1.5 pl-3 pr-2" aria-pressed={on} onClick={() => apply(v.query)}>
+            <button type="button" className="inline-flex h-full items-center gap-1.5 pl-3 pr-2" aria-pressed={on} onClick={() => apply(full(v))}>
               {v.shared && <Users className="size-3.5" aria-label="Shared with everyone" />}{v.name}
             </button>
             {on && canEdit(v) && (
@@ -75,13 +78,13 @@ export function SavedViews({ entity, defaults = {}, tab = NO_TAB, all = 'All' }:
           {list.filter(canEdit).length > 0 && (
             <Menu trigger={<Button size="sm" variant="ghost" icon={<RefreshCw className="size-3.5" />}>Update a view</Button>}
               items={list.filter(canEdit).map((v) => ({ label: v.name,
-                onSelect: () => call(() => api.patch(`/views/${v.id}`, { query: cur }), `“${v.name}” updated`) }))} />
+                onSelect: async () => { if (await call(() => api.patch(`/views/${v.id}`, { query: cur }), `“${v.name}” updated`)) onKept?.(); } }))} />
           )}
         </>
       )}
       {dialog && (
         <ViewDialog entity={entity} mode={dialog.mode} view={dialog.view} canShare={!!views.data?.canShare} query={cur}
-          onClose={() => setDialog(null)} onSaved={(v) => { refresh(); setDialog(null); if (dialog.mode === 'create') apply(v.query); }} />
+          onClose={() => setDialog(null)} onSaved={(v) => { refresh(); setDialog(null); if (dialog.mode === 'create') { onKept?.(); apply(v.query); } }} />
       )}
       <ConfirmDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)} danger title={`Delete “${deleting?.name}”?`}
         description={deleting?.shared ? 'It disappears for everyone in the workspace. The records are not affected.' : 'The records are not affected.'}

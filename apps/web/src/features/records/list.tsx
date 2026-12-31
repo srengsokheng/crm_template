@@ -5,12 +5,13 @@ import { toast } from 'sonner';
 import { Columns3, Download, Pencil, Search, Trash2, UserRound, X } from 'lucide-react';
 import { api, errorMessage, qsOf } from '../../lib/api.ts';
 import { plural } from '../../lib/format.ts';
-import { useDebounced, useFieldLock } from '../../lib/hooks.ts';
+import { cn } from '../../lib/cn.ts';
+import { useDebounced, useFieldLock, useLocalStorage, useMediaQuery, useMeta } from '../../lib/hooks.ts';
 import { useShortcut } from '../../lib/shortcuts.ts';
 import { Button, Checkbox, EmptyState, Input, Select } from '../../components/ui/primitives.tsx';
 import { ConfirmDialog, Dialog, Popover } from '../../components/ui/overlays.tsx';
 import type { Column } from '../../components/ui/DataTable.tsx';
-import { UserSelect } from './form.tsx';
+import { customDisplay, UserSelect } from './form.tsx';
 import { BulkEditDialog, type BulkEntity } from './BulkEdit.tsx';
 
 /** List state kept in the URL so views are shareable and survive reloads. */
@@ -45,9 +46,9 @@ export function SearchBox({ value, onChange, placeholder = 'Search…' }: { valu
   const input = useRef<HTMLInputElement>(null);
   useShortcut('/', () => { input.current?.focus(); input.current?.select(); });
   return (
-    <div className="relative w-full sm:w-72">
+    <div className="relative w-full sm:w-72 md:max-lg:w-56">
       <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
-      <Input ref={input} aria-label="Search" value={local} onChange={(e) => setLocal(e.target.value)} placeholder={placeholder} className="pl-8 pr-8" />
+      <Input ref={input} aria-label="Search" value={local} onChange={(e) => setLocal(e.target.value)} placeholder={placeholder} className={cn('pl-8', local ? 'pr-8' : 'pr-2')} />
       {local && <button type="button" aria-label="Clear search" onClick={() => { setLocal(''); onChange(''); }} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted"><X className="size-3.5" /></button>}
     </div>
   );
@@ -83,7 +84,7 @@ export function NoMatches({ what, icon, lp, keys }: { what: string; icon: ReactN
 export function Toolbar({ children, right }: { children: ReactNode; right?: ReactNode }) {
   return (
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-sm:basis-full">{children}</div>
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-lg:basis-full">{children}</div>
       {right && <div className="flex min-w-0 flex-wrap items-center gap-2">{right}</div>}
     </div>
   );
@@ -134,36 +135,77 @@ export function BulkBar({ entityPath, selected, clear, canDelete, canEdit }: { e
   );
 }
 
-/**
- * Which columns a list shows, kept in the URL as `cols=key,key` (so saved views and links keep it). The first `fixed`
- * columns (the record name) always show. Returns the columns to render and the "Columns" button for the toolbar.
- */
-export function columnChoice<T>(lp: ReturnType<typeof useListParams>, columns: Column<T>[], fixed = 1) {
-  const raw = lp.get('cols');
-  const chosen = raw ? new Set(raw.split(',')) : null;
-  const visible = chosen ? columns.filter((c, i) => i < fixed || chosen.has(c.key)) : columns;
-  const setKeys = (keys: string[]) => {
-    const optional = columns.slice(fixed).map((c) => c.key);
-    const all = optional.every((k) => keys.includes(k));
-    lp.set({ cols: all ? null : optional.filter((k) => keys.includes(k)).join(',') || '-' }, false);
-  };
-  const picker = <ColumnPicker columns={columns} fixed={fixed} visible={visible.map((c) => c.key)} onChange={setKeys} />;
-  return { visible, picker };
+/** Board or list: what the address says, else what was chosen last on this device. */
+export function useLayoutChoice(entity: 'deal' | 'lead', lp: ReturnType<typeof useListParams>) {
+  const [last, setLast] = useLocalStorage<'board' | 'list'>(`layout-${entity}`, 'board');
+  const asked = lp.get('view');
+  // An address that names a stage comes from a phone's board: only the board can show it.
+  const view = asked === 'list' || asked === 'board' ? asked : lp.get('stage') ? 'board' : last;
+  const setView = (v: 'board' | 'list') => { setLast(v); lp.set(v === 'list' ? { view: v, stage: null } : { view: v }); };
+  return [view, setView] as const;
 }
 
-function ColumnPicker<T>({ columns, fixed, visible, onChange }: { columns: Column<T>[]; fixed: number; visible: string[]; onChange: (keys: string[]) => void }) {
-  const hidden = columns.length - visible.length;
+/** On a phone there is no heading above a value: "Delivery area Toul Kork". */
+export const Labelled = ({ label, children }: { label: string; children: ReactNode }) => <span><span className="text-muted">{label}</span> {children}</span>;
+
+type WithCustom = { id: number; custom?: Record<string, unknown> | null };
+/** The custom fields of a record, as columns to choose. */
+function useCustomColumns<T extends { id: number }>(entity: string): Column<T>[] {
+  const { data } = useMeta();
+  const name = (id: number) => data?.users.find((u) => u.id === id)?.name ?? '—';
+  return (data?.fields ?? []).filter((d) => d.entityType === entity && d.isActive).map((d) => ({
+    key: `custom.${d.key}`, header: d.label, extra: true, align: d.type === 'number' || d.type === 'money' ? 'right' as const : undefined, className: 'max-w-[14rem]',
+    cell: (r) => { const text = customDisplay(d, (r as WithCustom).custom?.[d.key], name); return <span className={cn('block truncate', text === '—' && 'text-muted')} title={text}>{text}</span>; },
+    onPhone: (r) => { const text = customDisplay(d, (r as WithCustom).custom?.[d.key], name); return text !== '—' && <Labelled label={d.label}>{text}</Labelled>; },
+  }));
+}
+
+/**
+ * Which columns a list shows: the address (`cols=key,key`, so saved views and links keep it), else what was chosen last
+ * on this device, else all but the `extra` ones. The first `fixed` columns (the record name) always show. Custom fields
+ * are offered as well. Returns the columns to render, the "Columns" button for the toolbar,
+ * and what to ask the API for.
+ */
+export function useColumnChoice<T extends { id: number }>(entity: 'contact' | 'company' | 'lead' | 'deal', lp: ReturnType<typeof useListParams>, own: Column<T>[], fixed = 1) {
+  const [last, setLast] = useLocalStorage<string | null>(`cols-${entity}`, null);
+  const phone = useMediaQuery('(max-width: 767.98px)');
+  const columns = [...own, ...useCustomColumns<T>(entity)];
+  const raw = lp.get('cols') || last;
+  const chosen = raw ? new Set(raw.split(',')) : null;
+  const visible = columns.filter((c, i) => i < fixed || (chosen ? chosen.has(c.key) : !c.extra));
+  const setKeys = (keys: string[]) => {
+    const optional = columns.slice(fixed);
+    const usual = optional.every((c) => keys.includes(c.key) !== !!c.extra);
+    const cols = usual ? null : optional.map((c) => c.key).filter((k) => keys.includes(k)).join(',') || '-';
+    setLast(cols);
+    lp.set({ cols }, false);
+  };
+  // A phone offers what it can show: the columns under the name, and those a person asks for.
+  const picker = <ColumnPicker columns={phone ? columns.filter((c) => !c.hideOnMobile) : columns} fixed={fixed} visible={visible.map((c) => c.key)} onChange={setKeys} />;
+  /** Saved with a view, the choice belongs to that view and is no longer the usual one here. */
+  const forget = () => setLast(null);
+  return { visible, picker, forget, ask: visible.some((c) => c.key.startsWith('custom.')) ? { custom: '1' } : {} };
+}
+
+function ColumnPicker<T>({ columns, fixed, visible: shown, onChange: save }: { columns: Column<T>[]; fixed: number; visible: string[]; onChange: (keys: string[]) => void }) {
+  // The list follows the address a moment later; the ticks must not wait for it, or a quick second click undoes the first.
+  const [visible, setVisible] = useState(shown);
+  const [seen, setSeen] = useState(shown.join());
+  if (seen !== shown.join()) { setSeen(shown.join()); setVisible(shown); }
+  const onChange = (keys: string[]) => { setVisible(keys); save(keys); };
+  const usual = columns.filter((c) => !c.extra), extra = columns.filter((c) => c.extra);
+  const hidden = usual.filter((c) => !visible.includes(c.key)).length;
+  const box = (c: Column<T>) => (
+    <div key={c.key}><Checkbox label={<span className="break-words">{c.label ?? (typeof c.header === 'string' ? c.header : c.key)}</span>} checked={visible.includes(c.key)} disabled={columns.indexOf(c) < fixed}
+      onChange={(v) => onChange(v ? [...visible, c.key] : visible.filter((k) => k !== c.key))} /></div>
+  );
   return (
-    <Popover label="Columns" align="end" className="w-60"
-      trigger={<Button icon={<Columns3 className="size-4" />} aria-label={`Columns${hidden ? ` (${hidden} hidden)` : ''}`}>Columns{hidden ? <span className="text-muted">· {hidden} hidden</span> : null}</Button>}>
-      <fieldset className="space-y-2">
-        <legend className="mb-1 text-[13px] font-medium">Show columns</legend>
-        {columns.map((c, i) => (
-          <div key={c.key}><Checkbox label={c.label ?? (typeof c.header === 'string' ? c.header : c.key)} checked={visible.includes(c.key)} disabled={i < fixed}
-            onChange={(v) => onChange(v ? [...visible, c.key] : visible.filter((k) => k !== c.key))} /></div>
-        ))}
-      </fieldset>
-      {hidden > 0 && <Button size="sm" variant="ghost" className="mt-2 w-full" onClick={() => onChange(columns.map((c) => c.key))}>Show all</Button>}
+    <Popover label="Columns" align="end" className="max-h-[min(28rem,var(--radix-popover-content-available-height))] w-64 overflow-y-auto"
+      trigger={<Button icon={<Columns3 className="size-4" />} aria-label={`Columns${hidden ? ` (${hidden} hidden)` : ''}`} title={hidden ? `${plural(hidden, 'column')} hidden` : undefined}>
+        Columns{hidden ? <span className="size-1.5 rounded-full bg-brand-500" aria-hidden="true" /> : null}</Button>}>
+      <fieldset className="space-y-2"><legend className="mb-1 text-[13px] font-medium">Show columns</legend>{usual.map(box)}</fieldset>
+      {extra.length > 0 && <fieldset className="mt-3 space-y-2 border-t border-base pt-3"><legend className="sr-only">More columns</legend>{extra.map(box)}</fieldset>}
+      {(hidden > 0 || extra.some((c) => visible.includes(c.key))) && <Button size="sm" variant="ghost" className="mt-2 w-full" onClick={() => onChange(usual.map((c) => c.key))}>Usual columns</Button>}
     </Popover>
   );
 }
