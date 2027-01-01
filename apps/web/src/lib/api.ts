@@ -11,14 +11,15 @@ export class ApiError extends Error {
   }
 }
 
+/** Sends JSON, or a file (Blob) as it is. */
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`/api/v1${path}`, {
       method,
       credentials: 'same-origin',
-      headers: { 'x-requested-with': 'crm', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      headers: { 'x-requested-with': 'crm', ...(body instanceof Blob ? { 'content-type': body.type } : body !== undefined ? { 'content-type': 'application/json' } : {}) },
+      body: body instanceof Blob ? body : body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch { throw new ApiError(0, 'OFFLINE', 'Can’t reach the server. Check your internet connection and try again.'); }
   if (res.status === 204) return undefined as T;

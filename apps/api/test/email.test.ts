@@ -3,7 +3,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { processJobs, processOutbox, sendReminders } from '../src/automation/engine.ts';
 import { q, sql } from '../src/db/index.ts';
 import { pool } from '../src/db/pool.ts';
-import { createSmtpTransport, inviteMail, memoryFailures, outbox, setTransport } from '../src/lib/mailer.ts';
+import { createSmtpTransport, documentMail, inviteMail, memoryFailures, outbox, setTransport } from '../src/lib/mailer.ts';
 import { getApp, inviteUser, signup } from './helpers.ts';
 
 afterAll(async () => { await (await getApp()).close(); await pool.end(); });
@@ -167,6 +167,23 @@ describe('email delivery', () => {
       expect(data).toContain('Subject: Ada invited you to Acme on Acme CRM');
       expect(data).toContain('http://localhost/invite/abc');
       expect(data).toMatch(/Content-Type: multipart\/alternative/);
+    } finally { await smtp.close(); }
+  });
+
+  it('sends the shop’s logo inside the message, not beside it as a second attachment', async () => {
+    const smtp = await fakeSmtp();
+    try {
+      const png = Buffer.from('a small picture'), logo = { width: 400, height: 100, rgb: png, alpha: null, png };
+      const mail = documentMail({ to: ['sok@example.com'], replyTo: 'dara@example.com', sender: 'Dara', workspace: 'Angkor "Coffee"', subject: 'INV-0001', message: 'Hello', pdf: { filename: 'INV-0001.pdf', base64: Buffer.from('%PDF').toString('base64') }, logo });
+      await createSmtpTransport({ host: '127.0.0.1', port: smtp.port, secure: false }).send(mail, 'CRM <crm@example.com>');
+      const data = smtp.data().replace(/=\r\n/g, '');
+      const parts = data.split(/\r\n--[^\r\n]+\r\n/), picture = parts.find((p) => /^Content-Type: image\/png/m.test(p))!, pdf = parts.find((p) => /^Content-Type: application\/pdf/m.test(p))!;
+      expect(picture).toMatch(/^Content-Id: <logo>/im);
+      expect(picture).toMatch(/^Content-Disposition: inline/m);
+      expect(picture).toContain(png.toString('base64'));
+      expect(pdf).toMatch(/^Content-Disposition: attachment/m);
+      expect(data).toMatch(/Content-Type: multipart\/related/);
+      expect(mail.html).toContain('<img src="cid:logo" alt="Angkor &quot;Coffee&quot;" width="200" height="50"');
     } finally { await smtp.close(); }
   });
 

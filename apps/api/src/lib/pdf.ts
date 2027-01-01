@@ -1,6 +1,6 @@
 /**
- * A tiny PDF writer (no dependency): A4 pages, text in the built-in Helvetica / Helvetica-Bold fonts, lines and filled
- * rectangles. Enough for quotes and invoices. Coordinates are in points from the TOP-left corner.
+ * A tiny PDF writer (no dependency): A4 pages, text in the built-in Helvetica / Helvetica-Bold fonts, lines, filled
+ * rectangles and pictures. Enough for quotes and invoices. Coordinates are in points from the TOP-left corner.
  *
  * Text is encoded as WinAnsi (Latin-1 plus €, curly quotes, dashes, bullet, ellipsis). Runs of other characters that
  * the embedded Unicode font covers (Khmer — see pdfFonts.ts) are shaped and drawn with that font; anything else (e.g.
@@ -10,6 +10,8 @@ import { covers, fontObjects, glyphAdvance, LATIN_SCRIPT, pdfUnicodeString, SCRI
 
 export const A4 = { width: 595.28, height: 841.89 };
 type Rgb = [number, number, number];
+/** A picture: three bytes per pixel and, where it is see-through, one byte of opacity per pixel; both deflated. */
+export interface PdfImage { width: number; height: number; rgb: Buffer; alpha: Buffer | null }
 export interface TextOpts { size?: number; bold?: boolean; color?: Rgb; align?: 'left' | 'right' | 'center' }
 
 // Advance widths (1/1000 em) for ASCII 32..126 from the standard Helvetica AFM files.
@@ -138,6 +140,9 @@ export class PdfDoc {
   /** Glyphs drawn with the embedded Unicode fonts (glyph id → text), so only fonts actually used are embedded. */
   private used = Array.from({ length: SCRIPT_COUNT }, () => ({ regular: new Map<number, string>(), bold: new Map<number, string>() }));
 
+  /** Pictures that are drawn, each stored once however often it is used: /Im1, /Im2… */
+  private images: PdfImage[] = [];
+
   private cur = 0;
   get pageCount() { return this.pages.length; }
   addPage() { this.pages.push([]); this.cur = this.pages.length - 1; }
@@ -201,6 +206,12 @@ export class PdfDoc {
     this.ops.push(`${fill.map(num).join(' ')} rg ${num(x)} ${num(A4.height - y - h)} ${num(w)} ${num(h)} re f`);
   }
 
+  /** A picture with its top left corner at x, y. */
+  image(x: number, y: number, w: number, h: number, img: PdfImage) {
+    if (!this.images.includes(img)) this.images.push(img);
+    this.ops.push(`q ${num(w)} 0 0 ${num(h)} ${num(x)} ${num(A4.height - y - h)} cm /Im${this.images.indexOf(img) + 1} Do Q`);
+  }
+
   toBuffer(): Buffer {
     const objects: string[] = [];
     const add = (body: string) => { objects.push(body); return objects.length; };
@@ -215,11 +226,14 @@ export class PdfDoc {
       if (u.regular.size) fonts += ` /${unicodeResource(script, false)} ${fontObjects(unicodeFont(false, script), u.regular, add)} 0 R`;
       if (u.bold.size) fonts += ` /${unicodeResource(script, true)} ${fontObjects(unicodeFont(true, script), u.bold, add)} 0 R`;
     });
+    const picture = (i: PdfImage, colors: 'DeviceRGB' | 'DeviceGray', data: Buffer, more = '') => add(`<< /Length ${data.length} /Type /XObject /Subtype /Image /Width ${i.width} /Height ${i.height} /ColorSpace /${colors} /BitsPerComponent 8 /Filter /FlateDecode${more} >>\nstream\n${data.toString('latin1')}\nendstream`);
+    const drawn = this.images.map((i, n) => `/Im${n + 1} ${picture(i, 'DeviceRGB', i.rgb, i.alpha ? ` /SMask ${picture(i, 'DeviceGray', i.alpha)} 0 R` : '')} 0 R`);
+    const resources = `/Font << ${fonts} >>${drawn.length ? ` /XObject << ${drawn.join(' ')} >>` : ''}`;
     const kids: number[] = [];
     for (const ops of this.pages) {
       const content = ops.join('\n');
       const c = add(`<< /Length ${Buffer.byteLength(content, 'latin1')} >>\nstream\n${content}\nendstream`);
-      kids.push(add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${A4.width} ${A4.height}] /Resources << /Font << ${fonts} >> >> /Contents ${c} 0 R >>`));
+      kids.push(add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${A4.width} ${A4.height}] /Resources << ${resources} >> /Contents ${c} 0 R >>`));
     }
     objects[1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`;
     let out = '%PDF-1.4\n%\xe2\xe3\xcf\xd3\n';

@@ -1,6 +1,7 @@
 /** Lays out a quote or invoice on A4 pages with the tiny PDF writer. */
 import qrcode from 'qrcode-generator';
 import { ct, ctLabel, customerDate, lineAmount, moneyMinus, sumRows, type CustomerLanguage, type TextKey, SIGNATURE_BOX } from '@crm/shared';
+import { fitInto, type LogoImage } from './logo.ts';
 import { A4, fitSize, PdfDoc, textWidth, winAnsi, wrapText } from './pdf.ts';
 
 export interface PdfInput {
@@ -17,7 +18,7 @@ export interface PdfInput {
   /** Invoices: payments received so far (prints "Paid" and "Balance due" when > 0). */
   paidAmount?: string;
   items: { name: string; quantity: string | number; unit: string; unitPrice: string; discountType: 'percent' | 'amount' | null; discountValue: string | number | null; taxRate: string | number | null; taxIncluded: boolean }[];
-  seller: { name: string; details: string; footer: string };
+  seller: { name: string; details: string; footer: string; /** Printed above the name. */ logo?: LogoImage | null };
   /** Invoices: a KHQR (Bakong) payment QR for the balance due. */
   khqr?: { payload: string; expiresAt: string };
   /** Language of the labels (Settings → Quotes & invoices); English when not given. */
@@ -37,8 +38,15 @@ export const heading = (lang: CustomerLanguage, k: TextKey) =>
 
 /** The top of a document: the seller on the left, its title and facts on the right. Returns where the page goes on. */
 export function drawHeader(pdf: PdfDoc, o: { seller: PdfInput['seller']; title: TextKey; facts: [string, string][]; lang: CustomerLanguage }): number {
-  pdf.text(M, M, o.seller.name, { size: 16, bold: true });
-  let ly = M + 22;
+  let ly = M;
+  const { logo } = o.seller;
+  if (logo) {
+    const { width, height } = fitInto(logo, 220, 56);
+    pdf.image(M, ly, width, height, logo);
+    ly += height + 10;
+  }
+  // With a logo the name is the smaller of the two; it still has to be there, a logo is no legal name.
+  for (const line of wrapText(o.seller.name, logo ? 12 : 16, 260, true)) { pdf.text(M, ly, line, { size: logo ? 12 : 16, bold: true }); ly += logo ? 17 : 22; }
   for (const line of wrapText(o.seller.details, 9, 260)) { pdf.text(M, ly, line, { size: 9, color: GREY }); ly += 12; }
   pdf.text(RIGHT, M, heading(o.lang, o.title), { size: o.lang === 'both' ? 17 : 20, bold: true, color: BRAND, align: 'right' });
   let ry = M + 28;

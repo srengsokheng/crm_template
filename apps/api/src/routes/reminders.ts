@@ -81,7 +81,7 @@ async function sendReminder(db: Db, doc: InvoiceRow, step: string, by: Ctx | nul
         to: doc.email_to, replyTo: by?.email || owner?.email || '', subject: ct(lang, 'reminderSubject', vars),
         message: [hello(doc.bill_to_name), what, '', ct(lang, 'reminderThanks'), s.sellerName].filter((l, i) => l || i === 2).join('\n'),
         sender: by?.userName ?? owner?.name ?? s.sellerName, workspace: s.sellerName,
-        pdf: { filename: pdf.filename, base64: pdf.buffer.toString('base64') }, button: { label: ctLabel(lang, 'viewPay'), url: link },
+        pdf: { filename: pdf.filename, base64: pdf.buffer.toString('base64') }, logo: pdf.logo, button: { label: ctLabel(lang, 'viewPay'), url: link },
       }),
       fromName: await workspaceSender(doc.workspace_id, db),
     }, db, { workspaceId: doc.workspace_id });

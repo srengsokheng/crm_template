@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { api, errorMessage } from '../../lib/api.ts';
 import { Button, Card, Checkbox, ErrorState, Field, Input, Select, Skeleton, Textarea } from '../../components/ui/primitives.tsx';
 import { check, useForm } from '../records/form.tsx';
+import { LogoCard } from './LogoCard.tsx';
 import { AdminOnly } from './SettingsLayout.tsx';
 import { WhatsAppTemplateField } from './WhatsAppTemplateField.tsx';
 import { documentSettingsSchema, WA_REMINDER_FIELDS, type WaTemplateSetting } from '@crm/shared';
@@ -18,6 +19,7 @@ export function DocumentSettings() {
   const q = useQuery({ queryKey: ['document-settings'], queryFn: () => api.get<S>('/settings/documents') });
   return (
     <AdminOnly>
+      <LogoCard />
       <Card title="Quotes & invoices">
         {q.isLoading ? <div className="space-y-3"><Skeleton className="h-20" /><Skeleton className="h-9" /><Skeleton className="h-9" /></div>
           : !q.data ? <ErrorState message={errorMessage(q.error)} onRetry={() => q.refetch()} />

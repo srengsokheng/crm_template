@@ -37,7 +37,7 @@ const READ: Record<SettingType, (db: Db, ctx: Ctx, id: number) => Promise<Settin
       Name: w.name, 'Base currency': w.base_currency, 'Time zone': w.timezone, Leads: s.useLeads ?? true,
       'Working hours': h && `${(h.days as number[]).map((x) => DAYS[x - 1]).join(', ')} ${h.start}–${h.end}`,
       'Sender name of emails': s.emailSenderName, 'Addresses webhooks may go to': s.webhooks?.allowedHosts,
-      'Company details': d.companyDetails, Footer: d.footer, 'Quote numbers start with': d.quotePrefix, 'Invoice numbers start with': d.invoicePrefix, 'Receipt numbers start with': d.receiptPrefix,
+      Logo: s.logo?.name, 'Company details': d.companyDetails, Footer: d.footer, 'Quote numbers start with': d.quotePrefix, 'Invoice numbers start with': d.invoicePrefix, 'Receipt numbers start with': d.receiptPrefix,
       'Quotes are valid for': days(d.quoteValidDays), 'Invoices are due after': days(d.paymentTermsDays), 'Language of customers': { en: 'English', km: 'Khmer', both: 'English and Khmer' }[d.customerLanguage],
       'Signature to accept a quote': d.requireSignature,
       KHQR: k.enabled, 'KHQR account': k.accountId, 'KHQR name': k.merchantName, 'KHQR city': k.city, 'KHQR account type': k.accountType, 'KHQR merchant ID': k.merchantId, 'KHQR bank': k.acquiringBank, 'KHQR is valid for': days(k.validDays),

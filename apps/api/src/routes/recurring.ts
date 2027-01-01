@@ -53,7 +53,7 @@ async function runOnce(db: Db, s: Schedule): Promise<Doc> {
       ...documentMail({
         to: s.email_to, replyTo: creator.email, subject: ct(lang, 'mailSubject', { what: `${ct(lang, 'invoice')} ${doc.number}`, company: ws!.name }),
         message: s.message || customerLetter(lang, s.bill_to_name, [ct(lang, 'mailInvoice'), ...(doc.due_date ? [ct(lang, 'mailDue', { date: customerDate(lang, doc.due_date) })] : [])].join(' '), creator.name),
-        sender: creator.name, workspace: ws!.name, pdf: { filename: pdf.filename, base64: pdf.buffer.toString('base64') },
+        sender: creator.name, workspace: ws!.name, pdf: { filename: pdf.filename, base64: pdf.buffer.toString('base64') }, logo: pdf.logo,
         button: { label: ctLabel(lang, 'viewPay'), url: link },
       }),
       fromName: await workspaceSender(s.workspace_id, db),
